@@ -75,21 +75,28 @@ The single settings surface — **BYOK key management lives here** (there is no 
 ### 4.1 System Telemetry & Operational Health (`/admin/telemetry`)
 - **Request Volume**: Total AI requests served (last 24 hours / 7 days / 30 days).
 - **Provider Distribution**: Pie/Bar chart of provider usage (e.g. 55% Gemini, 30% OpenAI, 15% Claude).
-- **Error Breakdown**: Real-time error rate tracking (Rate Limit 429, Invalid Key 401, Upstream Timeout 504).
+- **Error Breakdown**: Real-time error rate tracking backed by the `error_breakdown` response field — **Rate Limit 429** (`rate_limit`), **Invalid Key 401** (`unauthorized`), **Upstream Timeout 504** (`upstream_timeout`); values are per-timeframe rates (fraction of `total_requests`) parallel to the overall `error_rate`. The field is **optional until BE-27 lands**: when absent, render only the total error rate — never fabricate zeros.
+- **Redis Outage (`503 SERVICE_DEGRADED`)**: if the telemetry endpoint returns `503 SERVICE_DEGRADED` (Redis unavailable), the dashboard enters the **"Telemetry temporarily unavailable — try again"** state: keep the last successfully fetched charts dimmed/grayed with a retry banner, never crash the dashboard or render fake zeros. Retries are manual (user clicks "Try again"); the rest of the admin portal stays navigable.
 - **Strict Privacy Isolation**: Admin views aggregate numeric counters only; no personal user text or prompt content is ever visible to admins.
 
 ### 4.2 User Management (`/admin/users`)
-- **User Table**: ID, Email, Role (`User` / `Admin`), Registration Date, Last Active, Status (`Active` / `Suspended` / `Banned`).
-- **Actions**: Toggle status, **Send reset link** (now a live action), revoke active sessions.
+- **User Table**: ID, Email, Role (`User` / `Admin` — **display-only column**; there is **no role-change UI** — role management is CLI-only on the backend per BE ADR-019), Full Name, Registration Date, Status (`Active` / `Suspended` / `Banned`). There is no **"Last Active"** column — the backend exposes no last-activity data source for it.
+- **Search**: free-text search box wired to the `search` query param (ILIKE over email/full_name — **planned — BE-27**), debounced, composes with the status filter.
+- **Actions**: Toggle status (Suspend / Ban / Reactivate), **Send reset link**.
+  - There is **no "revoke active sessions" action**: suspend/ban already revoke all of the target's sessions and refresh tokens immediately server-side (BE `PATCH /admin/users/{id}/status` semantics); a separate client action would be a no-op.
+- **Self-Row Guard (`400 CANNOT_MODIFY_SELF_STATUS`)**: the status dropdown and status-changing buttons are **disabled on the signed-in admin's own row** — the UI never submits a self-modification. The reset-link action remains available on the own row.
+- **Last-Admin Guard (`400 LAST_ADMIN_LOCKOUT` — planned BE-27)**: suspending/banning the last active administrator is rejected by the backend; on `400 LAST_ADMIN_LOCKOUT` show the toast *"Cannot lock the last active administrator"* and roll the row back to its previous status.
+- **Role Revoked Mid-Session (`403 FORBIDDEN_RESOURCE`)**: if an admin call fails with `403` although the user was admin this session, treat the role as revoked — purge admin state, redirect to `/dashboard`, toast *"Your admin access was revoked"* (see §3 of `api/backend-contract.md`).
 - **Send Reset Link** (`POST /api/v1/admin/users/{id}/send-reset-link`):
   - Row-level button with a **confirm dialog**: *"Send a password reset email to {user_email}? They will be able to set a new password via the emailed link."* (Send / Cancel).
-  - On success: toast *"Reset link sent"*; the email is delivered by the backend (Resend) — the admin never sees or copies the link.
-  - Error handling: `404 USER_NOT_FOUND` → toast "User no longer exists"; `429 RATE_LIMIT_EXCEEDED` → toast with remaining cooldown, button disabled for that row.
+  - On success: toast with the neutral confirmation *"If that account exists, a reset link has been sent."* (mirrors the anti-enumeration response — the email is delivered by the backend (Resend); the admin never sees or copies the link, and the toast must not claim delivery as fact).
+  - Error handling: `403 FORBIDDEN_RESOURCE` → mid-session role-revocation handling (above); `404 USER_NOT_FOUND` → toast "User no longer exists" (malformed/nonexistent row ID only); `429 RATE_LIMIT_EXCEEDED` → toast with remaining cooldown, button disabled for that row (shared 3/hour per-email cap).
   - No payload body; the target user is identified by the path parameter.
 
 ### 4.3 User Feedback & Quality Metrics (`/admin/feedback`)
 - Aggregated thumbs-up / thumbs-down satisfaction percentage.
-- Categorized problem feedback (e.g. "Hallucination/Ungrounded", "Too verbose", "Formatting issue").
+- Categorized problem feedback using the canonical `report_reason` enum: **`inaccurate` | `hallucination` | `harmful` | `other`** (fixed chip/filter list; unknown values from older rows render as `other`).
+- **PII masking is defense-in-depth, not primary**: the backend already redacts `comment` server-side before presentation (heuristic PII redaction). The FE applies its own client-side heuristic masking **idempotently**: the regex pipeline runs **once per comment** and the result is marked as processed (e.g. a WeakMap/Set of processed comment IDs) so double-masking can never corrupt text (masking an already-masked snippet must be a no-op — no repeated `*` runs, no double-truncation).
 
 ---
 

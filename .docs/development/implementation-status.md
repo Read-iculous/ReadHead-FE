@@ -1,0 +1,41 @@
+# Frontend Implementation Status
+
+Updated: 2026-11-29. Implementation status is separate from documentation/test readiness. **The ReadHead-FE repository contains no `src/` yet — every task below is documentation-complete only.**
+
+| Roadmap | Planned source (per `tasks.md`) | Status |
+|---|---|---|
+| FE-01 (Phase 1) | `package.json`, `vite.config.ts`, `tsconfig.json`, `public/manifest.json` (multi-target Vite + MV3 engine) | Docs complete; NOT implemented |
+| FE-02 (Phase 1) | `src/shared/components/`, `tailwind.config.ts` (design system, Shadow-compatible primitives) | Docs complete; NOT implemented |
+| FE-03 (Phase 1) | `src/shared/types/`, `src/shared/services/apiClient.ts` (typed Axios client + JWT lifecycle) | Docs complete; NOT implemented |
+| FE-04 (Phase 1) | `src/shared/services/sseStreamReader.ts`, `src/shared/hooks/useAIStream.ts` (fetch-based SSE engine) | Docs complete; NOT implemented |
+| FE-05 (Phase 1) | `src/shared/services/storageAdapter.ts`, `src/shared/stores/` (Zustand stores + storage abstraction, guest mode) | Docs complete; NOT implemented |
+| FE-06 (Phase 2) | `src/extension/background/` (service worker, lifecycle, cross-context bus) | Docs complete; NOT implemented |
+| FE-07 (Phase 2) | `src/extension/content/` (closed Shadow DOM action menu, selection watcher) | Docs complete; NOT implemented |
+| FE-08 (Phase 2) | `src/extension/content/DOMExtractor.ts`, `spaInterceptor.ts`, `pdfExtractor.ts` | Docs complete; NOT implemented |
+| FE-09 (Phase 2) | `src/extension/content/AccessibilityRenderer.ts` (OpenDyslexic & Bionic, non-destructive) | Docs complete; NOT implemented |
+| FE-10 (Phase 2) | `src/extension/content/DwellTracker.ts`, `ProactiveHintChip.tsx` (local-first proactive cues) | Docs complete; NOT implemented |
+| FE-11 (Phase 3) | `src/extension/sidepanel/SidePanelApp.tsx` + tab isolation coordinator | Docs complete; NOT implemented |
+| FE-12 (Phase 3) | `src/extension/sidepanel/components/` streaming chat, KaTeX, citations | Docs complete; NOT implemented |
+| FE-13 (Phase 3) | `src/extension/sidepanel/components/QuizCard.tsx` (quiz subsystem + review) | Docs complete; NOT implemented |
+| FE-14 (Phase 3) | `src/extension/sidepanel/components/FeedbackWidget.tsx`, `FeedbackReportPopover.tsx` | Docs complete; NOT implemented |
+| FE-15 (Phase 3) | `src/extension/popup/`, `src/extension/options/` (BYOK vault & settings) | Docs complete; NOT implemented |
+| FE-16 (Phase 4) | `src/shared/services/sensitiveDataInspector.ts`, domain privacy gate | Docs complete; NOT implemented |
+| FE-17 (Phase 4) | Draft autosave store, offline resilience, session purge (30-day TTL, LRU 50) | Docs complete; NOT implemented |
+| FE-18 (Phase 4) | `src/shared/services/syncClient.ts`, `outboxQueue.ts`, `ConflictResolverModal.tsx` | Docs complete; NOT implemented |
+| FE-19 (Phase 4) | `src/extension/content/HighlightManager.ts`, `HighlightPopover.tsx` | Docs complete; NOT implemented |
+| FE-20 (Phase 5) | `src/web/router.tsx`, dashboard pages (analytics, history, settings, export, privacy center, RequireAdmin) | Docs complete; NOT implemented |
+| FE-21 (Phase 5) | `src/web/pages/admin/` (TelemetryDashboard, UserManagementPage, FeedbackReviewPage) | Docs complete; NOT implemented |
+| FE-22 (Phase 5) | `src/web/pages/docs/` (static help center, BYOK handbook, i18n vi/en) | Docs complete; NOT implemented |
+| FE-23 (Phase 6) | `vitest.config.ts`, `src/tests/` (unit + integration suite, Chrome API mocks) | Docs complete; NOT implemented |
+| FE-24 (Phase 6) | `scripts/package-extension.js`, bundle optimization & security audit | Docs complete; NOT implemented |
+| FE-25 (Phase 2) | `src/shared/onboarding/` (first-run wizard: auth → BYOK → defaults) | Docs complete; NOT implemented |
+| FE-26 (Phase 5) | `src/web/pages/dashboard/QuizHistoryPage.tsx`, `QuizProgressChart.tsx`, side panel quiz history list | Docs complete; NOT implemented |
+| FE-27 (Phase 4) | `src/extension/sidepanel/components/ConversationHistoryDrawer.tsx`, `conversationBindService.ts`, `BulkWipeDialog.tsx` | Docs complete; NOT implemented |
+| FE-28 (Phase 5) | — (docs-only: `technical/cws-listing.md` CWS submission prep) | Docs complete; NOT implemented |
+
+## Scope notes
+
+- **No code exists**: there is no `src/`, no `manifest.json`, no package manifest lockfile. All "Planned source" paths describe where implementation is specified to live per `development/tasks.md`; none has been created.
+- **No checks performed**: unlike the BE status file, no build, test, lint or coverage verification has been run — there is nothing to run against. Verification steps are specified per task in `tasks.md` and remain outstanding.
+- **Contract sync**: the docs track the BE contract as of BE-27 planning (`search` param on `GET /admin/users`, `error_breakdown` telemetry, `LAST_ADMIN_LOCKOUT`, `GET /admin/audit-logs` — the latter explicitly out of FE MVP scope). Items marked "planned — BE-27" in `api/backend-contract.md` must be re-verified when the backend lands them.
+- Docs-only deliverables (`technical/cws-listing.md`, `architecture/decisions.md` ADR-07→13, `development/implementation-status.md`) are themselves complete.

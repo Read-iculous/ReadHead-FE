@@ -41,7 +41,7 @@ data: {"source_id": "p-14", "text_snippet": "Neural networks process data in lay
 > **`confidence` is nullable**: the upstream provider does not always return a confidence score for grounded statements. When `confidence` is `null`, citation pills must render without a confidence percentage — never display "0%" or assume a default value.
 
 ### `event: done`
-Signals normal stream completion with grounding metadata (ADR-008).
+Signals normal stream completion with grounding metadata (ADR-08).
 ```
 event: done
 data: {"message_id": "msg-uuid", "finish_reason": "stop", "total_tokens": null, "input_tokens": null, "output_tokens": null, "provider": "gemini", "model": "gemini-1.5-flash", "is_grounded": true, "uncertainty_flag": false, "grounding_notes": "Grounded via page paragraph p-14"}

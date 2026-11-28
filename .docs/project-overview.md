@@ -19,6 +19,12 @@ The frontend is architected as a dual-surface solution:
 - **BG-07 — Control, Transparency & Trust**: Strict client-side PII inspection, transparent AI citations, and AES-256 encrypted credential handling.
 - **BG-08 — Measurable Evaluation**: Instant feedback loops (helpful/unhelpful ratings) and anonymized operational telemetry.
 
+> [!NOTE]
+> **Commercial model (BYOK-only, no subscription — `BR-39`–`BR-41`)**: users supply their own AI provider API keys (BYOK) and bear the associated LLM usage costs per their provider's terms (`BR-39`). The product surfaces AI usage transparency (`GET /users/me/usage`, quota/cost awareness where the provider supplies data — `BR-40`). **No commercial model is approved**: there is no subscription, no paid tier, no billing, and no payment surface anywhere in the FE (`BR-41`) — none may be introduced without revisiting the BRS.
+
+> [!NOTE]
+> **Monitoring scope (health + telemetry, no APM)**: FE-side monitoring is limited to the platform health view and content-free aggregate telemetry (request volume, provider split, error rates incl. `error_breakdown`, latency) surfaced in the Admin Portal. **No APM tooling** (traces, per-request profiling, session replay, RUM agents) is in scope for the MVP — no third-party APM SDK may be bundled into the extension or web portal.
+
 ---
 
 ## 3. Product Scope: 12 SRS Features + Admin Management

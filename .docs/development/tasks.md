@@ -40,7 +40,8 @@ Phase 5: Web Management Portal (User Dashboard, Admin Telemetry & Documentation)
   ├── [FE-20] Web Portal Application Scaffolding & User Reading Analytics Dashboard (TASK-FE-401, 402)
   ├── [FE-21] Admin Portal Telemetry, User Moderation & Quality Feedback Review (TASK-FE-403)
   ├── [FE-22] Static Documentation, BYOK Handbook & Help Center (TASK-FE-404)
-  └── [FE-26] Quiz History & Comprehension Progress Views (TASK-FE-405)
+  ├── [FE-26] Quiz History & Comprehension Progress Views (TASK-FE-405)
+  └── [FE-28] CWS Compliance & Store Listing Prep (TASK-FE-406)
 
 Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   ├── [FE-23] Comprehensive Unit & Integration Test Suite (Vitest & RTL) (TASK-FE-501, 502)
@@ -194,8 +195,26 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/shared/stores/useTabContextStore.ts`: Manages active `tabId`, `reading_session_id`, `page_url`, `page_title`, extracted article DOM snapshot, active text selection, and prompt draft.
   - `src/shared/stores/useSettingsStore.ts`: Manages reading preferences, AI provider defaults, accessibility profile (OpenDyslexic, bionic reading, line spacing), proactive assistance sensitivity, and domain blacklist. Supports guest mode fallback in local storage.
 - **Scenarios & Edge Cases**:
-  - *Guest Mode to Authenticated Transition*: User customizes dyslexia font settings as an unauthenticated guest; upon subsequent login, local settings are preserved and auto-merged into cloud profile.
+  - *Guest Mode to Authenticated Transition*: User customizes dyslexia font settings as an unauthenticated guest; upon subsequent login, local settings are preserved and auto-merged into cloud profile. See the **Unauthenticated Behavior contract** below for the full guest-mode boundaries and merge semantics.
+  - *Guest Settings vs. Another Device's Edit (same field)*: Guest changes `line_spacing` locally on the laptop while, moments before, another device synced `line_spacing` to the cloud profile. On login, the merge is **field-level**: the field the guest edited during the guest session **wins locally** and is pushed to the cloud after login (overwriting the other device's value via the normal settings sync) — no conflict modal is raised for single-value settings (there is no field-level three-way merge for scalars); all other fields take the cloud value.
   - *Storage Quota Exceeded*: Gracefully catches `QUOTA_BYTES` exceptions in `chrome.storage.local` with automatic eviction of stale article context caches.
+- **Unauthenticated Behavior (Guest Mode contract)**:
+
+  | Capability | Guest (no session) | Notes |
+  |---|---|---|
+  | Edit local settings | **Allowed** | `useSettingsStore` works fully from local storage; changes persist across restarts (`chrome.storage.local` / `localStorage`) |
+  | Read public routes | **Allowed** | `/docs/*` (Help Center), `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` |
+  | Onboarding wizard | **Allowed up to the key step** | The wizard (FE-25) runs pre-auth through defaults; the mandatory BYOK step can be reached and filled locally, but completion that requires an account prompts login/register |
+  | AI calls (`/ai/*`, `/quiz/*`) | **Blocked** | Every AI surface requires an authenticated session — the UI shows a sign-in prompt instead of issuing the call |
+  | Dashboard (`/dashboard/*`) | **Blocked** | `RequireAuth` guard redirects to `/login` |
+  | Sync (`/sync/*`) | **Blocked** | No cloud sync without a session; any stray `401` redirects to `/login` (no retry storm) |
+  | BYOK vault (cloud, `/api-keys`) | **Blocked** | Keys entered pre-login stay local to the wizard and are uploaded only after authentication |
+
+  **Merge semantics on login (settings: local → cloud)**:
+  - The merge is **field-level** with an explicit *dirty-field set*: `useSettingsStore` records which fields the user actually changed during the guest session (`editedFields: Set<field>`).
+  - Rule: for each settings field — **if the field is in `editedFields`, local wins** (it is merged into the cloud profile and pushed to the server after login); **otherwise the cloud value wins** (fetched from `GET /users/me/settings` / `/sync/pull`).
+  - There is **no unresolvable conflict**: settings are single scalar values per field, so no three-way merge is ever needed — the dirty-field rule fully determines the outcome, and the post-login settings push (`/sync/push`) propagates the local-won fields to all devices through normal sync (other devices receive them as server-authoritative updates).
+  - After the merge completes, `editedFields` is cleared and the store transitions to normal authenticated operation.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Ensures user accessibility preferences persist across browser restarts, even before the user logs into an account.
   - 🛠️ **TechLead Lens**: Zustand's selector pattern (`useAuthStore(state => state.user)`) eliminates unnecessary component re-renders.
@@ -205,6 +224,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Stores initialize instantly from persistent storage on extension boot.
   - State changes in settings immediately trigger reactive UI updates across all open views.
   - Storage adapter functions identically in Extension environment and Web Management Portal.
+  - Guest mode honors the Unauthenticated Behavior contract: local settings editing, public routes and the pre-auth wizard steps work; AI calls, dashboard and sync are blocked with sign-in prompts; login merges settings field-level (guest-edited fields win and sync-push after login; untouched fields take the cloud value).
 - **Verification / Screenshot**:
   - Test: `npm run test src/shared/stores/__tests__/stores.test.ts`
   - Screenshot: DevTools storage inspector showing normalized keys (`readhead_auth`, `readhead_settings`) stored cleanly.
@@ -539,7 +559,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-14] AI Response Feedback & Accuracy Reporting Widget
 - **Task ID & Feature Reference**: `TASK-FE-206c` | Feature E (`BR-15`, `BG-08`)
-- **Description**: Implement the user satisfaction and accuracy reporting widget attached to every AI assistant turn. Allows users to rate responses with Thumbs Up or Thumbs Down, specify problem categories (hallucination, inaccurate, formatting), provide optional comments, and seamlessly toggle ratings.
+- **Description**: Implement the user satisfaction and accuracy reporting widget attached to every AI assistant turn. Allows users to rate responses with Thumbs Up or Thumbs Down, specify problem categories from the canonical `report_reason` enum (`inaccurate`, `hallucination`, `harmful`, `other`), provide optional comments, and seamlessly toggle ratings.
 - **Plan & Codebase**:
   - `src/extension/sidepanel/components/FeedbackWidget.tsx`: Thumbs Up / Thumbs Down button group.
   - `src/extension/sidepanel/components/FeedbackReportPopover.tsx`: Popover modal triggered on Thumbs Down offering 4 categorical chips:
@@ -827,6 +847,10 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Description**: Scaffolding the standalone Web Management Portal application using React Router DOM (`/login`, `/register`, `/dashboard/*`, plus public `/verify-email`, `/forgot-password`, `/reset-password`). Build the comprehensive User Dashboard providing searchable reading history, domain filtering, reading time analytics, note/chat transcript export (Markdown, PDF, JSON), personal BYOK key vault, email change & verified-status management, and GDPR data purge triggers.
 - **Plan & Codebase**:
   - `src/web/router.tsx`: React Router configuration with protected route guards (`RequireAuth`, `RequireAdmin`) and public auth-flow routes.
+  - **`RequireAdmin` guard** (`src/web/guards/RequireAdmin.tsx`): protects every `/admin/*` route.
+    - Reads `role` from `useAuthStore` — the role is sourced exclusively from `GET /users/me` (populated at login/refresh/boot into `authStore.user.role`); the guard never trusts the URL or localStorage flags.
+    - Non-admin (`role !== "admin"`) → redirect to `/dashboard` with an access-denied toast (same behavior as a `403 FORBIDDEN_RESOURCE` from any admin call).
+    - **Role revoked mid-session**: an admin tab can stay open for hours while the role is revoked elsewhere (CLI-only role management). The guard alone cannot detect this — the first admin API call that returns `403 FORBIDDEN_RESOURCE` is treated as the revocation signal: purge admin state (`authStore.user.role → "user"`, clear cached admin queries), redirect to `/dashboard`, toast *"Your admin access was revoked"*. Until such a `403` arrives, cached admin views may still render from cache; no background role polling is performed in the MVP.
   - `src/web/pages/auth/VerifyEmailPage.tsx`: Public `/verify-email` — reads `?token=`, calls `POST /auth/verify-email`; states: verifying → success (redirect `/login`) → expired/invalid (`400 VERIFICATION_TOKEN_EXPIRED` / `VERIFICATION_TOKEN_INVALID`) with a resend-verification link (3/hour).
   - `src/web/pages/auth/ForgotPasswordPage.tsx` & `ResetPasswordPage.tsx`: Public `/forgot-password` (always-neutral confirmation copy) and `/reset-password` (`400 RESET_TOKEN_EXPIRED` / `RESET_TOKEN_INVALID` → "link expired" state; success explains all devices were signed out, redirect to `/login`).
   - `src/web/pages/dashboard/OverviewPage.tsx`: High-level metrics with **explicit data-source mapping** (each card has exactly one owning endpoint — nothing is derived client-side from paginated lists):
@@ -859,6 +883,8 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Clear History — No Password*: The clear-history (and bulk wipe) modals require only the explicit confirm button — the backend accepts no password; the dialog states its scope (history only / conversations only) and the backup disclosure line.
   - *Expired Verification Link*: User clicks a >24h-old verify link; page shows "Link expired" with a working resend action instead of a dead end.
   - *Open-Redirect Guard*: Post-verify/reset `?redirect=` parameters pointing to external origins are ignored; navigation is restricted to internal routes.
+  - *Role Revoked Mid-Session (RequireAdmin)*: An admin leaves `/admin/users` open overnight; an operator revokes the admin role via CLI. On the next interaction the admin API returns `403 FORBIDDEN_RESOURCE`; the FE purges admin state, redirects to `/dashboard` and shows *"Your admin access was revoked"* — the user is never stuck on a half-working admin page and never loops on repeated 403s.
+  - *Direct URL Browsing as Regular User*: A `role: "user"` account navigates directly to `/admin/telemetry`; `RequireAdmin` redirects to `/dashboard` with an access-denied toast before any admin API call is made.
   - *Account Deletion*: User confirms account deletion; frontend purges all local storage tokens, terminates session, and redirects to goodbye page.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Provides users a spacious desktop environment for deep reflection, research synthesis, and data ownership rights.
@@ -867,6 +893,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - 🏛️ **Software Architecture Lens**: Reuses 100% of API services and types from `src/shared/`, verifying `ADR-01` dual-delivery architecture.
 - **Acceptance Criteria**:
   - Protected routes redirect unauthenticated users to `/login`.
+  - `/admin/*` routes are wrapped by `RequireAdmin`: `role` comes from `authStore` (sourced from `GET /users/me`), non-admins are redirected to `/dashboard`, and a first `403 FORBIDDEN_RESOURCE` mid-session purges admin state + redirects with the "Your admin access was revoked" toast.
   - `/verify-email`, `/forgot-password`, and `/reset-password` are publicly reachable and handle all token error states with resend/recovery links.
   - History table filters accurately by search keywords, date ranges, and domains.
   - Overview renders articles/week, reading time, quiz accuracy, favorite domains, the per-provider usage chart, the quiz progress chart backed by `GET /quiz/stats`, and the **Domain Insights card** with its consent/privacy/empty states.
@@ -886,35 +913,43 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-21] Admin Portal Telemetry, User Moderation & Quality Feedback Review
 - **Task ID & Feature Reference**: `TASK-FE-403` | Feature L (`FR-OPS-01~05`), `ADR-01`
-- **Description**: Build the Admin Management Portal (`/admin/*`) restricted strictly to users with the `admin` role. Features real-time system telemetry charts (AI request volume, provider distribution pie chart, error rates), user account moderation (search, view, toggle status: Active/Suspended/Banned), and user feedback inspection with heuristic PII redaction.
+- **Description**: Build the Admin Management Portal (`/admin/*`) restricted strictly to users with the `admin` role (guarded by `RequireAdmin`, FE-20). Features real-time system telemetry charts (AI request volume, provider distribution pie chart, error rates with per-cause breakdown), user account moderation (server-side search, view, toggle status: Active/Suspended/Banned), and user feedback inspection. **Role is display-only** — role management is CLI-only on the backend (BE ADR-019); the FE never renders a role-change control.
 - **Plan & Codebase**:
   - `src/web/pages/admin/TelemetryDashboard.tsx`:
     - Telemetry metrics over selectable timeframe (`24h`, `7d`, `30d`).
     - Upstream AI provider breakdown (Gemini vs OpenAI vs Claude) rendered with Recharts.
-    - Error rate tracking (429 Rate Limits, 401 Invalid Keys, 504 Upstream Timeouts).
+    - Error rate tracking: total `error_rate` plus the optional `error_breakdown` buckets — `rate_limit` (429), `unauthorized` (401), `upstream_timeout` (504) — rendered as a per-cause stacked bar. **`error_breakdown` is optional until BE-27 lands**: when absent from the response, render only the total error rate, never fabricated zeros.
+    - **`503 SERVICE_DEGRADED` (Redis outage)**: render the *"Telemetry temporarily unavailable — try again"* state — last fetched charts dimmed with a manual retry button; the dashboard never crashes and never auto-refetches in a loop (see `ui/web-dashboard.md` §4.1).
     - **Strict Privacy Guarantee**: Displays numerical counters and aggregated stats only; zero plaintext reading text is accessible to admins.
   - `src/web/pages/admin/UserManagementPage.tsx`:
-    - Paginated user table (ID, Email, Role, Created Date, Status).
+    - Paginated user table (ID, Email, Full Name, Role — **display-only**, Created Date, Status). **No "Last Active" column** — the backend provides no last-activity data source. **No "revoke active sessions" action** — suspend/ban already revoke the target's sessions immediately server-side.
+    - **Search box** wired to the `search` query param of `GET /admin/users` (ILIKE over email/full_name, **planned — BE-27**), debounced 300ms, composing with the status filter and pagination.
     - Status toggle dropdown firing `PATCH /api/v1/admin/users/{id}/status`.
-    - **"Send reset link" action** (`POST /api/v1/admin/users/{id}/send-reset-link`, no body): row button with confirm dialog ("Send a password reset email to {email}?"), success toast, `429 RATE_LIMIT_EXCEEDED` → per-row cooldown, `404 USER_NOT_FOUND` → toast.
-    - Guard preventing admins from modifying their own account status.
+    - **Self-row guard (`400 CANNOT_MODIFY_SELF_STATUS`)**: status controls are **disabled on the signed-in admin's own row** — the UI never submits a self-modification.
+    - **"Send reset link" action** (`POST /api/v1/admin/users/{id}/send-reset-link`, no body): row button with confirm dialog ("Send a password reset email to {email}?"), neutral success toast (*"If that account exists, a reset link has been sent."*), `429 RATE_LIMIT_EXCEEDED` → per-row cooldown, `404 USER_NOT_FOUND` → toast, `403 FORBIDDEN_RESOURCE` → mid-session role-revocation handling (FE-20).
   - `src/web/pages/admin/FeedbackReviewPage.tsx`:
-    - Review table of user ratings (helpful vs unhelpful) and report reasons (`hallucination`, `inaccurate`, `harmful`).
-    - Client-side heuristic PII masking on user comment text.
+    - Review table of user ratings (helpful vs unhelpful) and report reasons from the canonical enum (`inaccurate`, `hallucination`, `harmful`, `other`).
+    - Client-side heuristic PII masking on user comment text — **defense-in-depth only** (the backend already redacts server-side) and **idempotent**: the masking pipeline runs once per comment and marks it processed, so double-masking never corrupts the text.
 - **Scenarios & Edge Cases**:
-  - *Unauthorized Access Attempt*: Non-admin authenticated user attempts to browse directly to `/admin/telemetry`; protected route guard immediately redirects to `/dashboard` with an access denied toast.
-  - *Admin Self-Ban Prevention*: Admin attempts to suspend their own account; UI blocks action and displays alert: *"Cannot modify your own administrator status"*.
+  - *Unauthorized Access Attempt*: Non-admin authenticated user attempts to browse directly to `/admin/telemetry`; `RequireAdmin` immediately redirects to `/dashboard` with an access denied toast.
+  - *Role Revoked Mid-Session (First 403)*: An admin tab open for hours receives `403 FORBIDDEN_RESOURCE` on its next admin call (role revoked via CLI meanwhile): purge admin state, redirect to `/dashboard`, toast *"Your admin access was revoked"* — no retry loop, no half-rendered admin UI.
+  - *Admin Self-Ban Prevention*: Status controls on the signed-in admin's own row are disabled (never submittable); if a stale table still yields `400 CANNOT_MODIFY_SELF_STATUS`, display *"Cannot modify your own administrator status"*.
+  - *Last-Admin Lockout*: The only other admin is suspended; an attempt to ban the final remaining admin returns `400 LAST_ADMIN_LOCKOUT` (**planned — BE-27**) → toast *"Cannot lock the last active administrator"*, optimistic status change rolled back, dropdown stays usable for other rows.
+  - *Telemetry Redis Outage*: `GET /admin/telemetry` returns `503 SERVICE_DEGRADED` → *"Telemetry temporarily unavailable — try again"* state with manual retry; navigation to other admin pages keeps working.
+  - *Telemetry Without `error_breakdown`*: A backend predating BE-27 omits `error_breakdown`; the dashboard renders only the total error rate (field treated as optional, never zero-filled).
+  - *Idempotent Comment Masking*: A comment already containing masked fragments from the server (e.g. `sk-****`) is passed through the FE masker exactly once; re-running the pipeline (component remount, table re-render) is a no-op — no `********` runaway masking.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Enables operational monitoring, quality control, and community moderation without compromising end-user privacy.
   - 🛠️ **TechLead Lens**: Role-based access control (RBAC) enforced both at React Router level and checked against backend claims.
   - 🚀 **DevOps Lens**: Telemetry queries use cached intervals to prevent putting unnecessary analytical query load on the primary PostgreSQL database.
   - 🏛️ **Software Architecture Lens**: Clean separation between user dashboard logic and administrative control planes.
 - **Acceptance Criteria**:
-  - Only users with `role: "admin"` can access `/admin/*` routes.
-  - Telemetry charts render provider splits and error trends accurately.
-  - Admin can update user status to Suspended/Banned, instantly reflecting in the UI.
-  - "Send reset link" triggers a confirmed backend call and surfaces success/rate-limit feedback per row.
-  - Feedback table displays ratings with PII masked in comment fields.
+  - Only users with `role: "admin"` can access `/admin/*` routes; a mid-session `403 FORBIDDEN_RESOURCE` purges admin state and redirects (FE-20).
+  - Telemetry charts render provider splits and error trends accurately; `error_breakdown` renders the 429/401/504 buckets when present and is gracefully omitted when absent; `503 SERVICE_DEGRADED` shows the retryable "Telemetry temporarily unavailable" state.
+  - Admin can update user status to Suspended/Banned, instantly reflecting in the UI; the own row's status controls are disabled; `400 LAST_ADMIN_LOCKOUT` shows the lockout toast and rolls back.
+  - The user table exposes server-side `search` (BE-27), shows Role as a display-only column, has no "Last Active" column and no "revoke sessions" action.
+  - "Send reset link" triggers a confirmed backend call and surfaces the neutral success/rate-limit feedback per row.
+  - Feedback table displays ratings with the 4-value `report_reason` enum and PII masked idempotently in comment fields.
 - **Verification / Screenshot**:
   - Manual test: Log in as admin, test user status change and view telemetry charts.
   - Screenshot: Admin telemetry dashboard showing live request charts, provider breakdown pie chart, and user moderation table.
@@ -933,6 +968,9 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Scenarios & Edge Cases**:
   - *Searchable Documentation*: Readers searching "OpenAI key" or "Dyslexia" instantly filter relevant guides with highlighted search terms.
   - *Responsive Layout*: Documentation renders seamlessly across mobile, tablet, and widescreen desktop monitors.
+  - *Docs i18n (`BR-38`)*: Content is authored in both **Vietnamese (`vi`) and English (`en`)**; the docs portal follows the `ui_language` setting (default `vi`) with a visible language switcher, and support-priority content (setup, BYOK, troubleshooting) is maintained in both languages — a missing translation falls back to English with no layout breakage.
+  - *Docs Unavailable (Degradation)*: When the static docs site is unreachable (network down, CDN outage), the extension surfaces a **link to the offline fallback**: a bundled cached copy of the essential pages (installation, BYOK basics, privacy FAQ) shipped inside the extension package, so first-run users are never dead-ended by a docs outage.
+  - *Version Drift*: Docs pages are stamped with the extension version they describe (e.g. `v1.2.*`); when the installed extension's **major** version is ahead of the docs version being served, a dismissible warning banner appears: *"These guides were written for an older version — some steps may differ."* Patch/minor drift does not warn.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Removes onboarding barriers for non-technical users, empowering anyone to easily set up their own API keys and extension.
   - 🛠️ **TechLead Lens**: Lightweight markdown/MDX components compiled statically for zero runtime overhead and fast search indexing.
@@ -975,6 +1013,35 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Verification / Screenshot**:
   - Test: `npm run test src/web/pages/dashboard/__tests__/QuizHistoryPage.test.ts`
   - Screenshot: Web dashboard quiz history table (with a "Not taken" row) and the progress chart rendering `GET /quiz/stats` data.
+
+---
+
+### [FE-28] CWS Compliance & Store Listing Prep
+- **Task ID & Feature Reference**: `TASK-FE-406` | Chrome Web Store Policies, `NFR-SEC-05`, Feature C (BYOK disclosure)
+- **Description**: Prepare the full Chrome Web Store submission package **ahead of implementation** (docs-only at this stage — no `src/` or `manifest.json` exists yet): listing copy, per-permission justifications, Data Usage Disclosure form answers, privacy policy placement, and the review-readiness checklist. All content is specified in `technical/cws-listing.md` and must stay in sync with that file.
+- **Plan & Codebase**:
+  - `technical/cws-listing.md` (spec source of truth):
+    - Listing copy: single-purpose statement — *"AI reading assistance for web pages"* — with a short/long description aligned to the Extension's actual surfaces (Side Panel, in-page tooltip, accessibility re-rendering).
+    - **Permissions justification**: `<all_urls>` host permission (content scripts must run on every page the user reads) + `web_accessible_resources` (extension-bundled OpenDyslexic font assets injected into host pages); includes the evaluated alternative **`optional_host_permissions`** (narrower on-demand grants) and the recommendation to keep `<all_urls>` for the MVP with documented mitigations.
+    - **Data Usage Disclosure** form answers: page content → sent to the user's chosen LLM provider (BYOK); reading history stored server-side; telemetry is content-free; BYOK keys stored AES-256 encrypted (`NFR-SEC` family); no ads, no data sale, no affiliate links.
+    - Privacy policy URL placeholder (to be filled at submission time).
+    - `NFR-SEC-05` (minimum-permission principle) ↔ `<all_urls>` tension and its mitigations.
+  - Cross-checks against FE-24 (Phase 6 packaging): the listing claims must match the audited manifest — any permission added or removed in FE-24 updates `cws-listing.md` in the same change.
+- **Scenarios & Edge Cases**:
+  - *Reviewer Requests Narrowing*: A CWS review flags the broad host permission. Response path: either point to the documented justification (every-page reading assistance is the product's single purpose) or ship the `optional_host_permissions` variant prepared in `cws-listing.md` — the decision record already exists, so no scramble.
+  - *Listing/Manifest Drift*: The manifest gains a permission during FE-24 without a listing update → the pre-submission checklist in `cws-listing.md` (permissions diff vs. disclosure answers) fails and blocks submission.
+  - *Docs-Only Status*: Until the repo contains `manifest.json`, this task remains **specification-only** — it must not block FE-24 and contains no code deliverables.
+- **Senior 4-Lens Validation**:
+  - 👔 **BA Lens**: A rejected CWS submission delays launch by weeks; pre-written justifications and disclosures de-risk the store review gate.
+  - 🛠️ **TechLead Lens**: Single source of truth (`cws-listing.md`) shared with FE-24 packaging keeps manifest, listing copy and disclosure answers from diverging.
+  - 🚀 **DevOps Lens**: Submission artifacts (listing copy, privacy policy URL, screenshots checklist) are versioned in the repo and reviewed alongside release tags.
+  - 🏛️ **Software Architecture Lens**: Documents the deliberate `NFR-SEC-05` ↔ `<all_urls>` trade-off (ADR-grade rationale) instead of leaving the broadest permission in the manifest unexplained.
+- **Acceptance Criteria**:
+  - `technical/cws-listing.md` contains: single-purpose statement, permission justifications (`<all_urls>` + `web_accessible_resources`), the `optional_host_permissions` evaluation with a recommendation, Data Usage Disclosure answers, privacy policy URL placeholder, and the `NFR-SEC-05` mitigation list.
+  - FE-28 is marked docs-only (no implementation prerequisite) and cross-references FE-24 for manifest sync.
+- **Verification / Screenshot**:
+  - Review: read `technical/cws-listing.md` end-to-end and verify every disclosure answer matches the BE contract (`api/backend-contract.md`) and the FE privacy surfaces (`ui/extension-surfaces.md`).
+  - Screenshot: N/A (docs-only).
 
 ---
 

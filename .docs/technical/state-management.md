@@ -15,13 +15,18 @@
 ### `useAuthStore`
 ```ts
 interface AuthState {
-  user: UserProfile | null;
+  user: UserProfile | null;            // role/status come from GET /users/me — never set client-side
   isAuthenticated: boolean;
   isLoading: boolean;
   setAuth: (user: UserProfile, tokens: AuthTokens) => void;
   logout: () => void;
 }
 ```
+
+> [!NOTE]
+> **Admin role & mid-session revocation**: the `role` field on `authStore.user` is sourced **exclusively from `GET /users/me`** (at login, refresh and app boot) and gates the `RequireAdmin` route guard (`/admin/*`, FE-20). The backend can revoke the admin role at any time (role management is CLI-only, BE ADR-019) while an admin tab stays open. When the first admin API call returns `403 FORBIDDEN_RESOURCE`, the client treats it as **role revoked mid-session**: set `authStore.user.role → "user"`, purge all cached admin server state (TanStack Query admin caches), redirect to `/dashboard` and toast *"Your admin access was revoked"*. No background role polling is performed in the MVP — the first `403` is the revocation signal.
+>
+> **`GET /admin/audit-logs` is not part of FE state in the MVP**: the endpoint exists (admin-only, paginated, planned BE-27) but the FE builds no UI for it and keeps none of its data in any store.
 
 ### `useTabContextStore`
 ```ts
@@ -89,3 +94,6 @@ interface OnboardingState {
 
 > [!NOTE]
 > **Draft store limits (FE-17)**: prompt drafts in `chrome.storage.local` expire after **30 days (TTL)**, keep at most the **50 most recently used drafts (LRU eviction)**, and surface a warning as the ~5MB local-storage quota approaches. Drafts persist across extension updates (re-injection) because `chrome.storage.local` survives the update.
+
+> [!IMPORTANT]
+> **Guest mode & login merge rule (FE-05)**: unauthenticated guests may edit local settings, read public routes (`/docs/*`, `/login`, `/register`, verify/reset flows) and walk the onboarding wizard up to the key step. Guests are blocked from all AI calls, the dashboard and sync (any `401` → redirect `/login`, no retry storm). On login, settings merge is **field-level**: `useSettingsStore` tracks a dirty-field set of fields the user changed during the guest session — **guest-edited fields win** (merged into the cloud profile and pushed via `/sync/push` after login, propagating to other devices through normal sync); **untouched fields take the cloud value** (`GET /users/me/settings` / `/sync/pull`). Settings are single scalar values per field, so no merge is ever unresolvable — the dirty-field rule fully decides the outcome and the merge never opens a conflict modal.
