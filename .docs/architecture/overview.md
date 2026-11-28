@@ -30,8 +30,9 @@ ReadHead-FE is engineered around a **Modular, Dual-Target Client Architecture**:
 │ ┌─────────────────────────┐  ┌───────────────────────┐  ┌────────────────┐ │
 │ │ Side Panel (Main View)  │  │ Action Popup          │  │ Options Page   │ │
 │ │ - AI Chat Conversation  │  │ - Quick Status Check  │  │ - BYOK Vault   │ │
-│ │ - SSE Stream Viewer     │  │ - Reading Mode Toggle │  │ - Blacklist    │ │
+│ │ - SSE Stream Viewer     │  │ - Usage Badge (today) │  │ - Blacklist    │ │
 │ │ - Quiz Generation View  │  │ - Open Sidepanel Btn  │  │ - Preferences  │ │
+│ │ - Login / Onboarding    │  │ - Dark Mode Toggle    │  │ - Dark Mode    │ │
 │ └─────────────────────────┘  └───────────────────────┘  └────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -40,13 +41,13 @@ ReadHead-FE is engineered around a **Modular, Dual-Target Client Architecture**:
 
 ## 3. Web Management Portal Architecture
 The web portal operates as a single-page web app built with Vite + React:
-- **Public Routes**: `/login`, `/register`, `/docs/*` (Static Help Center & Guides).
+- **Public Routes**: `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` (email verification & password recovery), `/docs/*` (Static Help Center & Guides).
+- **Onboarding Flow**: The extension's First-Run Onboarding Wizard (Auth → mandatory BYOK key → default provider → optional settings → Done; FE-25) renders on the Side Panel/Options surfaces and gates first use; `onboarding_completed` is stored local-only.
 - **User Protected Routes (`/dashboard/*`)**:
-  - `/overview`: Reading statistics, comprehension scores, recent active documents.
+  - `/overview`: Reading statistics, comprehension scores, AI usage chart, recent active documents.
   - `/history`: Full searchable conversation history with sync controls.
-  - `/keys`: Personal BYOK configuration vault.
-  - `/settings`: Account details, reading accessibility defaults, data deletion.
+  - `/settings`: Account details (change email with current password, verified status), **BYOK key vault** (no separate `/keys` route), reading accessibility defaults, data deletion.
 - **Admin Protected Routes (`/admin/*`)**:
   - `/telemetry`: Platform metrics, AI provider breakdown, error rates.
-  - `/users`: User management table (Active / Suspended / Banned).
+  - `/users`: User management table (Active / Suspended / Banned) with live "Send reset link" action.
   - `/feedback`: User satisfaction log and problem reports.
