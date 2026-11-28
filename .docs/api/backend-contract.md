@@ -10,7 +10,8 @@ ReadHead-FE connects directly to `ReadHead-BE` (FastAPI). All requests must pref
 - **Envelope Exceptions**:
   1. `204 No Content`: Empty response body (Logout, Deletions).
   2. `GET /api/v1/health`: Raw JSON object (unwrapped) for monitoring compatibility.
-  3. `POST /api/v1/ai/stream`: Server-Sent Events stream (`text/event-stream`).
+  3. `GET /api/v1/health/live`: Raw JSON object (unwrapped) — liveness probe; **no auth required**.
+  4. `POST /api/v1/ai/stream`: Server-Sent Events stream (`text/event-stream`).
 
 ---
 
@@ -49,6 +50,9 @@ ReadHead-FE connects directly to `ReadHead-BE` (FastAPI). All requests must pref
 > - `personalization_consent`: `boolean` — opt-in consent (default `false`) allowing the backend to use reading history + AI interactions to (a) adapt explanation level/detail to the user's proficiency and (b) improve proactive suggestions. See `ui/web-dashboard.md` §3.3 for the consent UX and revoke flow.
 >
 > All three fields are part of the `/sync` settings payload and must be applied by the sync client (`technical/state-management.md`).
+
+> [!NOTE]
+> **`default_provider` must be nullable**: the FE treats `default_provider` as nullable (`"gemini" | "openai" | "claude" | null`). When the user deletes the active key of the provider currently set as default, the BE resets `default_provider` to `null` (see §2.3 delete-active-key note). BE `UserSettingResponse` currently declares the field non-optional — it **must be made nullable** when the BE implements this reset behavior; a non-null contract would force the FE to fabricate a placeholder value.
 
 ### 2.3 BYOK Key Vault (`/api/v1/api-keys` — Feature C)
 | Method | Endpoint | Payload / Params | Response | Purpose |
@@ -151,7 +155,7 @@ Canonical backend error codes the frontend must recognize and route to UI behavi
 | `403` | `UPSTREAM_KEY_INVALID` | **SSE only**: `event: error` code when the provider rejects a stored key mid-stream (`POST /ai/stream`). Distinct from `UPSTREAM_AI_ERROR`; the key is not auto-deleted | Banner: *"API key invalid for {provider} → Open Settings"* (suggests switching provider, `FR-KEY-05`) |
 | `502` | `UPSTREAM_AI_ERROR` | `/api-keys/{provider}/validate` during **provider outage** (distinct from `KEY_VALIDATION_FAILED`, which means the key format/credential is wrong) | Show neutral "Provider temporarily unreachable — try validating again later" message; do NOT mark the stored key as invalid |
 | `400` | `NO_ACTIVE_API_KEY` | `/ai/stream` after the active key's provider entry was deleted (`default_provider` reset to `null`) | Show "No active API key" badge + deep link to `/dashboard/settings` BYOK vault |
-| `400` | `SENSITIVE_DATA_DETECTED` | `/ai/stream`, `/quiz/generate`, `/ai/proactive-suggest` — outbound text contains credentials/keys/PII and the default block policy is active | Open the **block/override modal** (Feature H): show `redacted_preview` of the offending content from `/ai/check-sensitive`, with actions *"Edit & Remove"*, *"Override & Send Anyway"* (sets `bypass_protection: true`; the override is written to the audit log) and *"Cancel"*. Never auto-send |
+| `400` | `SENSITIVE_DATA_DETECTED` | `/ai/stream`, `/quiz/generate`, `/ai/proactive-suggest` — outbound text contains credentials/keys/PII and the default block policy is active | Open the **block/override modal** (Feature H): show `redacted_preview` of the offending content from `/ai/check-sensitive`, with actions *"Edit & Remove"*, *"Override & Send Anyway"* (sets `bypass_protection: true`; the override is written to the audit log) and *"Cancel"*. Never auto-send. **Mixed-content policy (BE ADR-021, approved 2026-11-29)**: a request containing both sensitive and non-sensitive content is blocked **in its entirety** — no partial-allow or auto-sanitize exists in the MVP; the user must edit/remove the sensitive parts (*"Edit & Remove"*) and **manually resend** — never auto-resubmit |
 | `400` | `DOMAIN_BLOCKED_BY_PRIVACY` | Any AI/quiz/reading endpoint called while the active domain is in the user's privacy blacklist | Suppress the request entirely; show the neutral *"ReadHead is disabled on this domain (Privacy Blacklist)"* state. Never offer an inline override — the user must remove the domain from the blacklist in Settings |
 | `400` | `UNSUPPORTED_LANGUAGE` | `/ai/stream` (`task: "translate"`) or settings update with a `target_language` outside the 8 supported languages (`vi`, `en`, `ja`, `zh`, `ko`, `fr`, `de`, `es`) | Toast/inline error: *"This translation language is not supported."* Refresh the language selector from the canonical enum |
 | `409` | `CONVERSATION_BUSY` | `/ai/stream` — the conversation is actively streaming in another tab session | Modal: *"This conversation is currently streaming in another tab."* (see `api/sse-streaming.md` §2). Do not retry automatically |

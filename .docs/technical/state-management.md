@@ -84,6 +84,17 @@ interface OnboardingState {
 }
 ```
 
+### `useSyncStatusStore`
+Tracks connectivity and sync health for **Feature J (multi-device sync indicators, offline indicator)**. It is a thin, derived-status store: it holds no sync data itself, only the signals the UI needs to render connectivity feedback. State is updated exclusively by three infrastructure collaborators — the **`networkMonitor`** (flips `isOnline` on `online`/`offline` browser events), the **`outboxQueue`** (keeps `outboxCount` in step with pending queued mutations in the IndexedDB outbox) and the **`syncClient`** (sets `lastSyncedAt` after every successful `/sync` exchange and raises `conflictPending` when the server reports a conflict that requires user resolution). These three services are planned in `development/tasks.md` — `src/shared/services/networkMonitor.ts` under **FE-17** (offline resilience) and `src/shared/services/syncClient.ts` + `src/shared/services/outboxQueue.ts` under **FE-18** (sync client & offline outbox; see also `development/implementation-status.md`). Consumers: the **offline banner** (shown whenever `isOnline === false`) and the **sync indicator** (e.g. "Synced 2 min ago" / "3 changes pending" / "Conflict needs review"). **Assigned UI consumers (per the 2026-11-29 audit)**: the **sync chip in the Side Panel header** (FE-12) and the **status row in the Action Popup** (FE-15) render *"Synced Xm ago" / "N pending" / "Conflict"* from this store, reactively.
+```ts
+interface SyncStatusState {
+  isOnline: boolean;            // from networkMonitor (online/offline events)
+  outboxCount: number;          // from outboxQueue — pending mutations awaiting push
+  lastSyncedAt: number | null;  // from syncClient — epoch ms of the last successful sync
+  conflictPending: boolean;     // from syncClient — a sync conflict awaits user resolution
+}
+```
+
 ## 3. Sync & Offline Resilience Notes
 
 > [!IMPORTANT]

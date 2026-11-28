@@ -18,10 +18,25 @@ The Web Management Portal complements the Chrome Extension, giving users and pla
 ---
 
 ## 2. Public Routes (Unauthenticated)
+- **`/login`**: Email + password sign-in form, mirroring the Side Panel login view (`ui/extension-surfaces.md` §4) for copy, semantics and OAuth behavior:
+  - **Fields & actions**: email input, password input (masked, show/hide toggle), primary **Sign in** button, secondary link to `/register`, "Forgot password?" link to `/forgot-password`.
+  - **Error states**:
+    - `401 INVALID_CREDENTIALS` → inline neutral message *"Incorrect email or password."* (never reveals which field was wrong); form values except password preserved.
+    - `403 EMAIL_NOT_VERIFIED` (`can_resend: true`) → **no generic error**; redirect to `/verify-email` (verify-pending view with resend, 3/hour countdown).
+    - `401 USER_SUSPENDED` → *"Your account has been suspended."* notice and an immediate **local purge** (tokens + cached state cleared before redirect), per `api/backend-contract.md` §3.
+    - `429 RATE_LIMIT_EXCEEDED` (login attempts) → inline warning *"Too many attempts. Try again in X minutes."*; submit disabled with countdown.
+    - Network offline → neutral offline banner; submit disabled.
+  - **OAuth**: "Continue with Google" and "Continue with GitHub" buttons — popup handshake with cancel/deny handling exactly as `technical/auth-flow.md` §4 (cancelled popup → neutral *"Sign-in was cancelled."*, buttons re-enabled, never a stuck spinner).
+  - **Loading state**: while a request is in flight the submit and OAuth buttons are disabled with a spinner (no double submission).
+  - **Open-redirect allow-list**: any post-login `?redirect=` / `?next=` target is validated against internal routes only (`/dashboard/*`); external origins are ignored and replaced with the default route (`technical/auth-flow.md` §8).
+- **`/register`**: Account creation form (name, email, password, confirm), consistent with the Side Panel "Create account" view:
+  - **Password strength hint**: live hint checklist (minimum length, mixed case, digit/symbol) — advisory UI only; the backend remains the authority on password policy.
+  - **Error states**: `409 EMAIL_ALREADY_EXISTS` → **neutral** anti-enumeration copy suggesting **forgot-password** (*"An account with this email may already exist — try signing in or reset your password."*); field-level `422 VALIDATION_ERROR` messages inline; network/offline states as on `/login`.
+  - **Success** → redirect to the `/verify-email` **verify-pending** view ("Check your inbox" + resend-verification, 3/hour rate limit) — never straight into the dashboard.
 - **`/verify-email`**: Consumes the verification token (`POST /auth/verify-email`). States: *Verifying…* → *Success* (redirect to `/login`) → *Expired / Invalid* (`400 VERIFICATION_TOKEN_EXPIRED` / `VERIFICATION_TOKEN_INVALID`) → shows a **resend verification** link (rate limit 3/hour) and a "Back to login" link.
 - **`/forgot-password`**: Email input → `POST /auth/forgot-password` → always displays the neutral confirmation ("If an account exists…", anti-enumeration) regardless of account existence.
 - **`/reset-password`**: Reads `?token=`, accepts new password + confirmation (`POST /auth/reset-password`). States: *Expired / Invalid token* → "Link expired or invalid" with a link back to `/forgot-password`; *Success* → informs the user that **all other devices have been signed out** (BE revokes every session), then redirects to `/login`.
-- These routes are public (no `RequireAuth` guard); post-flow redirects are validated against internal routes only (open-redirect protection).
+- These routes are public (no `RequireAuth` guard); post-flow redirects are validated against internal routes only (open-redirect protection). All `/login` and `/register` copy exists in **both `vi` and `en`** (`web` namespace — `technical/i18n.md` §5).
 
 ---
 
@@ -50,7 +65,7 @@ High-level reading analytics cards plus an AI usage chart. **Every metric has ex
 
 ### 3.2 Reading Analytics & History (`/dashboard/history`)
 - **Searchable Reading Archive**: View all articles read across devices where ReadHead was used. Rows are `HistoryItem` objects mirroring BE `GET /reading/history` (§7.5 of the BE endpoint spec returns the standard paginated envelope): `id`, `page_url`, `page_title`, `reading_time_seconds`, `created_at`.
-- **Filters**: By Date, Domain, Provider used, or Tag.
+- **Filters**: By Date and Domain.
 - **Export Capabilities — two distinct kinds, never conflated**:
   - **Export notes** (Markdown `.md`, PDF, JSON): exports highlights, notes, summaries, and chat transcripts — assembled **client-side** from the list endpoints (`GET /reading/highlights`, `GET /conversations/{id}/messages`, `GET /reading/history`); there is no dedicated server endpoint for this. Large exports are assembled in a web worker via `Blob` URL to avoid tab freeze.
   - **Export All Personal Data (GDPR bundle)**: `GET /users/me/export` — the backend streams the complete JSON bundle with `Content-Disposition: attachment`, downloaded directly. **Rate limited to 5 requests/minute**; on `429` the button disables with a countdown. If Privacy Mode is ON (or the account has little recorded data) the bundle may be (near-)empty — the UI shows a notice (*"Your export contains little or no data — Privacy Mode has not been recording new activity."*) instead of a silently tiny file.

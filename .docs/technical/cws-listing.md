@@ -85,4 +85,19 @@ Draft answers for the developer program policies "Data usage disclosure" form:
   - [ ] Screenshots show real extension surfaces (Side Panel, tooltip, accessibility toggle).
 
 ---
+
+## 6. Chrome Compatibility Matrix
+
+Minimum browser requirements the extension is specified against (verify the declared `minimum_chrome_version` in FE-24's audited `manifest.json` against this table before submission):
+
+| Requirement | Minimum | Basis / Source |
+|---|---|---|
+| Chrome version | **≥ 114** | The **Side Panel API** (`chrome.sidePanel`, incl. `setPanelBehavior` used by FE-06) is available since **Chrome 114** — developer.chrome.com/docs/extensions/reference/api/sidePanel ("Chrome 114+"). This is the binding floor for the product's primary UI surface. |
+| Manifest version | **Manifest V3** | CWS policy default: service worker background, no remote hosted code, strict CSP (`script-src 'self'`). |
+| Permissions in play | `sidePanel`, `storage`, `tabs` / `activeTab`, `alarms`, host `<all_urls>` + `web_accessible_resources` | Per §2 above; the manifest must not declare anything outside this justified set. |
+
+- `manifest.json` should declare `"minimum_chrome_version": "114"` so older Chrome installs are not offered a broken build (the Side Panel would not open at all below 114).
+- Any future API adoption (e.g. newer `chrome.storage` / `scripting` capabilities) must re-check this floor and update this matrix in the same change set as the manifest.
+
+---
 *Source of truth for CWS submission copy; companion spec to FE-28 (listing prep) and FE-24 (packaging & security audit).*

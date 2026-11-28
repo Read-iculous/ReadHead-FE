@@ -99,7 +99,7 @@ To prevent cross-account data leaks when switching user accounts on the same bro
 - **Token Storage**:
   - Extension: JWT access/refresh tokens live **only** in `chrome.storage.local` (never `localStorage` of web pages, never cookies readable by content scripts).
   - Web Portal: prefer `httpOnly` secure cookies where the deployment supports it; if `localStorage` is used, tokens are never rendered into the DOM or logged to console.
-- **Anti-Enumeration UX**: "Check your inbox" confirmations for verification resend and forgot-password are **identical for existing and non-existing accounts** (backend always returns `202`); the UI never reveals whether an email is registered.
+- **Anti-Enumeration UX**: "Check your inbox" confirmations for verification resend and forgot-password are **identical for existing and non-existing accounts** (backend always returns `200 OK`); the UI never reveals whether an email is registered.
 - **Open-Redirect Protection**: After email verification or password reset, the client validates any post-flow redirect target against an **allow-list of internal routes** (`/login`, `/dashboard/*`). Arbitrary `?redirect=` / `?next=` parameters pointing to external origins are ignored and replaced with the default route.
 - **Token / Link Parameter Hygiene (XSS)**:
   - Verification and reset tokens are read from `window.location.search`, passed only as JSON request bodies, and never injected into HTML, `dangerouslySetInnerHTML`, or `document.write`.

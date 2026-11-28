@@ -4,7 +4,7 @@
 
 ### 1.1 In-Page Content Script (`src/extension/content/`)
 - **`SelectionWatcher`**: Listens for user text highlights; calculates coordinates for floating tooltip.
-- **`FloatingActionMenu` (Shadow DOM)**: Renders quick-action buttons: *Explain*, *Summarize*, *Translate*, *Quiz*.
+- **`FloatingActionMenu` (Shadow DOM)**: Renders quick-action buttons: *Explain*, *Summarize*, *Translate*, *Ask AI*.
 - **`DwellTracker`**: Measures local paragraph dwell time and scroll activity. Features idle detection (pauses when inactive > 45s or tab hidden), minimum word threshold (>= 25 words), 5-minute dismissal cooldown, and offline suppression.
 - **`AccessibilityRenderer`**: Modifies typography on demand. Injects local OpenDyslexic font assets via `chrome-extension://` to bypass host CSP, applies Bionic Reading exclusively to read-only text nodes while preserving host DOM and interactive elements, and supports 1-click full undo.
 - **`DOMExtractor`**: Extracts clean article text and metadata using `@mozilla/readability`. Implements multi-tier fallback for gated paywalls/canvas, hooks into SPA navigation events (`popstate`, `MutationObserver`), and handles cross-origin iframe boundaries.

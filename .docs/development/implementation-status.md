@@ -32,9 +32,11 @@ Updated: 2026-11-29. Implementation status is separate from documentation/test r
 | FE-26 (Phase 5) | `src/web/pages/dashboard/QuizHistoryPage.tsx`, `QuizProgressChart.tsx`, side panel quiz history list | Docs complete; NOT implemented |
 | FE-27 (Phase 4) | `src/extension/sidepanel/components/ConversationHistoryDrawer.tsx`, `conversationBindService.ts`, `BulkWipeDialog.tsx` | Docs complete; NOT implemented |
 | FE-28 (Phase 5) | — (docs-only: `technical/cws-listing.md` CWS submission prep) | Docs complete; NOT implemented |
+| FE-29 (post-audit addition — Phase 2 surfaces: content script + background) | `src/extension/background/readingHistoryRecorder.ts`, `src/extension/background/__tests__/readingHistoryRecorder.test.ts` (reading-time recording via `POST /reading/history`) | Docs complete; NOT implemented |
 
 ## Scope notes
 
+- **FE-29 was added after the 2026-11-29 docs audit**: no FE task previously owned the client-side recording path for `POST /reading/history` (contract §2.6). The new task (real-dwell recorder, fire-and-forget, privacy/blacklist/offline gated) closes that gap and is documentation-complete but not implemented.
 - **No code exists**: there is no `src/`, no `manifest.json`, no package manifest lockfile. All "Planned source" paths describe where implementation is specified to live per `development/tasks.md`; none has been created.
 - **No checks performed**: unlike the BE status file, no build, test, lint or coverage verification has been run — there is nothing to run against. Verification steps are specified per task in `tasks.md` and remain outstanding.
 - **Contract sync**: the docs track the BE contract as of BE-27 planning (`search` param on `GET /admin/users`, `error_breakdown` telemetry, `LAST_ADMIN_LOCKOUT`, `GET /admin/audit-logs` — the latter explicitly out of FE MVP scope). Items marked "planned — BE-27" in `api/backend-contract.md` must be re-verified when the backend lands them.

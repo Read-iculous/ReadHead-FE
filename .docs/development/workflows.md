@@ -14,7 +14,7 @@
    - Verify active tab switching, storage persistence, and Shadow DOM styling isolation.
 5. **Testing**:
    - Write unit tests for pure functions and custom hooks.
-   - Ensure `pnpm run test` and `pnpm run typecheck` pass with zero errors.
+   - Ensure `pnpm run test` and `pnpm run type-check` pass with zero errors.
 6. **Documentation Sync**:
    - If UI flows or endpoints changed, update relevant `.docs/` files.
    - Update checklist in `.docs/development/tasks.md`.
