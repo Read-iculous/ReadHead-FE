@@ -23,6 +23,8 @@
 | `@mozilla/readability` | `^0.5.0` | Clean web article extraction from DOM |
 | `pdfjs-dist` | `^4.0.0` | Client-side zero-binary PDF text extraction (max 100KB extract) |
 | `zod` | `^3.22.4` | Runtime schema validation |
+| `i18next` | `^23.10.0` | Internationalization framework (translation lookup, fallback chains) |
+| `react-i18next` | `^14.1.0` | React bindings for i18next (`useTranslation`, `Trans`) |
 
 ## Development Dependencies (`devDependencies`)
 
