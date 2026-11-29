@@ -8,7 +8,7 @@ Updated: 2026-11-29. Implementation status is separate from documentation/test r
 | FE-02 (Phase 1) | `src/shared/components/`, `tailwind.config.ts` (design system, Shadow-compatible primitives) | Docs complete; NOT implemented |
 | FE-03 (Phase 1) | `src/shared/types/`, `src/shared/services/apiClient.ts` (typed Axios client + JWT lifecycle) | Docs complete; NOT implemented |
 | FE-04 (Phase 1) | `src/shared/services/sseStreamReader.ts`, `src/shared/hooks/useAIStream.ts` (fetch-based SSE engine) | Docs complete; NOT implemented |
-| FE-05 (Phase 1) | `src/shared/services/storageAdapter.ts`, `src/shared/stores/` (Zustand stores + storage abstraction, guest mode) | Docs complete; NOT implemented |
+| FE-05 (Phase 1) | `src/shared/services/storageAdapter.ts`, `src/shared/stores/` (Zustand stores + storage abstraction, auth gate) | Docs complete; NOT implemented |
 | FE-06 (Phase 2) | `src/extension/background/` (service worker, lifecycle, cross-context bus) | Docs complete; NOT implemented |
 | FE-07 (Phase 2) | `src/extension/content/` (closed Shadow DOM action menu, selection watcher) | Docs complete; NOT implemented |
 | FE-08 (Phase 2) | `src/extension/content/DOMExtractor.ts`, `spaInterceptor.ts`; PDF: `src/extension/sidepanel/pdfExtractor.ts` (pdfjs-dist, Side Panel-owned — content scripts do not run in the PDF viewer) | Docs complete; NOT implemented |

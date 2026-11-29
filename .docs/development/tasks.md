@@ -12,7 +12,7 @@ Phase 1: Project Scaffolding & Core Shared Infrastructure
   ├── [FE-02] Design System, Tailwind CSS & Accessible Shadow-Compatible UI Primitives (TASK-FE-103)
   ├── [FE-03] Domain TypeScript Contract & Typed Axios Client with JWT Lifecycle (TASK-FE-104, 105)
   ├── [FE-04] Native Fetch SSE Streaming Engine, Parser & Concurrency Guard (TASK-FE-106)
-  └── [FE-05] Global State Architecture (Zustand) & Storage Abstraction Layer (TASK-FE-107, 108)
+  └── [FE-05] Global State Architecture (Zustand), Storage Abstraction Layer & Auth Gate (TASK-FE-107, 108)
 
 Phase 2: Chrome Extension Surfaces & In-Page Injection (Manifest V3)
   ├── [FE-06] Background Service Worker, Chrome Lifecycle & Cross-Context Bus (TASK-FE-201)
@@ -202,36 +202,30 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-05] Global State Architecture (Zustand) & Storage Abstraction Layer
 - **Task ID & Feature Reference**: `TASK-FE-107`, `TASK-FE-108` | Feature B (`FR-CFG-01~07`), Feature D (`FR-CNT-05~07`), Feature J (`FR-SYN-01~08`)
-- **Dependencies**: FE-01 (blocker) | — none (local storage abstraction; guest mode needs no endpoint)
+- **Dependencies**: FE-01 (blocker) | — none (local storage abstraction; no endpoint — **guest mode is removed: 100% of users must sign in**)
 - **Description**: Implement synchronous client-side state management using **Zustand** alongside a unified storage abstraction layer that harmonizes `chrome.storage.local`, `chrome.storage.session`, and standard browser `localStorage`/`sessionStorage` across Extension and Web contexts.
 - **Plan & Codebase**:
   - `src/shared/services/storageAdapter.ts`: Unified async key-value interface with fallback detection (`isChromeExtensionEnvironment() ? chrome.storage.local : localStorage`).
   - `src/shared/stores/useAuthStore.ts`: Tracks `user`, `tokens`, `isAuthenticated`, `isLoading`, and `logout()`.
   - `src/shared/stores/useTabContextStore.ts`: Manages active `tabId`, `reading_session_id`, `page_url`, `page_title`, extracted article DOM snapshot, active text selection, and prompt draft.
-  - `src/shared/stores/useSettingsStore.ts`: Manages reading preferences, AI provider defaults, accessibility profile (OpenDyslexic, bionic reading, line spacing), proactive assistance sensitivity, and domain blacklist. Supports guest mode fallback in local storage.
+  - `src/shared/stores/useSettingsStore.ts`: Manages reading preferences, AI provider defaults, accessibility profile (OpenDyslexic, bionic reading, line spacing), proactive assistance sensitivity, and domain blacklist. All settings require an authenticated session — no pre-login local editing.
 - **Scenarios & Edge Cases**:
-  - *Guest Mode to Authenticated Transition*: User customizes dyslexia font settings as an unauthenticated guest; upon subsequent login, local settings are preserved and auto-merged into cloud profile. See the **Unauthenticated Behavior contract** below for the full guest-mode boundaries and merge semantics.
-  - *Guest Settings vs. Another Device's Edit (same field)*: Guest changes `line_spacing` locally on the laptop while, moments before, another device synced `line_spacing` to the cloud profile. On login, the merge is **field-level**: the field the guest edited during the guest session **wins locally** and is pushed to the cloud after login (overwriting the other device's value via the normal settings sync) — no conflict modal is raised for single-value settings (there is no field-level three-way merge for scalars); all other fields take the cloud value.
+  - *Authentication Gate (no guest mode)*: Without an authenticated session, every protected surface (AI calls, quiz, dashboard, sync, BYOK vault, settings editing) is blocked with a sign-in prompt; only the auth routes (`/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password`), the Help Center (`/docs/*`), and the onboarding wizard (which **starts at the Auth step**) are reachable. See the **Authentication Gate contract** below.
+  - *Hydrated Store on Login*: On successful login, `useAuthStore` is hydrated first; `useSettingsStore` fetches the cloud profile (`GET /users/me/settings` / `/sync/pull`) and normal authenticated operation begins. There is no local-pre-login state to merge (guest mode is removed).
   - *Storage Quota Exceeded*: Gracefully catches `QUOTA_BYTES` exceptions in `chrome.storage.local` with automatic eviction of stale article context caches.
-- **Unauthenticated Behavior (Guest Mode contract)**:
+- **Authentication Gate (no guest mode contract)**:
 
-  | Capability | Guest (no session) | Notes |
+  | Capability | Not signed in | Notes |
   |---|---|---|
-  | Edit local settings | **Allowed** | `useSettingsStore` works fully from local storage; changes persist across restarts (`chrome.storage.local` / `localStorage`) |
+  | Edit settings | **Blocked** | `useSettingsStore` writes require an authenticated session; the UI shows a sign-in prompt instead |
   | Read public routes | **Allowed** | `/docs/*` (Help Center), `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` |
-  | Onboarding wizard | **Allowed up to the BYOK key step** | A guest may walk the wizard (FE-25) freely up to the key step (progress persists locally), where continuing is blocked with the explanatory card (*"ReadHead needs a personal API key to power AI features. Sign in and add a key to continue."*, per `ui/extension-surfaces.md` §6.2). There is **no path past the key step without signing in** |
+  | Onboarding wizard (FE-25) | **Starts at the Auth step** | The wizard cannot progress past the Auth step without signing in — there is **no path to the BYOK key step unauthenticated** |
   | AI calls (`/ai/*`, `/quiz/*`) | **Blocked** | Every AI surface requires an authenticated session — the UI shows a sign-in prompt instead of issuing the call |
   | Dashboard (`/dashboard/*`) | **Blocked** | `RequireAuth` guard redirects to `/login` |
   | Sync (`/sync/*`) | **Blocked** | No cloud sync without a session; any stray `401` redirects to `/login` (no retry storm) |
-  | BYOK vault (cloud, `/api-keys`) | **Blocked** | Keys entered pre-login stay local to the wizard and are uploaded only after authentication |
-
-  **Merge semantics on login (settings: local → cloud)**:
-  - The merge is **field-level** with an explicit *dirty-field set*: `useSettingsStore` records which fields the user actually changed during the guest session (`editedFields: Set<field>`).
-  - Rule: for each settings field — **if the field is in `editedFields`, local wins** (it is merged into the cloud profile and pushed to the server after login); **otherwise the cloud value wins** (fetched from `GET /users/me/settings` / `/sync/pull`).
-  - There is **no unresolvable conflict**: settings are single scalar values per field, so no three-way merge is ever needed — the dirty-field rule fully determines the outcome, and the post-login settings push (`/sync/push`) propagates the local-won fields to all devices through normal sync (other devices receive them as server-authoritative updates).
-  - After the merge completes, `editedFields` is cleared and the store transitions to normal authenticated operation.
+  | BYOK vault (cloud, `/api-keys`) | **Blocked** | Key entry happens only after authentication, inside the wizard's key step |
 - **Senior 4-Lens Validation**:
-  - 👔 **BA Lens**: Ensures user accessibility preferences persist across browser restarts, even before the user logs into an account.
+  - 👔 **BA Lens**: Ensures user accessibility preferences persist across browser restarts and sync across devices for signed-in users; the auth gate makes sign-in mandatory before any AI or data surface.
   - 🛠️ **TechLead Lens**: Zustand's selector pattern (`useAuthStore(state => state.user)`) eliminates unnecessary component re-renders.
   - 🚀 **DevOps Lens**: Zero runtime dependencies on heavy external state sync servers; lightweight local serialization.
   - 🏛️ **Software Architecture Lens**: Enforces `ADR-04` by cleanly separating synchronous UI state (Zustand) from asynchronous server caching (TanStack Query).
@@ -239,7 +233,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Stores initialize instantly from persistent storage on extension boot.
   - State changes in settings immediately trigger reactive UI updates across all open views.
   - Storage adapter functions identically in Extension environment and Web Management Portal.
-  - Guest mode honors the Unauthenticated Behavior contract: local settings editing, public routes and the pre-auth wizard steps work; AI calls, dashboard and sync are blocked with sign-in prompts; login merges settings field-level (guest-edited fields win and sync-push after login; untouched fields take the cloud value).
+  - The Authentication Gate contract is honored: with no session, settings editing, AI calls, dashboard, sync and the BYOK vault are blocked with sign-in prompts; only public routes and the wizard's Auth step are reachable; after login the settings store hydrates from the cloud profile (no pre-login merge path exists).
 - **Verification / Screenshot**:
   - Test: `pnpm run test src/shared/stores/__tests__/stores.test.ts`
   - Screenshot: DevTools storage inspector showing normalized keys (`readhead_auth`, `readhead_settings`) stored cleanly.
@@ -344,6 +338,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Dynamic Client Navigation*: User transitions from Article A to Article B on Substack/Twitter without page reload. Extractor detects URL change, purges old cache, extracts new text, and updates `useTabContextStore`.
   - *Heavy Paywalled Sites*: Bloomberg/WSJ obfuscated content yields empty readability result. Fallback 2 triggers, allowing user to manually highlight visible paragraphs without crashing.
   - *PDF Ingestion*: When viewing an **http(s)** PDF (`application/pdf`), the Side Panel's pdfExtractor fetches the bytes, extracts page text sequentially via `pdfjs-dist`, truncates at 100KB with a warning chip, and passes clean text to the Side Panel composer. `file://` PDFs work only after the user grants "Allow access to file URLs" (optional enhancement); without the grant the panel shows a guidance note instead of a silent failure.
+  - *Scanned / Image-Only PDF*: When extraction yields fewer than **150 characters** of text for the whole PDF (image-only / scanned document — `pdfjs-dist` finds no text layer), the Side Panel shows an explicit notice instead of an empty composer: *"This PDF appears to be a scanned image — no extractable text was found. OCR is not supported; try a text-based PDF or paste the content manually."* (i18n `vi`/`en`). The panel never sends a near-empty `pdf_text` payload to `/ai/stream` — the send action stays disabled for this PDF.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Reliable article understanding across 99% of web content, including complex SPAs and PDFs, eliminating cryptic empty response errors.
   - 🛠️ **TechLead Lens**: Cloning DOM before passing to Readability avoids destructive mutations to host live elements.
@@ -353,6 +348,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Readability extracts clean text, stripping navigation menus, ads, and footers.
   - SPA navigation triggers automatic context re-extraction within 250ms of URL change.
   - The context-menu "ReadHead: extract PDF text" entry opens/activates the Side Panel, the panel fetches the http(s) PDF bytes, parses them locally with `pdfjs-dist`, renders a text preview, and transmits clean text to `/api/v1/ai/stream` as `content_type: "pdf_text"`; `file://` PDFs require the "Allow access to file URLs" grant (optional enhancement).
+  - A scanned/image-only PDF (< 150 extracted characters) shows the "scanned image, no extractable text" notice (vi/en) and keeps the send action disabled — no near-empty `pdf_text` payload is ever sent.
   - Total extracted payload never exceeds 100KB.
 - **Verification / Screenshot**:
   - Test: `pnpm run test src/extension/content/__tests__/DOMExtractor.test.ts`
@@ -407,7 +403,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-10] Local-First Dwell Time Tracker & Proactive Reading Cues Engine
 - **Task ID & Feature Reference**: `TASK-FE-205` | Feature G (`FR-PRV-01~06`), `ADR-06`, `BR-10`
-- **Dependencies**: FE-06 (blocker), FE-03 (typed API client for `POST /ai/proactive-suggest`), FE-05 (guest gate / settings store) | `POST /ai/proactive-suggest` (required; authenticated sessions only — FE-05 guest gate)
+- **Dependencies**: FE-06 (blocker), FE-03 (typed API client for `POST /ai/proactive-suggest`), FE-05 (auth gate / settings store) | `POST /ai/proactive-suggest` (required; authenticated sessions only — FE-05 auth gate)
 - **Description**: Implement a local-first user reading pace and dwell time monitor that detects when a reader is struggling with dense, complex text. Triggers subtle, non-intrusive in-page assistance chips. Includes an inactivity guard, minimum paragraph threshold, dismissal fatigue snooze policy, and reliable beacon flush.
 - **Plan & Codebase**:
   - `src/extension/content/DwellTracker.ts`: In-memory paragraph reading pace monitor.
@@ -423,7 +419,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *User Steps Away from Desk*: User leaves browser open on a paragraph for 10 minutes. Timer halts at 45s; no annoying proactive popup is displayed upon return.
   - *Annoyed User Dismisses Chip*: User clicks "X" on a hint. System respects user choice, snoozing all hints across the domain for 5 minutes.
   - *Privacy Mode Active*: If `privacy_mode_enabled: true`, proactive tracking runs 100% locally with zero telemetry emitted.
-  - *Guest / Auth Gate (FE-05)*: While unauthenticated, the chip never renders and `/ai/proactive-suggest` is **never called** (guest gate — every AI surface requires a session); the dwell heuristics may still run locally, but the chip appears only when authenticated.
+  - *Auth Gate (FE-05)*: While unauthenticated, the chip never renders and `/ai/proactive-suggest` is **never called** (auth gate — every AI surface requires a session); the dwell heuristics may still run locally, but the chip appears only when authenticated.
   - *Backend / Network Errors → Silent Fail*: Any failure from `/ai/proactive-suggest` (500, 502 `UPSTREAM_AI_ERROR`, `400 SENSITIVE_DATA_DETECTED`, network drop) makes the chip **disappear silently** — no toast, no retry banner (non-intrusive per `FR-PRV-01`); a `console.warn` is logged for diagnostics. Sensitive-data detections on this path never open the Feature-H block modal — the chip simply does not render.
   - *Backend Dedup Cache*: The BE deduplicates identical proactive requests with a **300-second cache**; a cache hit returns `{ has_suggestion: false }` — the FE must treat this exactly like "no suggestion" and **not render a chip** (and not interpret it as an error).
 - **Senior 4-Lens Validation**:
@@ -437,7 +433,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Hint chip appears smoothly at the bottom-right of the viewport with a non-intrusive soundless animation.
   - Dismissing a hint silences suggestions for 5 minutes (persisted in `chrome.storage.session`).
   - Toggling Proactive Hints off dismisses every visible chip immediately and stops new hints.
-  - The chip is never rendered and `/ai/proactive-suggest` is never called while unauthenticated (FE-05 guest gate).
+  - The chip is never rendered and `/ai/proactive-suggest` is never called while unauthenticated (FE-05 auth gate).
   - Errors from `/ai/proactive-suggest` (500/502/`SENSITIVE_DATA_DETECTED`/network) dismiss the chip silently with only a `console.warn` — no toast, no modal.
   - A `{ has_suggestion: false }` dedup-cache response renders no chip and no error.
 - **Verification / Screenshot**:
@@ -468,7 +464,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Denied Permission*: User denied `activeTab`/host permissions → final step warns and offers a "Re-grant permissions" action instead of a silently broken first run.
   - *Local-Only State*: `onboarding_completed` and wizard step live exclusively in `chrome.storage.local` — **never** in the cloud profile and never part of `/sync`; installing on a second device re-runs the (fast-path) wizard locally.
   - *Consent Card Interaction*: The personalization consent checkbox starts **unchecked**; skipping Step 4 leaves `personalization_consent: false`. Enabling both consent and Privacy Mode in the same step displays the independence note (consent does not record new data, but old data remains usable).
-  - *Guest Blocked at Key Step*: Attempting to proceed without signing in shows: *"ReadHead needs a personal API key to power AI features. Sign in and add a key to continue."* — the wizard cannot complete in guest mode.
+  - *Auth Step Enforced (no guest mode)*: The wizard opens at Step 1 (Auth) and there is **no path past it without signing in** — every "Next" attempt from the Auth step while unauthenticated routes to the sign-in flow. After sign-in, the wizard advances to the key step.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Converts the highest-friction setup steps (auth + BYOK) into a guided flow, directly enforcing `FR-CFG-07` (essential BYOK step) and reducing drop-off before first AI use.
   - 🛠️ **TechLead Lens**: Persisting step state on every transition makes the wizard immune to MV3 service worker termination; a pure reducer over `{ step, completedSteps }` keeps transitions testable.
@@ -1177,7 +1173,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Service Worker Killed Mid-POST*: MV3 may terminate the worker between flush time and the `POST` completing — that in-flight record is **lost silently** (accepted loss: no user-visible error, no retry of the interrupted request). A **boot retry queue** mitigates the rest: records parked in a `chrome.storage.local` queue at kill time are re-POSTed on the next worker boot before new events are processed, so losses are bounded to the single interrupted POST (`knowledge/known-issues.md` §10.3).
   - *Tab closed mid-read*: `chrome.tabs.onRemoved` (and SPA URL change) flushes the **already accumulated** seconds (if ≥ threshold) before discarding the tracker state — partial reading is not lost.
   - *Dedupe per session*: the same `page_url` is posted **at most once per reading session** — re-visits within the session update local dwell but never re-post.
-  - *Not signed in*: the recorder stays idle without an authenticated session (no token → no call), preventing stray 401s from a fire-and-forget path (FE-05 guest gate).
+  - *Not signed in*: the recorder stays idle without an authenticated session (no token → no call), preventing stray 401s from a fire-and-forget path (FE-05 auth gate).
   - *i18n*: not needed — the feature renders no UI and emits no user-visible string in any locale.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Powers the Web Dashboard analytics (articles/week, total reading time, top domains — FE-20) with honest per-page dwell data instead of client-only estimates.
@@ -1344,7 +1340,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Side Panel Automation Feasibility*: Chrome's **Side Panel is only partially automatable via CDP** (no first-class Playwright page handle; support varies by Chromium version). Fallback: drive Side Panel flows through an **extension page harness** (a packaged extension page mounting the same Side Panel React tree) and/or mocked Chrome API surfaces — the journeys must not depend on undocumented CDP side-panel internals. A Side Panel scenario that proves unautomatable in a given Chromium is covered by its harness variant and flagged in the report.
   - *Stream Error Mid-Journey*: ask-ai run with an injected `event: error` (`UPSTREAM_QUOTA_EXCEEDED`) → assert the quota banner renders and partial text is preserved.
   - *Fail-Closed Pre-Flight*: check-sensitive mock returns `500` → assert send is blocked with the fail-closed notice (D3) and nothing streams.
-  - *Guest Gate*: onboarding "continue without signing in" attempt → assert the guest can reach the key step but is blocked there with the block card (extension-surfaces §6.2), no progression past the key step.
+  - *Auth Gate*: fresh install with no session → assert every protected surface shows the sign-in prompt and the onboarding wizard opens at the Auth step (extension-surfaces §6.2); no AI call, dashboard or sync access is possible unauthenticated.
   - *CI Stability*: SSE assertions use polling on rendered text (never fixed sleeps); tests are retried once on CI, strict mode on.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Proves the four make-or-break user journeys work end-to-end before every release — the demo-critical paths from SRS §4.3.
