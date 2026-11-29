@@ -14,9 +14,12 @@ Returns: { "data": { access_token, refresh_token, token_type: "bearer" } }
        │
        ▼
 Stored in:
-- Extension: `chrome.storage.local` (encrypted session sync)
-- Web Portal: `localStorage` / Secure Cookie
+- Extension: access token **in memory only**; refresh token in `chrome.storage.local`
+- Web Portal: access token **in memory only**; refresh token in `localStorage`
 ```
+
+> [!NOTE]
+> **Token storage decision (final)**: the **access token is kept in memory only** (Zustand `useAuthStore`, never persisted); the **refresh token** is persisted in `chrome.storage.local` (extension) / `localStorage` (web portal). **httpOnly cookies are NOT used** — the backend is **Bearer-header only** (`NFR-SEC-19`): every request must attach `Authorization: Bearer <access_token>` explicitly, which a cookie-based flow cannot serve. See §8 for the full rationale and XSS mitigations.
 
 ## 2. Token Lifecycle & Interceptor Logic
 - **Access Token TTL**: 15 minutes (`expires_in: 900`).
@@ -59,6 +62,14 @@ Stored in:
   - On success: toast explains **all other devices have been logged out** (BE revokes every session), then redirects to `/login`.
 - **Revoke-All Handling (client side)**: Any device of that user receives `401` on its next request → the standard interceptor path purges local state and redirects to `/login` (no special-case needed, but the login screen may show "Your password was changed — please sign in again").
 
+### 3.4 Change Password Flow (Settings, `PATCH /users/me/password` — planned BE-29)
+- **Trigger**: the Account settings surface (`/dashboard/settings` on Web, Options → Account in the extension). A **confirm dialog** collects `current_password` + `new_password` (+ confirm field) and submits `PATCH /api/v1/users/me/password` with `{ current_password, new_password }` (BE §3.9).
+- **States**:
+  - *Inline `401 INVALID_CREDENTIALS`*: wrong current password → inline error under the current-password field (*"The current password is incorrect."*); the dialog stays open with all values except the current password preserved — no modal reset, the user corrects and resubmits.
+  - *`400 NO_PASSWORD_SET`*: the account is OAuth-only (social sign-in, no password) → the change-password form is disabled with an explanation that the account signs in via a social provider, plus a link/guide to the **reset-link flow (§3.3 / BE §9.5)** to set a first password.
+  - *`422 VALIDATION_ERROR`*: the new password violates BE rules (8–72 bytes, no NUL) → inline field-level message; nothing is submitted until valid.
+  - *Success*: toast/notice explaining that **all other devices have been signed out** — BE revokes every session **except the current one** (reason `security`), so the user stays logged in on the device that performed the change and simply continues; other devices hit `401` and take the standard purge → `/login` path (§3.3 revoke-all handling).
+
 ## 4. OAuth2 Popup Flow for Chrome Extension
 - Extension invokes `chrome.identity.launchWebAuthFlow`.
 - Redirect URL: `https://<extension-id>.chromiumapp.org/oauth2`.
@@ -84,21 +95,24 @@ Stored in:
 ## 6. Draft Preservation on Expiry (SRS FR-ACC-06)
 - When a session expires during active reading or composition:
   - The current in-progress question or prompt is **never discarded**.
-  - It is serialized to `chrome.storage.local` under `pending_prompt_draft`.
+  - It is serialized to `chrome.storage.local` under the unified draft key **`draft_${hash(page_url)}`** (see `knowledge/known-issues.md` §8 — the key derives from `page_url` only so the draft survives `Ctrl+Shift+T` restore; `reading_session_id` is stored inside the draft value, never in the key).
   - The UI presents a lightweight re-authentication modal.
   - Upon successful login, the draft is restored to the input box with an indicator.
 
 ## 7. Multi-Account Isolation & Storage Purge Protocol (`FR-ACC-04`)
 To prevent cross-account data leaks when switching user accounts on the same browser:
-1. **Local Storage Wipe**: On `logout()` or account switch, the client immediately removes `access_token`, `refresh_token`, all `draft_*` keys, and `cached_article_context` from `chrome.storage.local` and `sessionStorage`.
+1. **Local Storage Wipe**: On `logout()` or account switch, the client immediately removes `access_token`, `refresh_token`, all `draft_*` keys, and `cached_article_context` from `chrome.storage.local` and `sessionStorage` — **plus the IndexedDB outbox (`sync_outbox`, including its stored sync cursor)** so queued mutations and the checkpoint of the previous account never leak into the next session (matches the FE-17 `sessionPurgeService` wipe list; see `knowledge/known-issues.md` §7).
 2. **Context Broadcast**: The Background Service Worker broadcasts an internal runtime message `ACTION_PURGE_SESSION` to all open Side Panels, Popups, and Content Scripts.
 3. **State Invalidation**: All Zustand global stores (`useAuthStore`, `useTabContextStore`, `useSettingsStore`) are reset to initial empty states, and in-flight fetch requests are cancelled via `AbortController`.
 4. **UI Redirect**: Open extension panels redirect immediately to the `/login` view.
+5. **`401 REFRESH_TOKEN_MISMATCH` on logout** (`/auth/logout` — the submitted refresh token was already rotated on another device; BE contract §3): treat the response as a **successful local logout** — run the full purge above and complete the sign-out flow. Never block the user on logout and never retry with a different token. (BE mapping note: the current backend returns `403 FORBIDDEN_RESOURCE` on this path; the dedicated code aligns per task **BE-32** — the FE treats either reply as success.)
 
 ## 8. Security Considerations
-- **Token Storage**:
-  - Extension: JWT access/refresh tokens live **only** in `chrome.storage.local` (never `localStorage` of web pages, never cookies readable by content scripts).
-  - Web Portal: prefer `httpOnly` secure cookies where the deployment supports it; if `localStorage` is used, tokens are never rendered into the DOM or logged to console.
+- **Token Storage (final decision — no httpOnly cookies)**:
+  - **Access token: in memory only** (Zustand `useAuthStore` in the UI document context) — never written to any persistent storage, never readable after a crash/restart; the 15-minute TTL bounds exposure.
+  - **Refresh token: persisted** in `chrome.storage.local` (extension) / `localStorage` (web portal) — required for silent refresh across MV3 service-worker restarts and page reloads.
+  - **Why not httpOnly cookies**: the ReadHead-BE API is **Bearer-header only** (`NFR-SEC-19`) — every request must explicitly attach `Authorization: Bearer <access_token>`; a cookie-based transport is not supported by the backend, so "prefer httpOnly cookie where supported" is not an option for this client.
+  - **XSS mitigations that make localStorage- refresh acceptable**: strict CSP (`script-src 'self'` — no inline/eval, MV3-enforced for the extension), **zero raw `innerHTML`** (React auto-escaped interpolation only; any `dangerouslySetInnerHTML` must go through DOMPurify), tokens never rendered into the DOM or logged to console, and the purge protocol (§7) wipes the persisted refresh token on logout/suspension.
 - **Anti-Enumeration UX**: "Check your inbox" confirmations for verification resend and forgot-password are **identical for existing and non-existing accounts** (backend always returns `200 OK`); the UI never reveals whether an email is registered.
 - **Open-Redirect Protection**: After email verification or password reset, the client validates any post-flow redirect target against an **allow-list of internal routes** (`/login`, `/dashboard/*`). Arbitrary `?redirect=` / `?next=` parameters pointing to external origins are ignored and replaced with the default route.
 - **Token / Link Parameter Hygiene (XSS)**:

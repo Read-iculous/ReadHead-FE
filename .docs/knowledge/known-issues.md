@@ -70,7 +70,7 @@ This document catalogues all operational edge cases, real-world failure scenario
 - **Risk**: User B sees User A's un-sent question drafts, cached article extracts, or offline sync queue.
 - **Resolution**:
   - Upon invoking `logout()`:
-    1. Background Service Worker purges `chrome.storage.local` keys: `pending_prompt_draft`, `cached_article_context`, `access_token`, `refresh_token`.
+    1. Background Service Worker purges `chrome.storage.local` keys: all `draft_*` keys (`draft_${hash(page_url)}`), `cached_article_context`, `access_token`, `refresh_token` — **plus the IndexedDB outbox (`sync_outbox`) and its stored sync cursor** (queued mutations and the checkpoint belong to the outgoing account; see FE-17 `sessionPurgeService`).
     2. Background Worker broadcasts an internal runtime message `ACTION_PURGE_SESSION` to all open contexts (Side Panel, Options, Content Scripts).
     3. The Side Panel immediately resets Zustand stores to initial state and redirects to the `/login` view.
     4. In-flight requests are aborted via `AbortController`.
@@ -81,7 +81,7 @@ This document catalogues all operational edge cases, real-world failure scenario
 - **Scenario**: While composing a complex question or receiving an AI explanation, the internet connection drops or the laptop goes to sleep.
 - **Risk**: User loses paragraphs of carefully written questions, or upon reconnection the client fires repeated duplicate requests causing double billing or LLM quota exhaustion.
 - **Resolution**:
-  - **Continuous Draft Autosave**: User input in the Side Panel prompt box is debounced (300ms) and saved to `chrome.storage.local` keyed by `draft_<tabId>`.
+  - **Continuous Draft Autosave**: User input in the Side Panel prompt box is debounced (300ms) and saved to `chrome.storage.local` under the **unified draft-key scheme `draft_${hash(page_url)}`** — the key derives from `page_url` only, so a draft **survives `Ctrl+Shift+T` closed-tab restore** (a restored tab mints a new `reading_session_id`, which must therefore never be part of the key; it is stored inside the draft value instead). All FE surfaces (FE-17 draft service, auth-flow §6 expiry serialization) use this one scheme.
   - **On Expiry / Disconnect**: If an auth 401 occurs or connection is severed, the draft remains visible and editable.
   - **Strict Anti-Auto-Retry Policy (`FR-ERR-04`)**: When internet connectivity resumes (`window.addEventListener('online')`), the system shows a green connectivity toast: *"Internet connection restored"*. The system **NEVER** automatically re-dispatches the pending prompt. The user must explicitly review their draft and click the "Send" button.
 
@@ -93,3 +93,51 @@ This document catalogues all operational edge cases, real-world failure scenario
 - **Resolution**:
   - The Content Script checks `window !== window.top`. For nested iframes with cross-origin boundaries, automated full-page extraction is bypassed.
   - The UI displays a guidance tooltip: *"This reading section is in an isolated frame. Please highlight the text you want explained, or open the link directly in a separate tab."*
+
+---
+
+## 10. MV3 Runtime Failure Modes (added 2026-11-29)
+
+### 10.1 `Extension context invalidated` After Reload/Update
+- **Scenario**: The extension is reloaded or auto-updated while content scripts and the side panel from the old generation are still alive. Their `chrome.runtime` ports now point to a dead extension context, and every subsequent `chrome.runtime.sendMessage` / port call throws `Extension context invalidated`.
+- **Risk**: Unhandled exceptions in host-page content scripts, silent UI freeze in the side panel, and confusing "nothing works" states until a full page reload.
+- **Resolution**:
+  - Standard pattern: wrap every `chrome.runtime` call in a try/catch (or a `safeRuntimeCall` helper). On `Extension context invalidated`, the surface shows an **"Extension was updated — reload this page" banner** instead of crashing or retrying into the void.
+  - Drafts are **always safe**: composer input is continuously persisted to `chrome.storage.local` (see §8), and storage survives the context swap — the banner therefore never needs to warn about data loss.
+
+### 10.2 Typography State Lost Across Extension Update (WeakMap Orphans)
+- **Scenario**: The `WeakMap<Node, string>` holding original text for OpenDyslexic/bionic/line-spacing re-rendering (§6) lives in the content script's JS context. After an update, re-injection creates a **new JS context**: the original `WeakMap` is gone, previously injected `<b>` tags and style rules become **orphaned**, and the 1-click undo path no longer finds the originals.
+- **Risk**: Orphaned bionic tags stacking with fresh injections (doubled bolding), broken undo, and drifted typography the user cannot reset.
+- **Resolution**:
+  - Every injected element/style is marked with **`data-rh-*` attributes** (e.g. `data-rh-bionic`, `data-rh-original`) instead of relying solely on the in-memory `WeakMap`.
+  - On content-script boot, a **self-heal pass** scans the DOM for `data-rh-*` orphans and cleans them up (restore original text from the marker or strip the style) before applying fresh typography.
+  - The WeakMap remains as the fast in-memory path within a single context; the markers are the durable fallback that keeps **1-click undo working across extension updates**.
+
+### 10.3 Service Worker Killed Mid-POST of Reading History (FE-29)
+- **Scenario**: MV3 terminates the background service worker at any moment, including between the user finishing an article and the `POST /reading/history` request completing.
+- **Risk**: A reading record is lost silently — there is no user-visible failure, just a gap in the history.
+- **Resolution**:
+  - **Accepted loss for the in-flight request**: the record that was mid-POST when the SW died is not recovered (no user-visible error, no blocking retry).
+  - **Boot retry queue**: on the next service-worker boot, pending records parked in a `chrome.storage.local` queue are re-POSTed before new events are processed, so losses are bounded to the single interrupted request.
+
+### 10.4 Multi-Context Sync Race (Side Panel + Options + Web Tab)
+- **Scenario**: The Side Panel, the Options page, and the Web Dashboard tab can each run the `syncClient`/outbox at the same time → **double pulls and double pushes** of the same outbox mutations.
+- **Risk**: Duplicate mutations (double push → spurious `409 SYNC_CONFLICT`), wasted quota, and interleaved cursor advances.
+- **Resolution (single-writer, ADR-16)**:
+  - Extension contexts (Side Panel, Options, popup, SW) coordinate through the **Web Locks API**: only the lock holder (the *leader*) runs the sync flush.
+  - The Web Dashboard tab uses a **BroadcastChannel** to elect a leader among web-portal contexts with the same rule: only the leader flushes the outbox; followers queue locally.
+
+### 10.5 Mid-Stream Tab Switch (Continue, Not Abort — ADR-15)
+- **Scenario**: The user starts a stream on Tab A, then switches to Tab B. The Side Panel re-keys to Tab B's conversation (§3).
+- **Risk**: Naive handling aborts the Tab A stream mid-generation, losing billed tokens and the answer the user is still waiting for.
+- **Resolution**:
+  - The stream **keeps running** and renders tokens into **Tab A's conversation** in the background; the panel shows a **"streaming in background tab" badge**. Switching back to Tab A reveals the progressing answer.
+  - **No auto-abort on re-key** (ADR-12 tears down only the UI view, not the stream): the stream reader lives in a **panel-level controller** independent from the per-tab chat view.
+  - Abort happens **only when the user explicitly presses Stop** (or the source tab closes — see the *Mid-Stream Tab Switch* and *Citation Fallback* scenarios of `development/tasks.md` FE-11/FE-12 for the citation fallback *"Source no longer on page"*).
+
+### 10.6 `/ai/check-sensitive` Unreachable → FAIL-CLOSED
+- **Scenario**: The pre-flight sensitive-content check (`POST /ai/check-sensitive`) returns `500` or is unreachable (offline, backend down) right before an AI request would be sent.
+- **Risk**: Fail-open would send user text to the provider without the privacy scan, leaking sensitive content the block policy (FR-SEC-06) exists to protect.
+- **Resolution**:
+  - **FAIL-CLOSED**: the send is **blocked** and an error state is shown (*"Privacy check is temporarily unavailable — the request was not sent. Please try again."*). The user retries; nothing is dispatched while the check cannot run.
+  - The client must **never fail-open**: no code path may bypass the check on timeout, 5xx, or network error. Offline drafts stay editable; only the send action is gated.

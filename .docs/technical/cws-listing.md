@@ -18,9 +18,10 @@ The single-purpose statement is deliberately narrow: every surface (Side Panel c
 
 CWS requires a written justification for every broad permission. Draft answers:
 
-### 2.1 `<all_urls>` host permission
+### 2.1 Host permissions — `http://*/*` + `https://*/*`
 
 - **Why the content script needs every page**: the extension's single purpose is reading assistance **on the page the user is currently reading**. The active reading surface is arbitrary by nature — articles, documentation, blogs, PDFs opened in Chrome's viewer. Restricting host access to a fixed list would break the product's core promise ("works wherever you read"); users cannot be asked to pre-declare every site they will ever read.
+- **Notation**: the manifest declares `http://*/*` and `https://*/*` (matching FE-01's host permissions) — not the broader `<all_urls>` shorthand, which would also cover schemes the extension never touches. **`file://` PDFs are not covered**: the pdfExtractor can support local PDFs only as an **optional enhancement** requiring the user to explicitly enable *"Allow access to file URLs"* for the extension (a per-user grant, not a store permission); this is not an MVP blocker.
 - **What the content script does on the page**: extracts article text (Readability, client-side), applies reversible accessibility typography (OpenDyslexic / Bionic Reading), anchors in-page highlights, and shows reading-assist UI — all user-initiated or locally computed. Nothing is collected continuously in the background.
 - **What it never does**: no ad injection, no affiliate link rewriting, no cross-site tracking, no background page scraping of non-active tabs. Tab isolation (`ADR-12`) bounds all context to the active tab's reading session.
 
@@ -33,15 +34,18 @@ CWS requires a written justification for every broad permission. Draft answers:
 | Permission | Justification sketch |
 |---|---|
 | `storage` | Persist settings, drafts, offline outbox, tokens via `chrome.storage.local` / `sessionStorage` (FE-05, FE-17, FE-18) |
-| `tabs` / `activeTab` | Per-tab reading-session isolation: detect active tab switches to re-key Side Panel context (FE-11) |
+| `tabs` | The Background worker reads the **active tab's URL** (not content) for two user-facing features: the **domain blacklist gate** (suspend all extension activity on blacklisted domains, incl. the PDF-trigger check) and the **PDF extraction trigger** (FE-08 passes the tab URL to the Side Panel's pdfExtractor for http(s) PDFs). No browsing history is stored or transmitted |
+| `activeTab` | Per-tab reading-session isolation: detect active tab switches to re-key Side Panel context (FE-11) |
+| `scripting` | **Programmatic content-script injection** (FE-01/FE-06): `chrome.scripting.executeScript` injects the content scripts into already-open tabs on install/update, so users never need to manually refresh pages for ReadHead to work. Injection is limited to the extension's own bundled scripts on `http(s)` pages |
 | `sidePanel` | Primary chat UI surface (Manifest V3 Side Panel, FE-11) |
+| `contextMenus` | **PDF extraction trigger (FE-08)**: the context-menu entry **"ReadHead: extract PDF text"** on PDF pages opens the Side Panel and starts the pdfExtractor flow — the documented owner of the PDF ingestion trigger (see `ui/extension-surfaces.md` §2.1) — plus the **"Open ReadHead Side Panel"** entry (FE-06) |
 | `alarms` | Draft TTL cleanup and sync retry scheduling (FE-17/FE-18) — verify necessity at packaging |
 
 ### 2.4 `optional_host_permissions` — evaluated alternative
 
 - **Option considered**: declare no static host permission and use `optional_host_permissions: ["<all_urls>"]`, prompting the user per-site (or on first use) for on-demand grants. This is the "narrow" path CWS reviewers view favorably and aligns literally with `NFR-SEC-05` (minimum permissions).
 - **Costs**: a runtime permission prompt before first use on each new site (or one broad prompt later), degraded first-run onboarding (the proactive/dwell features and accessibility defaults cannot apply until granted), and per-site grant state the FE must manage and display.
-- **Recommendation**: ship the MVP with static `<all_urls>` **plus the documented mitigations below**, and keep the `optional_host_permissions` variant fully specified as the fallback if a CWS review disputes the broad grant. Rationale: the product's value proposition is zero-friction assistance on any page; a per-site consent wall before the first AI interaction measurably harms the core flow, and the mitigations below address the reviewer-facing privacy concerns directly. Re-evaluate at the first review rejection or policy update.
+- **Recommendation**: ship the MVP with static host permissions (`http://*/*` + `https://*/*`) **plus the documented mitigations below**, and keep the `optional_host_permissions` variant fully specified as the fallback if a CWS review disputes the broad grant. Rationale: the product's value proposition is zero-friction assistance on any page; a per-site consent wall before the first AI interaction measurably harms the core flow, and the mitigations below address the reviewer-facing privacy concerns directly. Re-evaluate at the first review rejection or policy update.
 
 ## 3. Data Usage Disclosure (CWS form answers)
 
@@ -94,7 +98,7 @@ Minimum browser requirements the extension is specified against (verify the decl
 |---|---|---|
 | Chrome version | **≥ 114** | The **Side Panel API** (`chrome.sidePanel`, incl. `setPanelBehavior` used by FE-06) is available since **Chrome 114** — developer.chrome.com/docs/extensions/reference/api/sidePanel ("Chrome 114+"). This is the binding floor for the product's primary UI surface. |
 | Manifest version | **Manifest V3** | CWS policy default: service worker background, no remote hosted code, strict CSP (`script-src 'self'`). |
-| Permissions in play | `sidePanel`, `storage`, `tabs` / `activeTab`, `alarms`, host `<all_urls>` + `web_accessible_resources` | Per §2 above; the manifest must not declare anything outside this justified set. |
+| Permissions in play | `sidePanel`, `storage`, `tabs`, `activeTab`, `scripting`, `contextMenus`, `alarms`, host `http://*/*` + `https://*/*` + `web_accessible_resources` | Per §2 above; the manifest must not declare anything outside this justified set. Host notation is `http://*/*` + `https://*/*` (not `<all_urls>`); `file://` access is only a user-granted optional enhancement, never a declared permission |
 
 - `manifest.json` should declare `"minimum_chrome_version": "114"` so older Chrome installs are not offered a broken build (the Side Panel would not open at all below 114).
 - Any future API adoption (e.g. newer `chrome.storage` / `scripting` capabilities) must re-check this floor and update this matrix in the same change set as the manifest.

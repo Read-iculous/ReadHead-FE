@@ -5,7 +5,7 @@ ReadHead-FE receives AI completions via Server-Sent Events (SSE) from `POST /api
 Because native `EventSource` in web browsers only supports `GET` requests without request body, ReadHead-FE implements an SSE reader using `window.fetch` + `response.body.getReader()`.
 
 > [!IMPORTANT]
-> **Manifest V3 Execution Context**: The SSE stream connection is opened directly from the active UI document context (Side Panel `sidepanel.tsx` or Action Popup `popup.tsx`), **never** through the Background Service Worker (`background.ts`). This guarantees uninterrupted streaming for long AI generations (> 30s), completely avoiding Manifest V3 idle service worker termination.
+> **Manifest V3 Execution Context**: The SSE stream connection is opened directly from the active UI document context (Side Panel `sidepanel.tsx`), **never** through the Background Service Worker (`background.ts`). The Action Popup does **not** open SSE streams (it has no composer — it only shows quick status/toggles and hands off to the Side Panel). Opening the stream from the UI document guarantees uninterrupted streaming for long AI generations (> 30s), completely avoiding Manifest V3 idle service worker termination.
 
 ---
 
@@ -70,7 +70,8 @@ data: {"code": "UPSTREAM_QUOTA_EXCEEDED", "detail": "Your Gemini API quota has b
 | `UPSTREAM_AI_TIMEOUT` (HTTP `504`) | Error state: *"The AI provider took too long to respond."* with a manual Retry button; no auto-retry, partial text preserved |
 | `PERSISTENCE_FAILED` (HTTP `500`) | The backend failed to atomically commit the message. Label the turn **"Not saved"** and keep the full streamed text visible with a **Copy button** — the client must let the user rescue the content because the backend does not hold it. Offer a manual Retry that starts a fresh stream |
 | `409 CONVERSATION_BUSY` | Centered modal: *"This conversation is currently streaming in another tab. Please wait for it to finish or switch to that tab."* (single "Got it" action). No retry button — re-sending would hit the same lock |
-| `USER_SUSPENDED` / `UNAUTHORIZED` (mid-stream) | Abort rendering, show a session-terminated state (*"Your session has ended. Please sign in again."*), purge local tokens and redirect to `/login` — identical to the standard 401 purge path (`technical/auth-flow.md`) |
+| `USER_SUSPENDED` (mid-stream) | Abort rendering, show a session-terminated state (*"Your session has ended. Please sign in again."*), purge local tokens and redirect to `/login` — identical to the standard 401 purge path (`technical/auth-flow.md`) |
+| `UNAUTHORIZED` (mid-stream session revocation) | The user's session was revoked while the stream was open (logout/rotation on another device → `revoked_sessions:{sid}` marker; BE terminates **that session's** stream with `UNAUTHORIZED`, distinct from `USER_SUSPENDED`, which terminates **all** streams of the account). Same handling: abort rendering, session-terminated state (*"Your session has ended. Please sign in again."*), purge local tokens, redirect to `/login` — never attempt a mid-stream refresh |
 
 ---
 
@@ -151,8 +152,8 @@ export async function readSSEStream(
 
 ## 5. Concurrency & Rate Limiting Guardrails
 - **Max Active Streams**: The client and server enforce a maximum of **2 active concurrent SSE streams** per user. Initiating a 3rd stream returns `429 STREAM_CONCURRENCY_EXCEEDED`.
-- **Handshake Rate Limit**: `slowapi` applies strictly to the initial HTTP POST handshake (20 requests/minute). Streaming individual tokens does not deplete request quota.
-- **Client-side PDF Extraction**: For PDF documents, the client extracts clean text locally using Mozilla `pdf.js` (max 100 KB) and sends `content_type: "pdf_text"`. Binary PDF files are never uploaded to the backend.
+- **Handshake Rate Limit**: the handshake shares the **AI bucket** (`AI_REQUESTS_PER_MINUTE`, **30 requests/minute**) with the other generation endpoints (`/ai/check-sensitive`, `/ai/proactive-suggest`, `/quiz/generate`) — it is not the slowapi general bucket. Streaming individual tokens does not deplete request quota. Exceeding the bucket returns `429 RATE_LIMIT_EXCEEDED` with a `Retry-After` header.
+- **Client-side PDF Extraction**: For PDF documents, the client extracts clean text locally — the pdfExtractor runs **inside the Side Panel** (content scripts do not execute in Chrome's PDF viewer) using `pdfjs-dist` (max 100 KB), triggered by the "ReadHead: extract PDF text" context menu (FE-08) — and sends `content_type: "pdf_text"`. Binary PDF files are never uploaded to the backend.
 
 ---
 
@@ -165,6 +166,11 @@ Required client behavior:
 3. **Offer Retry**: render an inline **Retry button** on the interrupted message (see §7 for retry semantics).
 4. **No auto-reconnect**: the client must **never** silently re-open the stream on its own — automatic reconnection would duplicate billing and violate the anti-auto-retry policy (`FR-ERR-04`). Recovery is always an explicit user action.
 5. **Offline interplay**: if `navigator.onLine === false` at detection time, additionally surface the standard offline toast; the Retry button stays disabled until connectivity returns.
+
+### 6.1 Idle Watchdog (Silent-Disconnect Detection)
+The backend emits a **heartbeat every 8 seconds** during an active stream to keep the connection visibly alive (this is a bare keep-alive on the wire — bytes arrive, but no dedicated `event: ping` is required; the client does not need to parse heartbeat frames).
+
+Client requirement (SHALL): maintain an idle timer that is reset on **every byte received**. If **no byte arrives for 30 consecutive seconds**, the client SHALL classify the stream as a **silent disconnect** (§6) — stop waiting, mark the turn interrupted, and offer Retry. The watchdog is a pure client-side timeout: it fires independently of whether the underlying reader is still blocked, and it must not be reset by local activity (UI re-renders, token rendering) — only by network bytes.
 
 ---
 

@@ -46,9 +46,9 @@ The web portal operates as a single-page web app built with Vite + React:
 - **Public Routes**: `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` (email verification & password recovery), `/docs/*` (Static Help Center & Guides).
 - **User Protected Routes (`/dashboard/*`)**:
   - `/overview`: Reading statistics, comprehension scores, AI usage chart, recent active documents.
-  - `/history`: Full searchable conversation history with sync controls.
+  - `/history`: Full searchable **reading history** (pages read with ReadHead across devices, `GET /reading/history`) with sync controls. Conversation history lives in the **Side Panel history drawer** (FE-27); the web portal offers conversation **export + bulk delete only** (no conversation list view).
   - `/settings`: Account details (change email with current password, verified status), **BYOK key vault** (no separate `/keys` route), reading accessibility defaults, data deletion.
 - **Admin Protected Routes (`/admin/*`)**:
   - `/telemetry`: Platform metrics, AI provider breakdown, error rates.
   - `/users`: User management table (Active / Suspended / Banned) with live "Send reset link" action.
-  - `/feedback`: User satisfaction log and problem reports.
+  - `/feedback`: User feedback log — helpful/unhelpful ratings and problem reports (per-page counts; no cross-page "% satisfaction" aggregate exists in the MVP).

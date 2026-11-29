@@ -11,7 +11,7 @@ Updated: 2026-11-29. Implementation status is separate from documentation/test r
 | FE-05 (Phase 1) | `src/shared/services/storageAdapter.ts`, `src/shared/stores/` (Zustand stores + storage abstraction, guest mode) | Docs complete; NOT implemented |
 | FE-06 (Phase 2) | `src/extension/background/` (service worker, lifecycle, cross-context bus) | Docs complete; NOT implemented |
 | FE-07 (Phase 2) | `src/extension/content/` (closed Shadow DOM action menu, selection watcher) | Docs complete; NOT implemented |
-| FE-08 (Phase 2) | `src/extension/content/DOMExtractor.ts`, `spaInterceptor.ts`, `pdfExtractor.ts` | Docs complete; NOT implemented |
+| FE-08 (Phase 2) | `src/extension/content/DOMExtractor.ts`, `spaInterceptor.ts`; PDF: `src/extension/sidepanel/pdfExtractor.ts` (pdfjs-dist, Side Panel-owned — content scripts do not run in the PDF viewer) | Docs complete; NOT implemented |
 | FE-09 (Phase 2) | `src/extension/content/AccessibilityRenderer.ts` (OpenDyslexic & Bionic, non-destructive) | Docs complete; NOT implemented |
 | FE-10 (Phase 2) | `src/extension/content/DwellTracker.ts`, `ProactiveHintChip.tsx` (local-first proactive cues) | Docs complete; NOT implemented |
 | FE-11 (Phase 3) | `src/extension/sidepanel/SidePanelApp.tsx` + tab isolation coordinator | Docs complete; NOT implemented |
@@ -28,16 +28,21 @@ Updated: 2026-11-29. Implementation status is separate from documentation/test r
 | FE-22 (Phase 5) | `src/web/pages/docs/` (static help center, BYOK handbook, i18n vi/en) | Docs complete; NOT implemented |
 | FE-23 (Phase 6) | `vitest.config.ts`, `src/tests/` (unit + integration suite, Chrome API mocks) | Docs complete; NOT implemented |
 | FE-24 (Phase 6) | `scripts/package-extension.js`, bundle optimization & security audit | Docs complete; NOT implemented |
-| FE-25 (Phase 2) | `src/shared/onboarding/` (first-run wizard: auth → BYOK → defaults) | Docs complete; NOT implemented |
+| FE-25 (Phase 2) | `src/extension/onboarding/` (first-run wizard: auth → BYOK → defaults) | Docs complete; NOT implemented |
 | FE-26 (Phase 5) | `src/web/pages/dashboard/QuizHistoryPage.tsx`, `QuizProgressChart.tsx`, side panel quiz history list | Docs complete; NOT implemented |
 | FE-27 (Phase 4) | `src/extension/sidepanel/components/ConversationHistoryDrawer.tsx`, `conversationBindService.ts`, `BulkWipeDialog.tsx` | Docs complete; NOT implemented |
 | FE-28 (Phase 5) | — (docs-only: `technical/cws-listing.md` CWS submission prep) | Docs complete; NOT implemented |
 | FE-29 (post-audit addition — Phase 2 surfaces: content script + background) | `src/extension/background/readingHistoryRecorder.ts`, `src/extension/background/__tests__/readingHistoryRecorder.test.ts` (reading-time recording via `POST /reading/history`) | Docs complete; NOT implemented |
+| FE-30 (post-audit addition — Phase 6) | `src/shared/i18n/` (i18next shared instance, `locales/vi.json` + `en.json`, runtime `ui_language` switch) | Docs complete; NOT implemented |
+| FE-31 (post-audit addition — Phase 6) | `src/shared/services/errorTelemetry.ts` + `__tests__/errorTelemetry.test.ts` (anonymized client error telemetry, `VITE_ENABLE_ANALYTICS` kill switch) | Docs complete; NOT implemented |
+| FE-32 (post-audit addition — Phase 6) | `e2e/` (Playwright config + `onboarding` / `ask-ai` / `offline` / `sync-conflict` smoke specs, mock BE fixtures) | Docs complete; NOT implemented |
 
 ## Scope notes
 
 - **FE-29 was added after the 2026-11-29 docs audit**: no FE task previously owned the client-side recording path for `POST /reading/history` (contract §2.6). The new task (real-dwell recorder, fire-and-forget, privacy/blacklist/offline gated) closes that gap and is documentation-complete but not implemented.
+- **FE-30→FE-32 were added in the same post-audit pass** (i18n infrastructure, client error telemetry, E2E smoke suite — see `development/tasks.md` Phase 6); they are likewise documentation-complete only, with no `src/` or `e2e/` artifacts in the repository.
 - **No code exists**: there is no `src/`, no `manifest.json`, no package manifest lockfile. All "Planned source" paths describe where implementation is specified to live per `development/tasks.md`; none has been created.
 - **No checks performed**: unlike the BE status file, no build, test, lint or coverage verification has been run — there is nothing to run against. Verification steps are specified per task in `tasks.md` and remain outstanding.
 - **Contract sync**: the docs track the BE contract as of BE-27 planning (`search` param on `GET /admin/users`, `error_breakdown` telemetry, `LAST_ADMIN_LOCKOUT`, `GET /admin/audit-logs` — the latter explicitly out of FE MVP scope). Items marked "planned — BE-27" in `api/backend-contract.md` must be re-verified when the backend lands them.
+- **Planned BE endpoints in the FE contract (as of 2026-11-29)**: `api/backend-contract.md` §2 documents several endpoints whose BE implementation is still planned, each labeled "(planned — BE-xx; NOT yet implemented)" on its row — **BE-19** (verify-email + resend, forgot/reset password, `PATCH /users/me` email-change), **BE-20** (`GET /users/me/usage`), **BE-22** (quiz history / stats / detail), **BE-24** (`GET /users/me/reading-insights`), **BE-25** (`GET /users/me/export`), **BE-26** (bulk delete, rename, `PATCH /reading/highlights/{id}`, 200-highlights-per-page limit), **BE-28** (`GET /reading/history` list filters — the stats endpoint itself is **BE-24**) and **BE-29** (`PATCH /users/me/password`). The FE plans against these target contracts; each row must be re-verified when the BE task lands. Error-code realignments (SETTINGS_VERSION_CONFLICT / REFRESH_TOKEN_MISMATCH / INVALID_ANSWER_SET / INVALID_PROVIDER_MODEL_PAIR) follow task **BE-32** (Phase 16).
 - Docs-only deliverables (`technical/cws-listing.md`, `architecture/decisions.md` ADR-07→13, `development/implementation-status.md`) are themselves complete.
