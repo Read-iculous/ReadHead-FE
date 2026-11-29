@@ -73,6 +73,8 @@ Stored in:
 ## 4. OAuth2 Popup Flow for Chrome Extension
 - Extension invokes `chrome.identity.launchWebAuthFlow`.
 - Redirect URL: `https://<extension-id>.chromiumapp.org/oauth2`.
+- **Google: always request the account chooser** — the Google sign-in URL includes `prompt=select_account` so Google never silently reuses the last-signed-in account; the user explicitly picks (or adds) an account on every sign-in. This prevents accidental sign-in with a wrong/previously-used Google account on shared machines.
+- GitHub has no equivalent `select_account` parameter — the authorization request includes `allow_signup=true`; to switch accounts the user signs out of GitHub in the browser (documented in the Help Center troubleshooting).
 - Exchanges token / authorization code with `POST /api/v1/auth/oauth/google` or `POST /api/v1/auth/oauth/github`.
 
 ### 4.1 Popup Cancel / Deny & Failure Handling
