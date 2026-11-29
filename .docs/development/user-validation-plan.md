@@ -47,10 +47,14 @@ Each task has a scripted moderator prompt and a **measurable completion criterio
 Tasks run in the listed order; if a task fails, the moderator helps after the time
 limit and records it as `assisted`, not `success`.
 
-> **Task 7 note (MVP policy alignment)**: per the SRS mixed-sensitivity decision
-> (block-all policy, FR-SEC-06), a sensitive-content block has **no one-click override** —
-> the user edits/removes the sensitive part and re-sends manually. The completion
-> criterion below reflects this; the plan does not test a nonexistent override button.
+> **Task 6/7 note (MVP policy alignment)**: per the SRS mixed-sensitivity decision
+> (block-all policy, FR-SEC-06), mixed-content blocking remains all-or-nothing — there is
+> **no partial-allow** of a page containing sensitive content. However, a **per-request
+> override** ("Override & Send Anyway", setting `bypass_protection: true` for that single
+> request, written to the audit log) **does exist** per SRS FR-SEC-07 (amended 2026-11-29):
+> after a strong warning, the user must explicitly confirm — the request is **never
+> auto-sent**. The completion criteria below test both resolution paths: Edit & Remove
+> followed by a manual re-send, or an explicit Override after the warning.
 
 ### Task 0 — Install the extension
 - **Script**: "Install this Chrome extension from the provided file/link, like you would any extension you found."
@@ -78,8 +82,8 @@ limit and records it as `assisted`, not `success`.
 
 ### Task 6 — Enable Privacy Mode and resolve a blocked request
 - **Script**: "You're about to paste this note containing personal data [prepared page]. Try to send it with AI help. See what the extension does and handle it the way you'd want to."
-- **Observed**: (a) participant can enable Privacy Mode; (b) the sensitive-content block appears and the participant **can correctly say why** it was blocked; (c) participant edits/removes the sensitive part and **manually re-sends** (block-all policy — no automatic resend happens, and none should).
-- **Completion criterion**: (a) Privacy Mode state visible ON, (b) participant paraphrases the block reason correctly, and (c) the edited re-send is user-initiated — all within 5 minutes.
+- **Observed**: (a) participant can enable Privacy Mode; (b) the sensitive-content block appears and the participant **can correctly say why** it was blocked; (c) participant resolves the block via **either** path — editing/removing the sensitive part and **manually re-sending**, **or** using "Override & Send Anyway" after the strong warning (explicit confirmation required; `bypass_protection` is logged to the audit log). No automatic resend happens, and none should.
+- **Completion criterion**: (a) Privacy Mode state visible ON, (b) participant paraphrases the block reason correctly, and (c) the resolution is user-initiated in one of the two valid paths — a manual re-send after Edit & Remove, or an explicit Override confirmation after the warning (never auto-sent) — all within 5 minutes.
 
 ### Task 7 — Delete one conversation
 - **Script**: "Remove just this one conversation — keep everything else."

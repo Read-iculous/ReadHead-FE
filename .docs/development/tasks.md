@@ -20,7 +20,8 @@ Phase 2: Chrome Extension Surfaces & In-Page Injection (Manifest V3)
   ├── [FE-08] In-Page Article Extractor, SPA Interceptor & PDF Text Ingestion (TASK-FE-203)
   ├── [FE-09] Non-Destructive In-Page Accessibility Modifiers (OpenDyslexic & Bionic) (TASK-FE-204)
   ├── [FE-10] Local-First Dwell Time Tracker & Proactive Reading Cues Engine (TASK-FE-205)
-  └── [FE-25] First-Run Onboarding Wizard (Auth → Mandatory BYOK → Defaults) (TASK-FE-210)
+  ├── [FE-25] First-Run Onboarding Wizard (Auth → Mandatory BYOK → Defaults) (TASK-FE-210; depends on FE-11 Side Panel)
+  └── [FE-29] Reading History Recorder — content script + background (post-audit addition, TASK-FE-205b; depends on FE-06)
 
 Phase 3: Chrome Side Panel, Chat Interaction & Comprehension Quizzes
   ├── [FE-11] Chrome Side Panel Workspace, Tab Isolation & AI Model Switcher (TASK-FE-206a)
@@ -41,12 +42,14 @@ Phase 5: Web Management Portal (User Dashboard, Admin Telemetry & Documentation)
   ├── [FE-21] Admin Portal Telemetry, User Moderation & Quality Feedback Review (TASK-FE-403)
   ├── [FE-22] Static Documentation, BYOK Handbook & Help Center (TASK-FE-404)
   ├── [FE-26] Quiz History & Comprehension Progress Views (TASK-FE-405)
-  ├── [FE-28] CWS Compliance & Store Listing Prep (TASK-FE-406)
-  └── [FE-29] Reading History Recorder — content script + background (post-audit addition, TASK-FE-205b)
+  └── [FE-28] CWS Compliance & Store Listing Prep (TASK-FE-406)
 
 Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   ├── [FE-23] Comprehensive Unit & Integration Test Suite (Vitest & RTL) (TASK-FE-501, 502)
-  └── [FE-24] Production Bundle Optimization, Security Audit & Web Store Packaging (TASK-FE-503, 504)
+  ├── [FE-24] Production Bundle Optimization, Security Audit & Web Store Packaging (TASK-FE-503, 504)
+  ├── [FE-30] i18n Infrastructure — i18next Shared Instance, Locale Files & Runtime Switch (TASK-FE-505)
+  ├── [FE-31] Client Error Telemetry (VITE_ENABLE_ANALYTICS) (TASK-FE-506)
+  └── [FE-32] E2E Playwright Smoke Suite (Onboarding, Ask AI, Offline, Sync Conflict) (TASK-FE-507)
 ```
 
 ---
@@ -64,11 +67,12 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `tsconfig.json` & `tsconfig.node.json`: Strict TypeScript mode, path aliases (`@/shared/*`, `@/extension/*`, `@/web/*`).
   - `vite.config.ts`: Multi-configuration build pipeline. Use `@crxjs/vite-plugin` for extension builds (`manifest.json`) and a dedicated build target for the Web Portal.
   - `manifest.json`: Manifest V3 specification:
-    - Permissions: `activeTab`, `sidePanel`, `storage`, `scripting`, `alarms`.
+    - Permissions: `activeTab`, `sidePanel`, `storage`, `scripting`, `contextMenus`, `alarms`.
     - Host permissions: `https://*/*`, `http://*/*`.
     - `side_panel`: `{"default_path": "src/extension/sidepanel/index.html"}`.
     - `background`: `{"service_worker": "src/extension/background/index.ts", "type": "module"}`.
-    - `web_accessible_resources`: Expose `assets/fonts/*.woff2` and extension icons for all origins (`<all_urls>`).
+    - `web_accessible_resources`: Expose **only the OpenDyslexic font assets** (`assets/fonts/*.woff2`) for all origins (`<all_urls>`) — fonts must be reachable from injected host-page stylesheets (bypassing host CSP `font-src`, FE-09). Extension icons are **not** web-accessible: they load directly inside extension pages (Popup/Options/Side Panel) and need no web exposure, matching `technical/cws-listing.md` §2.2.
+    - `commands`: declare the **`Ctrl+Shift+Y`** shortcut as the "Open ReadHead Side Panel" command (FE-06 handles it via `chrome.sidePanel.open`); `default_popup` points at the Action Popup (toolbar click opens the Popup — FE-06).
 - **Scenarios & Edge Cases**:
   - *Dev HMR in Extension*: `@crxjs/vite-plugin` WebSocket reconnects reliably when modifying React components in Side Panel without killing background worker.
   - *Host CSP Font Block*: Webpages with strict Content Security Policy (`font-src 'self'`) fail to load remote fonts; bundling fonts inside `web_accessible_resources` and accessing via `chrome-extension://` bypasses host restrictions.
@@ -133,6 +137,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
       - If error code is `USER_SUSPENDED` or `REFRESH_TOKEN_REVOKED`: Purges local tokens immediately and redirects to login.
       - Standard 401: Queues concurrent pending requests in a subscriber list while executing a single `POST /api/v1/auth/refresh` call. Dispatches queued calls once new access token is acquired within the 30-second concurrency grace period.
     - Response interceptor: On `403 EMAIL_NOT_VERIFIED` (login/OAuth, response includes `can_resend: true`): Redirects to the **verify-pending** view instead of showing a generic error.
+    - Response interceptor: On `401 REFRESH_TOKEN_MISMATCH` from `/auth/logout` (the submitted refresh token was already rotated on another device): **treat it as a successful local logout** — run the full purge protocol (`technical/auth-flow.md` §7) and complete the sign-out flow; never block the user on logout and never retry with a different token. (BE mapping note: the current backend returns `403 FORBIDDEN_RESOURCE` on this path; the dedicated code aligns per task **BE-32** — either reply is treated as logout success.)
     - Response interceptor: On `503 REFRESH_TEMPORARILY_UNAVAILABLE` from `/auth/refresh`: Retries refresh **at most 2 times** honoring the `Retry-After` header; **never replays AI/SSE stream requests**; keeps session tokens and drafts on exhaustion (transient banner, no forced logout).
 - **Scenarios & Edge Cases**:
   - *Multi-Tab Refresh Race*: 4 browser tabs fire simultaneous requests as the access token expires. Only one `/auth/refresh` call is made; the remaining 3 wait and replay with the new token.
@@ -151,6 +156,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Simultaneous 401 requests are cleanly resolved with exactly one `/auth/refresh` call.
   - `503 REFRESH_TEMPORARILY_UNAVAILABLE` triggers ≤ 2 refresh retries honoring `Retry-After`, with no AI/SSE request replay.
   - `403 EMAIL_NOT_VERIFIED` routes to the verify-pending view with a working resend countdown.
+  - `401 REFRESH_TOKEN_MISMATCH` on logout (or the current `403` mapping) completes the local purge and sign-out silently — the user is never blocked on logout, and no retry with a different token is attempted.
   - Terminal 401s (`USER_SUSPENDED`, `REFRESH_TOKEN_REVOKED`) immediately clear auth state and navigate to `/login`.
 - **Verification / Screenshot**:
   - Test: `pnpm run test src/shared/services/__tests__/apiClient.test.ts`
@@ -176,6 +182,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Provider Rejects Key Mid-Session*: `event: error` carries `UPSTREAM_KEY_INVALID`; the engine emits the typed error to the UI which renders the banner *"API key invalid for {provider} → Open Settings"* with a provider-switch suggestion (`FR-KEY-05`).
   - *Token Expiry During Open Stream*: SSE auth happens only at the handshake (the stream uses a standalone `fetch`, bypassing the Axios interceptor). An access token expiring mid-stream never cuts the connection; the engine performs no mid-stream re-authentication. The engine checks token validity before opening a stream and waits for any in-flight proactive refresh first.
   - *Nullable Usage Metadata*: `done` events carry `total_tokens` / `input_tokens` / `output_tokens` as `null` when the provider returns no usage data or the stream was cancelled midway; the hook exposes them verbatim and the UI renders token counters only for non-null values.
+  - *Idle Watchdog (silent-disconnect detection, `api/sse-streaming.md` §6.1)*: the reader maintains a **30-second idle timer reset on every byte received — including the BE's 8-second heartbeat comments**; 30 seconds with zero bytes classifies the stream as a **silent disconnect** and hands the turn to the interrupted + Retry recovery (§7 re-stream from beginning). The timer is reset only by network bytes, never by local UI activity.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Gives readers real-time feedback with instant perceived responsiveness (< 500ms TTFT) and complete control to stop generation at will.
   - 🛠️ **TechLead Lens**: Chunk boundary buffer assembly prevents malformed JSON payloads in event data; unbinds event listeners on React component unmount.
@@ -185,6 +192,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Connects to `POST /api/v1/ai/stream` with custom JSON payload and Bearer token.
   - Emits incremental text chunks smoothly with zero dropped or corrupted characters.
   - Clicking "Stop" aborts the network connection immediately while retaining partial text.
+  - The 30s idle watchdog resets on every received byte (including heartbeat comments) and triggers silent-disconnect recovery after 30s without bytes.
   - Client blocks attempts to trigger a 3rd concurrent stream.
 - **Verification / Screenshot**:
   - Test: Vitest test verifying mock SSE chunk assembly with broken packet boundaries.
@@ -211,7 +219,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   |---|---|---|
   | Edit local settings | **Allowed** | `useSettingsStore` works fully from local storage; changes persist across restarts (`chrome.storage.local` / `localStorage`) |
   | Read public routes | **Allowed** | `/docs/*` (Help Center), `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` |
-  | Onboarding wizard | **Allowed up to the key step** | The wizard (FE-25) runs pre-auth through defaults; the mandatory BYOK step can be reached and filled locally, but completion that requires an account prompts login/register |
+  | Onboarding wizard | **Allowed up to the BYOK key step** | A guest may walk the wizard (FE-25) freely up to the key step (progress persists locally), where continuing is blocked with the explanatory card (*"ReadHead needs a personal API key to power AI features. Sign in and add a key to continue."*, per `ui/extension-surfaces.md` §6.2). There is **no path past the key step without signing in** |
   | AI calls (`/ai/*`, `/quiz/*`) | **Blocked** | Every AI surface requires an authenticated session — the UI shows a sign-in prompt instead of issuing the call |
   | Dashboard (`/dashboard/*`) | **Blocked** | `RequireAuth` guard redirects to `/login` |
   | Sync (`/sync/*`) | **Blocked** | No cloud sync without a session; any stray `401` redirects to `/login` (no retry storm) |
@@ -250,11 +258,12 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/extension/background/__tests__/messageBus.test.ts`: typed message routing (discriminator dispatch to the right surface) and lifecycle event handling with mocked `chrome.runtime`/`chrome.tabs`.
   - `src/extension/background/tabTracker.ts`: Tracks active tab changes (`chrome.tabs.onActivated`, `chrome.tabs.onUpdated`) and signals Side Panel to switch reading contexts.
   - Programmatic script injection: On `chrome.runtime.onInstalled`, queries all existing `http://*/*` and `https://*/*` tabs and executes `chrome.scripting.executeScript` to inject Content Scripts immediately, eliminating the need for users to manually refresh their open tabs.
-  - Action click binding: `chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`.
+  - **Toolbar action opens the Popup (default)**: the toolbar icon is bound to the **Action Popup** (`default_popup` in the manifest) — clicking the icon never opens the Side Panel directly. The worker registers the two auxiliary Side Panel openers: the **context menu "Open ReadHead Side Panel"** (`chrome.contextMenus.create`) and the **`commands` shortcut `Ctrl+Shift+Y`** (declared in the manifest; the command handler calls `chrome.sidePanel.open({ tabId })`). The Popup's *"Open Side Panel"* button (FE-15) calls the same `chrome.sidePanel.open` path.
 - **Scenarios & Edge Cases**:
   - *Service Worker Inactivity Termination*: MV3 service workers terminate after ~30 seconds of inactivity. Worker holds zero persistent in-memory variables; all cross-turn state is hydrated from `chrome.storage.local`.
   - *Restricted Browser Schemes*: Worker skips injection on `chrome://`, `chrome-extension://`, `edge://`, `about:blank` to prevent security permission exceptions.
   - *Extension Update Re-Injection (Draft Survival)*: On `chrome.runtime.onInstalled` (including updates), the worker re-queries open tabs and re-injects content scripts **without waiting for a manual reload**. Because drafts persist in `chrome.storage.local` (which survives updates — see FE-17), the freshly re-injected scripts and Side Panel rehydrate the in-progress draft immediately: an update never costs the user their typed prompt.
+  - *Extension Context Invalidated (dead port handling)*: When the extension is reloaded/updated, content scripts and open surfaces from the previous generation hold `chrome.runtime` ports bound to a dead context — every call throws `Extension context invalidated`. Pattern: all `chrome.runtime` calls go through a guarded helper that catches this error and surfaces an **"Extension was updated — reload this page" banner** instead of crashing or silently retrying. The in-progress draft is never at risk (persisted to `chrome.storage.local`, see FE-17).
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Immediate usability upon installation without confusing "Please refresh your page to use ReadHead" error banners.
   - 🛠️ **TechLead Lens**: Exhaustive message discriminator typing (`type: 'EXTRACT_PAGE_CONTENT' | 'TAB_URL_CHANGED' | ...`) prevents unhandled runtime exceptions.
@@ -262,7 +271,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - 🏛️ **Software Architecture Lens**: Acts strictly as a stateless router; never performs heavy DOM parsing or runs long-lived streaming connections.
 - **Acceptance Criteria**:
   - Fresh installation automatically injects Content Scripts into pre-opened browser tabs.
-  - Clicking extension icon opens Chrome Side Panel directly.
+  - Clicking the extension icon opens the **Action Popup** (not the Side Panel); the Side Panel opens through exactly three paths: (1) the **"Open Side Panel" button in the Popup**, (2) the **context menu "Open ReadHead Side Panel"**, and (3) the **`Ctrl+Shift+Y` keyboard shortcut** (manifest `commands`).
   - Switching browser tabs broadcasts active tab information to Side Panel without memory leaks.
 - **Verification / Screenshot**:
   - Command: Reload extension in `chrome://extensions` and check Service Worker console.
@@ -273,17 +282,17 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-07] Closed Shadow DOM Floating Action Menu & Selection Watcher
 - **Task ID & Feature Reference**: `TASK-FE-202` | Feature D (`FR-CNT-01~04`), Feature E (`FR-AI-01`), `ADR-03`
-- **Dependencies**: FE-03, FE-05, FE-06 (blockers) | `POST /ai/stream` (required — invoked by the Side Panel the bubble dispatches to)
+- **Dependencies**: FE-03, FE-05, FE-06 (blockers) | `POST /ai/stream` (required — invoked by the Side Panel the bubble dispatches to), `POST /reading/highlights` (required by the *Highlight* chip, handled with FE-19)
 - **Description**: Build the in-page text selection detector and floating quick-action bubble. Encapsulate the entire UI inside a **closed Shadow DOM** (`attachShadow({ mode: 'closed' })`) to guarantee absolute style isolation from host webpages. Employ **Event Capturing** to defeat aggressive host `stopPropagation()` blockers, and support full WCAG 2.1 AA keyboard navigation.
 - **Plan & Codebase**:
   - `src/extension/content/SelectionWatcher.ts`: Detects text selection changes (`selectionchange`, `mouseup`, `keyup`).
   - `src/extension/content/__tests__/SelectionWatcher.test.ts`: selection detection, capture-phase interception, micro-selection/whitespace filtering, 10KB truncation, and editable-field skipping (visual placement of the bubble remains manual).
-  - `src/extension/content/FloatingActionMenu.tsx`: Floating action bubble offering instant action chips: *"Explain"*, *"Summarize"*, *"Translate"*, *"Ask AI"*.
+  - `src/extension/content/FloatingActionMenu.tsx`: Floating action bubble offering instant action chips: *"Explain"*, *"Summarize"*, *"Translate"*, *"Ask AI"*, *"Highlight"* (the 5th chip is handled in-page by `HighlightManager`, FE-19 — it does **not** dispatch to the Side Panel).
   - `src/extension/content/shadowRoot.ts`: Creates custom element `<readhead-overlay-root>`, attaches closed Shadow DOM, and injects `shadow-dom.css`.
   - Event Capturing: Attach selection listeners with `{ capture: true }` on `window` and `document` to intercept selections even on platforms like Google Docs, Medium, and Substack that consume bubbling events.
   - Positioning & Collision Engine: Computes bounding rect of selection (`Range.getBoundingClientRect()`), positioning bubble 8px above selection, clamped within viewport boundaries.
   - Keyboard Hotkeys: Global shortcut (`Alt+R` / `Ctrl+Shift+E`) to invoke menu on selected text, `Tab` focus trapping within bubble, and `Escape` to dismiss.
-  - **Message Schema (Bubble → Side Panel)**: typed message `READHEAD_ACTION` (`{ type, action: 'explain' | 'summarize' | 'translate' | 'chat', selectedText, pageUrl }`) defined in `src/shared/types/messages.ts` and dispatched via `chrome.runtime.sendMessage`; the Background worker routes it with tab targeting (`chrome.tabs.sendMessage(tabId, msg)`) so only the Side Panel bound to the originating tab receives it.
+  - **Message Schema (Bubble → Side Panel)**: typed message `READHEAD_ACTION` (`{ type, action: 'explain' | 'summarize' | 'translate' | 'chat', selectedText, pageUrl, tabId }`) defined in `src/shared/types/messages.ts` and dispatched **directly from the content script** via `chrome.runtime.sendMessage` with the originating `tabId` in the payload; the Side Panel listens on `chrome.runtime.onMessage` and **filters by its bound `tabId`** so only the panel instance for that tab processes the action. (`chrome.tabs.sendMessage` is not used — it targets content scripts, not extension pages.)
 - **Scenarios & Edge Cases**:
   - *Host Event Cancellation*: Websites invoking `e.stopPropagation()` in bubble phase fail to stop our captured listener; selection is registered reliably.
   - *Micro-Selections / Trailing Whitespace*: Highlights < 3 characters or pure whitespace are filtered out, preventing annoying phantom popups.
@@ -291,12 +300,12 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Selection Size Cap*: Selections > **10,000 bytes** are truncated to the limit and the bubble shows a warning chip *"Selection truncated to 10 KB"* before dispatching.
   - *Editable Field Skip*: Selections inside `<input>`, `<textarea>`, or `contenteditable` elements never trigger the bubble — no AI actions fire on text the user is currently composing.
   - *Iframe Selections*: With `all_frames: true` content script registration, the bubble works inside iframes; the domain gate evaluates the **iframe's own origin** (not just the top page) against the blacklist.
-  - *PDF Viewer Selection*: Selecting text in Chrome's built-in PDF viewer behaves like a normal page selection — bubble and actions work as usual.
+  - *PDF Viewer Selection*: Text selection inside Chrome's built-in PDF viewer is **NOT supported** — content scripts do not run in the PDF viewer, so no selection bubble or actions are available there. PDF documents are supported only via the pdfExtractor path (`content_type: "pdf_text"`, FE-08) with its own trigger — the **`contextMenus` entry "ReadHead: extract PDF text"** registered by FE-08 — never via the selection bubble.
   - *Double-Click Single Word*: A double-click selecting one word does **not** open the bubble (only the hotkey can invoke it for single words).
   - *Hotkey Conflict Policy*: If the host page already bound the same combo (e.g. `Alt+R`), ReadHead **yields** to the host page (documented limitation; the selection bubble remains available).
   - *SPA Navigation*: URL changes detected by the SPA interceptor immediately dismiss any open bubble (stale selection anchor).
-  - *Not Signed In*: The bubble still appears (selection detection is local), but tapping an action simply **dispatches to the Side Panel**, which shows the login view — the content script never calls an API itself.
-  - *Offline*: Tapping an action dispatches to the Side Panel as usual; the panel shows the offline toast (FE-17 `networkMonitor`) and does not open a stream — the bubble itself makes no network call and needs no offline state of its own.
+  - *Not Signed In*: The bubble still appears (selection detection is local), but tapping an AI action simply **dispatches to the Side Panel**, which shows the login view. The *Highlight* chip instead shows the sign-in requirement inline (it is the one bubble action whose call would originate in the content script) — no highlight is created while signed out.
+  - *Offline*: Tapping an AI action dispatches to the Side Panel as usual; the panel shows the offline toast (FE-17 `networkMonitor`) and does not open a stream. Tapping *Highlight* does **not** queue an outbox mutation — it shows a toast that the highlight could not be created offline (`ADR-07`).
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Delightful, friction-free reader experience—highlighting text immediately surfaces contextual assistance without forcing the user to leave their reading flow.
   - 🛠️ **TechLead Lens**: Closed Shadow DOM ensures zero CSS pollution to or from host websites; proper listener teardown on window blur avoids zombie handlers.
@@ -308,7 +317,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Pressing `Escape` instantly dismisses the menu and restores original focus.
   - Floating menu styling remains 100% immune to host page CSS resets.
   - Selections > 10KB are truncated with a visible warning chip; editable-field selections and double-click single words never trigger the bubble.
-  - Unauthenticated action taps dispatch to the Side Panel, which shows the login view; offline taps dispatch to the panel, which shows the offline toast (FE-17) — the bubble never calls an API directly.
+  - Unauthenticated AI-action taps dispatch to the Side Panel, which shows the login view; offline AI-action taps dispatch to the panel, which shows the offline toast (FE-17). The *Highlight* chip creates the highlight via `POST /reading/highlights` (FE-19) — signed-out taps prompt sign-in, offline taps are never queued and show a toast.
 - **Verification / Screenshot**:
   - Test: Manual selection on complex websites (e.g. Medium, GitHub, Wikipedia, NYTimes).
   - Automated test: `pnpm run test src/extension/content/__tests__/SelectionWatcher.test.ts` (selection/truncation logic; cross-site visual checks remain manual).
@@ -318,8 +327,8 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-08] In-Page Article Extractor, SPA Interceptor & PDF Text Ingestion
 - **Task ID & Feature Reference**: `TASK-FE-203` | Feature D (`FR-CNT-01~07`), `ADR-06`, `ADR-11`, `ISSUE-001`
-- **Dependencies**: FE-01, FE-06 (blockers) | — none (100% local extraction)
-- **Description**: Implement clean web article text and metadata extraction using `@mozilla/readability`. Support modern Single Page Applications (SPAs) by intercepting the HTML5 History API, enforce tiered fallback for paywalls/protected DOMs, and provide local zero-binary PDF text extraction via bundled `pdf.js`.
+- **Dependencies**: FE-01, FE-06 (blockers) | — none for article extraction (100% local); the PDF path additionally requires FE-11 (Side Panel surface hosts the pdfExtractor)
+- **Description**: Implement clean web article text and metadata extraction using `@mozilla/readability`. Support modern Single Page Applications (SPAs) by intercepting the HTML5 History API, enforce tiered fallback for paywalls/protected DOMs, and provide local zero-binary PDF text extraction via `pdfjs-dist` **running inside the Side Panel** (content scripts do not execute in Chrome's PDF viewer).
 - **Plan & Codebase**:
   - `src/extension/content/DOMExtractor.ts`:
     - Clones DOM and feeds into `@mozilla/readability` to extract `title`, `byline`, `content`, `textContent`, `excerpt`.
@@ -328,12 +337,13 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
       2. Fallback 1: High-density text node container scanning (`div`, `section`).
       3. Fallback 2: If extracted text < 150 characters (gated / paywall), display user guidance banner: *"Protected page. Highlight specific text to ask questions."*
   - `src/extension/content/spaInterceptor.ts`: Hooks `history.pushState`, `history.replaceState`, `popstate`, and observes `MutationObserver` on `document.title` and `location.href`. Informs background worker of URL path changes to reset stale conversation context.
-  - `src/extension/content/pdfExtractor.ts`: Client-side plain text extractor for browser-rendered PDF documents using bundled `pdfjs-dist`. Extracts plain text up to max 100KB, strictly rejecting raw binary uploads (`ADR-011`).
+  - **`src/extension/sidepanel/pdfExtractor.ts` — Side Panel-owned (NOT in `src/extension/content/`)**: content scripts **do not run inside Chrome's built-in PDF viewer** (no DOM access, no message channel), so PDF parsing lives in the **Side Panel** — an extension page with full DOM and `fetch`. Uses bundled **`pdfjs-dist`** (lazily loaded, FE-24) to parse the PDF bytes into plain text (max 100 KB, strictly rejecting raw binary uploads — `ADR-011`). **MVP limitation: http(s) PDFs only** — `file://` PDFs additionally require the user to enable *"Allow access to file URLs"* for the extension; this is recorded as an **optional enhancement, not an MVP blocker**.
+  - **PDF Trigger & Flow (context menu, `contextMenus` permission + Background `tabs`)**: FE-08 registers the context-menu entry **"ReadHead: extract PDF text"** (`chrome.contextMenus.create`, shown on `application/pdf` pages). On click: (1) the **Background** reads the triggering tab's URL via the `tabs` permission (also the domain-blacklist gate — a blacklisted domain never triggers extraction), (2) the Background **opens/activates the Side Panel** for that tab, (3) the panel **`fetch(url)`**s the PDF bytes, (4) `pdfjs-dist` parses the text locally, truncates at 100 KB, and (5) hands the clean text to the Side Panel composer as `content_type: "pdf_text"`. This context menu is the documented PDF ingestion trigger (`ui/extension-surfaces.md` §2.1) — the selection bubble never appears in the PDF viewer.
   - Cross-Origin Iframe Guard: Checks `window !== window.top`. Bypasses inaccessible sandboxed frames and displays selective guidance.
 - **Scenarios & Edge Cases**:
   - *Dynamic Client Navigation*: User transitions from Article A to Article B on Substack/Twitter without page reload. Extractor detects URL change, purges old cache, extracts new text, and updates `useTabContextStore`.
   - *Heavy Paywalled Sites*: Bloomberg/WSJ obfuscated content yields empty readability result. Fallback 2 triggers, allowing user to manually highlight visible paragraphs without crashing.
-  - *PDF Ingestion*: When viewing a local or web PDF (`application/pdf`), `pdfExtractor` extracts page text sequentially, truncates at 100KB with a warning chip, and passes clean text to Side Panel.
+  - *PDF Ingestion*: When viewing an **http(s)** PDF (`application/pdf`), the Side Panel's pdfExtractor fetches the bytes, extracts page text sequentially via `pdfjs-dist`, truncates at 100KB with a warning chip, and passes clean text to the Side Panel composer. `file://` PDFs work only after the user grants "Allow access to file URLs" (optional enhancement); without the grant the panel shows a guidance note instead of a silent failure.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Reliable article understanding across 99% of web content, including complex SPAs and PDFs, eliminating cryptic empty response errors.
   - 🛠️ **TechLead Lens**: Cloning DOM before passing to Readability avoids destructive mutations to host live elements.
@@ -342,7 +352,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Acceptance Criteria**:
   - Readability extracts clean text, stripping navigation menus, ads, and footers.
   - SPA navigation triggers automatic context re-extraction within 250ms of URL change.
-  - PDFs render text preview and transmit clean text to `/api/v1/ai/stream`.
+  - The context-menu "ReadHead: extract PDF text" entry opens/activates the Side Panel, the panel fetches the http(s) PDF bytes, parses them locally with `pdfjs-dist`, renders a text preview, and transmits clean text to `/api/v1/ai/stream` as `content_type: "pdf_text"`; `file://` PDFs require the "Allow access to file URLs" grant (optional enhancement).
   - Total extracted payload never exceeds 100KB.
 - **Verification / Screenshot**:
   - Test: `pnpm run test src/extension/content/__tests__/DOMExtractor.test.ts`
@@ -376,6 +386,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Dynamic Pages, Canvas & Banking Guard*: On pages whose primary content is `<canvas>` / `<iframe>` (Google Docs, web IDEs) or on **banking/financial layouts** flagged by the domain gate, typography injection is **skipped entirely** (no DOM mutation where text nodes are not addressable or where mutation risk is unacceptable). For SPA route changes, the renderer re-applies on the SPA interceptor's URL-change signal after DOM settle (300ms debounce) and reverts cleanly on navigation.
   - *Performance Guard (>10,000 words)*: On very long articles (>10k words), full-document text-node traversal would block the main thread. The renderer processes content **incrementally** (IntersectionObserver-visible sections first, `requestIdleCallback` chunks for the rest), keeping first-paint injection < 50ms and total application time bounded; toggling off still restores everything via the `WeakMap`.
   - *Dark-Mode Host Sites*: On dark-themed host pages (`color-scheme: dark` or luminance heuristics), injected typography must not fight the host palette: the renderer injects **no color/background changes** for host content (only font-family, letter-spacing, word-spacing, line-height, and `<b>` weight for bionic), so dark-mode pages keep their native contrast.
+  - *Extension Update Orphans (`data-rh-*` self-heal)*: The original-text `WeakMap` lives in the content script's JS context — after an extension update, re-injection creates a **new context** where the `WeakMap` is gone and previously injected `<b>` tags / style rules become **orphaned**. Every injected element is therefore also marked with **`data-rh-*` attributes** (e.g. `data-rh-bionic`), and on content-script boot a **self-heal pass** scans for `data-rh-*` orphans and cleans them (restore from marker or strip style) before applying fresh typography. **1-click undo keeps working across updates thanks to the markers — never solely the WeakMap** (see `knowledge/known-issues.md` §10.2).
   - *PDF & SPA Re-Apply*: Typography injection is **not applied inside Chrome's built-in PDF viewer** (the PDF render surface is not a DOM text tree). On SPAs, after in-place route changes the renderer re-applies to the new article content automatically (SPA interceptor signal), so a user navigating between articles keeps their accessibility profile without reloading.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Direct fulfillment of core accessibility business requirements (`BG-06`, `BR-11`), enabling dyslexic and neurodivergent readers to comprehend text significantly faster.
@@ -396,15 +407,15 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-10] Local-First Dwell Time Tracker & Proactive Reading Cues Engine
 - **Task ID & Feature Reference**: `TASK-FE-205` | Feature G (`FR-PRV-01~06`), `ADR-06`, `BR-10`
-- **Dependencies**: FE-06 (blocker) | `POST /ai/proactive-suggest` (required; authenticated sessions only — FE-05 guest gate)
+- **Dependencies**: FE-06 (blocker), FE-03 (typed API client for `POST /ai/proactive-suggest`), FE-05 (guest gate / settings store) | `POST /ai/proactive-suggest` (required; authenticated sessions only — FE-05 guest gate)
 - **Description**: Implement a local-first user reading pace and dwell time monitor that detects when a reader is struggling with dense, complex text. Triggers subtle, non-intrusive in-page assistance chips. Includes an inactivity guard, minimum paragraph threshold, dismissal fatigue snooze policy, and reliable beacon flush.
 - **Plan & Codebase**:
   - `src/extension/content/DwellTracker.ts`: In-memory paragraph reading pace monitor.
-  - `src/extension/content/ProactiveHintChip.tsx`: Floating chip anchored to the struggling paragraph with actions: *"Explain this simply"* or *"Dismiss"*.
+  - `src/extension/content/ProactiveHintChip.tsx`: Floating chip anchored to the struggling paragraph with the primary action **"Simplify this passage"** (the canonical chip copy — shared with `ui/extension-surfaces.md` §2.1 and the i18n key label) plus *"Dismiss"*. **`insight` secondary chip**: when the `POST /ai/proactive-suggest` response carries an `insight` object (only while `personalization_consent` is ON — the **BE enforces a 2 insights/day/domain cap** and omits the field at the cap), the chip renders the insight text as a secondary line with its own Dismiss control — the FE only **renders and dismisses**; it never counts or persists cap state (BE-owned).
   - Inactivity Guard: Listens for mouse movement, scrolling, and keydown. If zero user activity occurs for > 45 seconds or `document.hidden = true`, timer pauses immediately, avoiding false positives when the user steps away.
   - Content Filter: Tracks only paragraphs (`<p>`) containing at least 25 words or 150 characters, ignoring headers, footers, and sidebars.
   - Dismissal Fatigue Policy: If a user closes a hint chip, activates a 5-minute domain cooldown and suppresses hints for the next 3 consecutive paragraphs.
-  - **Dismissal persistence**: dismissal/cooldown state is written to `chrome.storage.session` — it survives MV3 service worker termination and panel close, but is intentionally **cleared when the browser session ends** (not persisted across browser restarts).
+  - **Dismissal persistence**: dismissal/cooldown state is written to `chrome.storage.session` — it survives MV3 service worker termination and panel close, but is intentionally **cleared when the browser session ends or the extension reloads/updates** (not persisted across browser restarts or extension generations). Because content scripts are untrusted contexts, writing this state requires the extension to call **`chrome.storage.session.setAccessLevel({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" })`** at boot — without it, content-script writes to `chrome.storage.session` fail silently.
   - **Toggle-off lifecycle**: When the user switches *Proactive Hints* off (Popup or Options), every currently visible hint chip is **dismissed immediately** across all tabs (via the Background message bus), and the dwell tracker stops scheduling new hints — no chip lingers until its own timeout.
   - Offline Silence: Suppresses proactive triggers when `navigator.onLine = false`.
   - Backend Assistance: If paragraph exceeds difficulty threshold, calls `POST /api/v1/ai/proactive-suggest` to fetch a 1-sentence plain-language cue.
@@ -431,7 +442,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - A `{ has_suggestion: false }` dedup-cache response renders no chip and no error.
 - **Verification / Screenshot**:
   - Test: `pnpm run test src/extension/content/__tests__/DwellTracker.test.ts`
-  - Screenshot: Host webpage showing a subtle floating hint chip: *"Need help with this technical passage? [Simplify]"*.
+  - Screenshot: Host webpage showing a subtle floating hint chip: *"Need help with this technical passage? [Simplify this passage]"*, plus the secondary insight line with its Dismiss control when an `insight` object is present.
 
 ---
 
@@ -451,6 +462,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Skip Rules*: Steps 4's optional settings may be skipped; the **BYOK key step can never be skipped** (`FR-CFG-07` — "Next" stays disabled until one key validates). There is no "Skip setup" escape hatch that reaches the Done state.
   - *Resume Mid-Wizard*: User closes the Side Panel at Step 2; MV3 worker is terminated. Reopening resumes exactly at Step 2 with prior inputs, because progress was persisted to `chrome.storage.local`.
   - *Reinstall / Existing User on New Machine*: `GET /users/me` succeeds and `GET /api-keys` returns a stored key → auth and key steps are auto-completed; the wizard opens directly at the default-provider step.
+  - *Fast-Path Transient Failure*: if the fast-path probes (`GET /users/me`, `GET /api-keys`) fail **transiently** (network drop, 5xx, timeout), the wizard retries each probe **at most 2 times**; if both probes still fail, it falls back to the **normal wizard flow from Step 1** — the user is never blocked on a spinner or an error wall, and nothing is cached as "no account"/"no keys" from a failed probe (a failed probe is never treated as a negative answer).
   - *Key Validation Failure*: `POST /api-keys` rejects the key (`400 KEY_VALIDATION_FAILED`) or the provider is unreachable (`502 UPSTREAM_AI_ERROR`) → inline error on the key step; all previous steps and entered data remain intact.
   - *Offline*: Network is down → backend-dependent steps (auth, key validation) show an offline banner and cannot advance; the wizard never pretends setup finished and `onboarding_completed` is never written.
   - *Denied Permission*: User denied `activeTab`/host permissions → final step warns and offers a "Re-grant permissions" action instead of a silently broken first run.
@@ -493,6 +505,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/extension/sidepanel/__tests__/tabIsolation.test.ts`: rapid-tab-switch requestId guard, session re-keying, and welcome-view fallback for history-less tabs.
 - **Scenarios & Edge Cases**:
   - *Rapid Tab Switching*: User rapidly clicks through 5 different browser tabs. Race conditions are handled by an active tab requestId guard, preventing stale tab context from overwriting the view.
+  - *Mid-Stream Tab Switch (continue, not abort)*: A stream started on Tab A **keeps running** when the user switches to Tab B — the panel re-keys its UI (ADR-12) but the stream reader lives in a **panel-level controller** and continues rendering tokens into **Tab A's conversation** in the background. The panel shows a **"streaming in background tab" badge** (ADR-15); switching back to Tab A reveals the progressing answer. There is **no auto-abort on re-key** — cancellation happens only when the user explicitly presses Stop. If the originating tab closes mid-stream, the stream still completes; citation pills that referenced its DOM fall back to the disabled *"Source no longer on page"* state.
   - *No Stored API Key*: If user selects Claude but has not provided an Anthropic key, displays a direct warning badge: *"No active Claude key found. Configure in Settings [Open]"*.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Keeps user reading conversations neatly organized per webpage, preventing embarrassing cross-tab prompt confusion.
@@ -501,6 +514,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - 🏛️ **Software Architecture Lens**: Enforces `ADR-12` (Tab-Isolated Conversations) on the frontend, ensuring every payload transmitted to BE contains valid `reading_session_id` and `tab_id`.
 - **Acceptance Criteria**:
   - Side panel opens alongside webpage without covering or resizing the host page layout abnormally.
+  - On open with unknown auth state, the panel renders a **skeleton boot state** while the silent refresh + `GET /users/me` resolve — a stored-session open never flashes the login view mid-restore (the login view renders only after boot concludes the session is unrecoverable).
   - Switching browser tabs updates the Side Panel conversation history within 100ms.
   - Switching AI model updates the active provider state for subsequent prompts immediately.
 - **Verification / Screenshot**:
@@ -525,15 +539,17 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Auto-Scroll on Long Stream*: Viewport auto-scrolls down as tokens stream in; if user manually scrolls up to read earlier text, auto-scroll pauses to prevent annoying scroll jumping.
   - *Uncertainty Declarations*: When model response contains uncertainty markers (`[UNCERTAIN]`), renders a subtle amber confidence badge informing the user to verify against source text (`BR-13`). This is **distinct** from the `done` event's `uncertainty_flag` metadata (see below).
   - *Truncated Generation (`finish_reason: "length"`)*: A `done` event with `finish_reason: "length"` renders an amber incomplete notice — *"This response was cut off before completion."* — below the message and honors `uncertainty_flag`. The client **never auto-retries**; regeneration is a user action. The notice is entirely separate from in-text `[UNCERTAIN]` markers.
-  - *Silent Disconnect*: If the stream body ends without any `error` or `done` event (socket death, network drop), the partial text is marked with the **interrupted badge** + *"Connection lost before the response finished"*, and an inline Retry button is rendered. **No auto-reconnect** (see `api/sse-streaming.md` §6).
+  - *Silent Disconnect*: If the stream body ends without any `error` or `done` event (socket death, network drop), the partial text is marked with the **interrupted badge** + *"Connection lost before the response finished"*, and an inline Retry button is rendered. **No auto-reconnect** (see `api/sse-streaming.md` §6). **Idle watchdog (§6.1)**: the reader maintains a 30-second idle timer that is reset **on every byte received — including the BE's 8-second heartbeat comments**; if 30 seconds pass with zero bytes, the stream is classified as silently disconnected and the same interrupted + Retry recovery applies.
   - *Retry From Beginning*: Clicking Retry re-streams the response **from the start** (BE has no resume API): a new assistant message is created and the old partial message is kept intact with its interrupted badge — never merged or appended (`api/sse-streaming.md` §7).
   - *Persistence Failure (`PERSISTENCE_FAILED`)*: The turn is labeled **"Not saved"**; the full streamed text stays visible with a **Copy button** so the user can rescue it (BE holds no saved copy), plus a manual Retry.
   - *Conversation Busy (`409 CONVERSATION_BUSY`)*: Modal: *"This conversation is currently streaming in another tab. Please wait for it to finish or switch to that tab."* — no auto-retry.
   - *Dangling Markdown*: A stream stopped mid-token renders unclosed code fences / KaTeX delimiters **as-is** with the typing cursor attached — never auto-closed into fake code blocks or half-rendered formulas (`api/sse-streaming.md` §4).
   - *Citation Fallback*: A citation pill whose `source_id` is no longer found in the DOM (page navigated away) is **disabled** with tooltip *"Source no longer on page"* — it stays visible as a groundness marker and never scrolls to a wrong element.
   - *Key & Quota Error Banners*: SSE `event: error` codes map to distinct UI states: `UPSTREAM_KEY_INVALID` → red banner *"API key invalid for {provider} → Open Settings"* (provider-switch hint per `FR-KEY-05`); `UPSTREAM_QUOTA_EXCEEDED` → amber quota banner with Settings deep link; `NO_ACTIVE_API_KEY` → header badge with Settings link; `UPSTREAM_AI_ERROR` / `UPSTREAM_AI_TIMEOUT` → error state with manual Retry. None of these discard already-streamed partial text.
-  - *Stream Survives Token Expiry*: The SSE fetch bypasses the Axios interceptor; auth is validated only at handshake. The chat view never blocks or restarts an in-progress stream when the 15-minute access token lapses mid-generation; the next message sends trigger the normal refresh path. A mid-stream `USER_SUSPENDED` / `UNAUTHORIZED` instead terminates the view into the standard session-purge → `/login` path.
+  - *Stream Survives Token Expiry*: The SSE fetch bypasses the Axios interceptor; auth is validated only at handshake. The chat view never blocks or restarts an in-progress stream when the 15-minute access token lapses mid-generation; the next message sends trigger the normal refresh path. A mid-stream `USER_SUSPENDED` (account revoked) or `UNAUTHORIZED` (session revoked on another device) instead terminates the view into the standard session-purge → `/login` path (`api/sse-streaming.md` §2).
+  - *Mid-Stream Tab Switch*: Switching the active browser tab mid-stream **never aborts the generation** (ADR-15): the panel-level controller keeps rendering into the originating tab's conversation and the header shows a **"streaming in background tab" badge**. Explicit Stop is the only client-side abort; if the source tab is closed, citations degrade to the disabled *"Source no longer on page"* pill state.
   - *Nullable Token Counters*: The `done` event's `total_tokens` / `input_tokens` / `output_tokens` may be `null` (provider metadata missing or stream cancelled); the token counter chip renders only when values are present. Citation `confidence` is likewise nullable — pills omit the percentage rather than showing "0%".
+  - *`ephemeral_history` Ownership (Privacy Mode multi-turn)*: in Privacy Mode nothing is persisted, so the **client owns the multi-turn context**: the chat view maintains an in-memory `ephemeral_history` array (max **10 messages / 16 KB UTF-8** — when the limit is exceeded the **oldest turns are trimmed first**), attached to each `/ai/stream` request (`ephemeral_history` payload field, contract §2.4). It is never written to any persistent storage and never synced; closing the panel or ending the Privacy-Mode conversation discards it. The FE silently trims to the BE limits before sending (oversized/over-limit arrays would be rejected server-side).
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Superior reading assistance—citations bridge the AI response directly to the source text on the webpage, eliminating hallucinations and building trust.
   - 🛠️ **TechLead Lens**: Memoized markdown component prevents heavy re-parsing of static historical messages during active streaming.
@@ -544,7 +560,8 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Code blocks render syntax colors with a functional "Copy Code" button.
   - Clicking a citation pill scrolls the host webpage directly to the referenced sentence with a temporary highlight glow.
   - KaTeX mathematical expressions format correctly.
-  - `finish_reason: "length"` shows the incomplete notice; a silent disconnect marks the message interrupted with a working Retry that re-streams from the beginning.
+  - `finish_reason: "length"` shows the incomplete notice; a silent disconnect marks the message interrupted with a working Retry that re-streams from the beginning; the **30s idle watchdog resets on every received byte (including 8s heartbeats)** and triggers the same interrupted + Retry recovery.
+  - In Privacy Mode, the client-side `ephemeral_history` array (max 10 messages / 16 KB, oldest trimmed first) is attached to every `/ai/stream` request, never persisted and never synced.
   - `PERSISTENCE_FAILED` keeps the text copyable with a "Not saved" label; `CONVERSATION_BUSY` opens the busy modal.
   - A citation pill whose source left the page is disabled with the "Source no longer on page" tooltip.
   - The Side Panel header renders the sync status chip from `useSyncStatusStore` — "Synced Xm ago" / "N pending" / "Conflict" — updating reactively with sync state.
@@ -573,6 +590,8 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Unsubmitted History Entries*: History items with `is_submitted: false` render the "Not taken" label; there is **no retry/retake path for old quizzes** — generating a fresh quiz for the current page is the only way to take a new one.
   - *Tab Filtering Is Client-Side*: The history list shows only quizzes whose `page_url`/`page_title` match the active tab's page — the comparison runs in the client after fetching `GET /quiz` (the endpoint has no tab/page filter, contract §2.5); items from other pages never leak into the tab-scoped list.
   - *Expired Privacy-Mode Quiz*: `GET /quiz/{quiz_id}` returns `404 QUIZ_NOT_FOUND` when a Privacy-Mode Redis quiz passed its 30-minute TTL; the view shows *"This quiz is no longer available"* and purges the stale per-tab cache entry.
+  - *Unrepresentable Source (`422 UNREPRESENTATIVE_SOURCE` on `POST /quiz/generate`)*: when the extracted page text is too short/unrepresentative for quiz generation, the card shows the inline explanation (*"This page has too little readable text for AI to work with"*), disables the quiz trigger for the current page state, and suggests selecting text manually — never an infinite spinner, never an auto-retry (`api/backend-contract.md` §3).
+  - *Invalid Answer Set (`422 INVALID_ANSWER_SET` on `POST /quiz/{id}/submit`)*: if the backend rejects the submitted answers (missing/extra answers or an unknown `question_id`), the card resets the answer sheet to the quiz's canonical question list, highlights the unanswered/invalid questions inline, and prompts re-submission — the client always derives answers from the generated question list and never invents IDs.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Directly supports learning retention and active reading goals, providing tangible educational value for students and researchers.
   - 🛠️ **TechLead Lens**: Clean state machine (`idle -> generating -> active -> submitting -> graded`) prevents race conditions and invalid transitions.
@@ -585,6 +604,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Radio options are disabled post-submission to prevent re-taking.
   - Quiz history renders `is_submitted: false` entries as "Not taken" with no retry path; per-tab cache keys never leak quizzes across tabs; the tab-scoped history list filters rows client-side by `page_url`/`page_title` (GET /quiz has no tab/page filter).
   - `404 QUIZ_NOT_FOUND` (including 30-minute Redis expiry) renders the "no longer available" state without crashing.
+  - `422 UNREPRESENTATIVE_SOURCE` on quiz generation shows the too-little-text explanation and disables the trigger; `422 INVALID_ANSWER_SET` on submit resets the answer sheet to the canonical question list and prompts re-submission.
 - **Verification / Screenshot**:
   - Test: `pnpm run test src/extension/sidepanel/__tests__/QuizCard.test.ts`
   - Screenshot: Side Panel showing graded quiz card with green/red feedback badges and grounded rationale.
@@ -647,7 +667,10 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/extension/popup/__tests__/PopupApp.test.ts`: status rows (connection, sync status, Privacy Mode badge, usage badge null-hiding), master toggles, and the unauthenticated "Sign in" state.
   - `src/extension/options/OptionsApp.tsx`:
     - Full-page settings tabs: *API Keys (BYOK)*, *Reading Preferences*, *Privacy & Blacklist*, *Account*.
+    - **Account tab** (the Dark Mode toggle also lives in this tab's appearance group, plus): **Change email** (current password + `email` field, inline `401 INVALID_CREDENTIALS` / `409 EMAIL_ALREADY_EXISTS` per `technical/auth-flow.md` §3.4 semantics), **Change password** (confirm dialog with current + new password, states per `technical/auth-flow.md` §3.4), **Logout**, **Delete my account** entry (opens the delete-account confirm: type "DELETE" + password challenge for password accounts, `401 INVALID_CREDENTIALS` inline handling — contract §2.2), and **Delete all conversations** (bulk-wipe entry point, §3.3.3).
     - Key Vault Manager: Input boxes for Gemini, OpenAI, Anthropic keys with input masking (`••••••••••••sk-4aF9`), "Test Key" button firing `POST /api-keys/{provider}/validate`, and "Delete Key" trigger.
+    - **Key paste normalization**: pasted keys are trimmed and stripped of whitespace/newlines before validation or submission (clipboard copies frequently wrap long keys across lines) — the stored/validated value is always the compact key.
+    - **Stale-key badge ("Key unchecked > 30 days")**: when a provider's `last_validated_at` (from `GET /api-keys`) is older than 30 days, the vault row shows an amber *"Key unchecked > 30 days"* badge with a **Re-validate** action (same `POST /api-keys/{provider}/validate` call); the badge clears on a successful validation. `last_validated_at: null` is treated as stale-unknown and also shows the badge until first validation.
     - **Overwrite Confirmation**: Pasting a key for a provider that already has a stored key opens a confirm dialog: *"A key for {provider} already exists. Replacing it will overwrite the stored key (last-write-wins)."* — *Replace* / *Cancel*.
     - **Delete-Active-Key Warning**: Deleting the active provider's key warns: *"This is your active provider. Deleting it resets your default provider — AI features will be unavailable until you set another key."* (`default_provider` → `null`, later streams return `400 NO_ACTIVE_API_KEY`).
     - **Reading Preferences — language selectors**: two selectors per `ui/extension-surfaces.md` §7.2 — **UI Language** (`ui_language`: `vi`/`en`, default `vi`) and **Translation Language** (`target_language`: single-select from `vi`, `en`, `ja`, `zh`, `ko`, `fr`, `de`, `es`, one active). Both persist via `PATCH /users/me/settings`; unsupported translation values surface `400 UNSUPPORTED_LANGUAGE`.
@@ -657,11 +680,14 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Provider Outage During Validation*: `502 UPSTREAM_AI_ERROR` shows a neutral "Provider temporarily unreachable — try again later" message; the stored key is **not** marked invalid (distinct from a wrong key).
   - *Offline Key Validation (no queue)*: With `navigator.onLine === false`, the "Test Key" button is **disabled** and an offline banner is shown; validation requests are **never queued** (`ADR-07` — the outbox is reserved for synced entities; a key validation is a live round-trip, not a queueable mutation). The user retries manually once back online.
   - *Overwrite Existing Key*: Confirm dialog guards against accidental replacement; cancelling keeps the prior key intact.
+  - *Key Pasted With Line Breaks*: A key copied with a trailing newline or wrapped across lines is normalized (whitespace/newlines stripped) before the "Test Key" call — the validation never fails on clipboard artifacts.
+  - *Stale Key Never Re-Checked*: A validated-once key sits unused for 45 days; its vault row shows the *"Key unchecked > 30 days"* badge with a Re-validate button. A mid-quota exhaustion (`502 UPSTREAM_QUOTA_EXCEEDED` from the provider during a later stream) is correlated with the badge — the user is nudged to Re-validate rather than assuming the key is broken.
   - *Deleting Active Key*: Warning dialog explains the default provider reset; after deletion the provider badge shows "None" until another key is set.
   - *Secret Masking Guard*: Plaintext keys are NEVER displayed after initial input. The UI only displays the masked hint returned by BE (`sk-...4aF9`).
   - *Privacy Mode Toggle-Off*: Cancel keeps Privacy Mode on unchanged; confirming toggles off and raises the "New conversations will be saved from now on" banner across surfaces.
   - *Consent Revoke*: Unchecking personalization consent shows the delete-data prompt with links only — no data is removed without explicit confirmation of each deletion action.
   - *Settings Sync Race*: Another device changes `ui_language`, `target_language` or `privacy_mode_enabled`; the Options/Popup surfaces reflect the synced values (including the Privacy Mode badge) without reload.
+  - *Popup Settings Hydration Failure (5xx)*: if `GET /users/me/settings` fails with a server error while the popup is open, the popup renders an explicit **error state with a Retry button** — toggles never render misleading defaults and the popup never dies silently (see `ui/extension-surfaces.md` §7.4).
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Clear, transparent key management empowers users to bring their own AI quotas without feeling locked into a subscription.
   - 🛠️ **TechLead Lens**: Input forms powered by `react-hook-form` + `zod` prevent invalid formats before touching the network.
@@ -677,6 +703,8 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - The Personalization Consent toggle defaults to unchecked and revoking prompts (but never performs) data deletion.
   - The Popup Privacy Mode badge updates reactively from settings sync.
   - The Popup sync status row renders "Synced Xm ago" / "N pending" / "Conflict" from `useSyncStatusStore`; unauthenticated popup shows the "Sign in" action opening the Side Panel login view.
+  - A popup settings-hydration failure (5xx) renders the error state + Retry button instead of silent default values.
+  - The Options **Account tab** exposes change email / change password (auth-flow §3.4 states), logout, the delete-account entry (password challenge per contract §2.2), and the bulk-wipe entry; the Dark Mode toggle lives in this tab's appearance group.
   - Offline Options shows the offline banner with the "Test Key" button disabled and no queued validation (ADR-07).
 - **Verification / Screenshot**:
   - Command: Open Chrome extension options via right-click icon -> Options.
@@ -690,7 +718,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 ### [FE-16] Client-Side Pre-Flight Sensitive Content Inspector & Domain Privacy Gate
 - **Task ID & Feature Reference**: `TASK-FE-301`, `TASK-FE-303`, `TASK-FE-304` | Feature H (`FR-SEC-01~12`), `ADR-06`, `Rule 09`
 - **Dependencies**: FE-03 (blocker) | `POST /ai/check-sensitive` (required)
-- **Description**: Build the client-side pre-flight sensitive content scanner and domain privacy firewall. Inspects 100% of outbound text (selected text, article excerpts, user prompts) for credentials, API keys, passwords, credit cards, and PII before any network transmission occurs. Displays a default-block modal with "Edit" or "Override", and enforces domain blacklists.
+- **Description**: Build the client-side pre-flight sensitive content scanner and domain privacy firewall. Inspects 100% of outbound text (selected text, article excerpts, user prompts) for credentials, API keys, passwords, credit cards, and PII before any network transmission occurs. Displays a default-block modal with "Edit" or "Override", and enforces domain blacklists. **Scope note**: the *proactive-suggest* paragraph text (Feature G) does **not** pass through this client modal — it is checked **BE-side** (BE §5.3) and a detection there simply suppresses the hint chip (FE-10); the client inspector covers user-initiated AI/quiz requests only.
 - **Plan & Codebase**:
   - `src/shared/services/sensitiveDataInspector.ts`:
     - Regex & heuristic detector:
@@ -715,6 +743,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Blacklisted Iframe Origin*: A page embedding an iframe whose own origin is blacklisted gets no bubble/chips inside that frame, even when the top-level page is allowed.
   - *Privacy Mode Domain Violation (`400 DOMAIN_BLOCKED_BY_PRIVACY`)*: Any request the backend rejects due to a blacklisted domain shows the neutral *"ReadHead is disabled on this domain (Privacy Blacklist)"* state — never an inline override.
   - *User Chooses to Edit*: Clicking "Edit" does not discard prompt; it returns the user to the prompt box with offending tokens highlighted for easy deletion.
+  - *Check Endpoint Unreachable → FAIL-CLOSED*: If `POST /ai/check-sensitive` is unreachable or returns `5xx` (backend down, offline), the send is **blocked** — the client shows *"Privacy check is temporarily unavailable — the request was not sent. Please try again."* and the user retries. The client must **never fail-open**: no timeout, network error, or server error path may bypass the pre-flight check and dispatch the request (D3, `knowledge/known-issues.md` §10.6). Drafts stay editable; only the send action is gated.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Vital data protection guarantee (`FR-SEC-04`, `FR-SEC-07`), eliminating user fear of accidental enterprise credential leaks to AI models.
   - 🛠️ **TechLead Lens**: High-performance compiled regex matching runs in < 5ms, avoiding any noticeable typing or submission lag.
@@ -738,7 +767,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Description**: Build an offline resilience engine and draft preservation system. Implements continuous debounced autosave of prompt drafts to `chrome.storage.local` keyed by tab session, automatic draft restoration upon browser restart or tab switch, strict Anti-Auto-Retry compliance upon reconnect, and an instantaneous multi-account logout purge protocol.
 - **Plan & Codebase**:
   - `src/shared/services/draftRecoveryService.ts`:
-    - Debounced (300ms) continuous autosave of user input keyed by `draft_${hash(page_url)}_${reading_session_id}`.
+    - Debounced (300ms) continuous autosave of user input keyed by **`draft_${hash(page_url)}`** — the single unified draft-key scheme (see `knowledge/known-issues.md` §8): the key derives from `page_url` only, so a draft **survives `Ctrl+Shift+T` closed-tab restore** (a new `reading_session_id` is minted on restore, so it must not be part of the key). `reading_session_id` is stored **inside the draft value**, not in the key.
     - Restores draft into Side Panel prompt box upon tab activation, closed tab restore (`Ctrl+Shift+T`), or browser relaunch.
   - `src/shared/services/networkMonitor.ts`:
     - Listens to `window.online` and `window.offline` events.
@@ -754,7 +783,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Password Reset on Another Device*: User resets their password on the Web Portal; the extension session is invalidated mid-reading. The next request returns `401`, the purge protocol runs, and the draft in the input box is preserved locally through the redirect (restored after re-login per `FR-ACC-06`).
   - *Multi-Account Laptop Handover*: User A logs out; User B logs in. Session purge ensures User B cannot see User A's un-sent drafts, cached articles, or conversation history (`FR-ACC-04`).
   - *Extension Update Mid-Typing (Re-Injection)*: Chrome applies an extension update while a draft exists. `chrome.storage.local` **survives the update**, and the `chrome.runtime.onInstalled` handler re-injects content scripts into existing tabs (FE-06) — after re-injection the Side Panel/content script restores the exact draft from storage; no draft is lost across an update cycle.
-  - *Draft Quota & Large Drafts*: `chrome.storage.local` quota is ~5MB (not the `sync` 100KB). The service watches usage and **warns when the draft store approaches the quota** (≈ 80%); a single unusually large draft is capped (oversized input shows a "draft too large to save completely" chip) instead of silently failing the write.
+  - *Draft Quota & Large Drafts*: `chrome.storage.local` quota is **10MB** on Chrome ≥ 114 (not the `sync` 100KB). The service watches usage and **warns when the draft store approaches the quota** (≈ 80%); a single unusually large draft is capped (oversized input shows a "draft too large to save completely" chip) instead of silently failing the write.
   - *TTL 30 Days + LRU Cap 50*: Drafts expire after **30 days** and the store keeps at most the **50 most recently used drafts (LRU eviction)**. Expired/evicted drafts are removed lazily on restore attempts; a draft about to expire (or evicted) shows a one-time "old draft recovered/cleared" indicator in the recovery banner.
   - *Sync Never Auto-Attaches (`FR-SYN-08`)*: Draft restore is local-only. A conversation arriving via `/sync/pull` is **never auto-attached** to the active tab — attaching an existing conversation always requires the explicit bind action (`POST /ai/conversations/{id}/bind`, see FE-27); drafts simply rehydrate into the input box for the current tab context.
 - **Senior 4-Lens Validation**:
@@ -767,7 +796,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - Reloading tab or opening closed tab restores un-sent draft completely.
   - Network reconnection displays toast without auto-submitting pending prompt.
   - Logging out wipes all local drafts, caches, and resets stores instantly across all tabs.
-  - Drafts persist across extension updates (re-injection), expire after 30 days, are LRU-capped at 50, and trigger a quota warning near 5MB.
+  - Drafts persist across extension updates (re-injection), expire after 30 days, are LRU-capped at 50, and trigger a quota warning near the 10MB `chrome.storage.local` quota; drafts are keyed `draft_${hash(page_url)}` (unified scheme) and survive Ctrl+Shift+T restore.
 - **Verification / Screenshot**:
   - Test: Type draft, terminate extension background worker, reload, verify draft is present.
   - Automated test: `pnpm run test src/shared/services/__tests__/draftRecoveryService.test.ts` (crash/reload E2E remains manual).
@@ -802,6 +831,11 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Stale Push Against a Tombstone*: While offline, another device deletes a highlight this device then edits. The push's `update` gets `409` with `server_record.is_deleted: true` → conflict modal defaults to "Discard local changes"; the local highlight is removed without resurrecting it.
   - *Batch Atomicity*: A 100-mutation flush where mutation #37 has a stale `base_version` fails entirely (all-or-nothing). After conflict resolution, the client re-pushes the batch **without** the resolved mutation (which was applied separately), so no mutation is applied twice or lost.
   - *Corrupt Cursor*: A locally corrupted cursor string yields `400 INVALID_SYNC_CURSOR`; the client clears the cursor and performs a full pull (same recovery as `410`) — it never attempts to hand-build or repair a cursor.
+  - *Multi-Context Sync Race (Single-Writer)*: Side Panel, Options, and the Web Dashboard tab each run the `syncClient`/outbox. Per **ADR-16**, only the **single-writer leader** flushes: extension contexts coordinate via the **Web Locks API**, web-portal contexts via a **BroadcastChannel** — followers queue locally and never pull/push, eliminating double pulls and duplicate pushes (see `knowledge/known-issues.md` §10.4).
+  - *Settings Cloud-vs-Cloud Conflict (per-field diff)*: Two devices change different fields of the settings object offline; the push returns `409 SYNC_CONFLICT`. `ConflictResolverModal` diffs the settings object **field by field** — the user picks *keep mine* / *keep theirs* **per field** (not all-or-nothing on the whole settings blob), then the merged result is re-pushed with a bumped version.
+  - *`has_more` Loop Guard*: A misbehaving or mocked backend that keeps returning `has_more: true` with a non-advancing `next_cursor` could loop `pullChanges()` forever. The pull loop enforces a **max-pages safety cap** (e.g. 100 pages per pull); on hitting the cap it stops, surfaces a "sync is taking unusually long" warning, and retains the last valid cursor — it never spins unbounded.
+   - *`409 SETTINGS_VERSION_CONFLICT` on direct settings writes* (`PATCH /users/me/settings` — the request carried a stale `version`; BE contract §3 — the current BE maps this path to `409 SYNC_CONFLICT`, the dedicated code aligns per task **BE-32**): the settings writer does **not** silently overwrite and never loops re-PUTs with the stale version — it refetches `GET /users/me/settings` for the authoritative version, notifies the user (*"Your settings were changed on another device."*), and **re-applies the failed change on top of the fresh version** (user re-confirms).
+  - *Sync Pull Does Not Clobber Active Input*: The user is typing in the composer or editing a highlight note when a pull applies an incoming update to the same field. Applied pulls **never overwrite an input with focus / a dirty draft**: incoming values for fields under active edit are deferred and applied only after **blur/submit** (dirty-state check per field), so the user's in-progress text is never yanked away mid-keystroke.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Seamless multi-device reading experience—notes taken on office desktop appear instantly on home laptop, and users are never surprised by silently discarded offline work.
   - 🛠️ **TechLead Lens**: Treating the cursor as fully opaque isolates the client from backend cursor-format evolution; atomic batch semantics keep client retry logic simple (resolve → re-push).
@@ -822,9 +856,10 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-19] In-Page Web Highlights Manager & Dynamic SPA Re-Hydration
 - **Task ID & Feature Reference**: `TASK-FE-203b` | Feature I (`FR-HIS-01~06`, `BR-18~21`)
-- **Dependencies**: FE-06 (blocker) | `POST /reading/highlights`, `PATCH /reading/highlights/{id}`, `DELETE /reading/highlights/{id}` (required)
+- **Dependencies**: FE-06 (blocker), FE-18 (conflict-resolution flow for optimistic-update `409 SYNC_CONFLICT`) | `POST /reading/highlights`, `PATCH /reading/highlights/{id}`, `DELETE /reading/highlights/{id}` (required)
 - **Description**: Build the in-page text highlighting and annotation system. Enables users to highlight webpage passages with custom colors (yellow, green, blue, pink) and attach personal notes. Features dynamic re-hydration via container `MutationObserver` to re-apply saved highlights on client-rendered SPA routes, and supports visual de-highlighting upon deletion.
 - **Plan & Codebase**:
+  - **Creation trigger — bubble "Highlight" action (5th selection-bubble chip, with FE-07)**: the in-page selection bubble (FE-07) offers a fifth chip *"Highlight"*. Choosing it calls `POST /reading/highlights` with the selection (`{ page_url, highlighted_text, color? }`); on `201 Created` the `<mark>` is applied and the **popover attaches to the new `<mark>`** for immediate color/note editing. Error handling: `409` overlap/conflict or `422` (per-page limit) → toast (*"Highlight could not be saved."* + reason), no `<mark>` left behind; **offline → the creation is NOT queued in the outbox** (an explicit user action that must be server-confirmed, `ADR-07`) and a toast states the highlight could not be created offline; failure never leaves a phantom highlight.
   - `src/extension/content/HighlightManager.ts`:
     - Wraps selected text ranges in custom `<mark class="readhead-highlight" data-highlight-id="...">` tags.
     - Stores text offset anchors (`startContainer`, `startOffset`, `endContainer`, `endOffset`, text snippet hash) for reliable re-attachment.
@@ -845,7 +880,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - 🚀 **DevOps Lens**: Highlights sync seamlessly through standard `/reading/highlights` REST endpoints and sync outbox.
   - 🏛️ **Software Architecture Lens**: Integrates with Feature J sync engine; deletions generate local tombstones ensuring highlights deleted on mobile vanish from desktop.
 - **Acceptance Criteria**:
-  - Selecting text and choosing a color applies highlight styling immediately.
+  - Selecting text and choosing a color applies highlight styling immediately; choosing the bubble's *"Highlight"* chip creates the highlight via `POST /reading/highlights`, attaches the popover to the new `<mark>`, and handles 409/422/offline failures with a toast and no phantom marker.
   - Refreshing or returning to the page re-hydrates highlights in their correct visual positions.
   - Clicking a highlight reveals the note popover.
   - Editing a note/color PATCHes optimistically and survives a 409 via the conflict modal; a lost anchor shows the "highlight no longer on page" state; the 200-per-page limit warns and blocks; deleting a highlight cleanly un-wraps the `<mark>` element without altering text content.
@@ -865,11 +900,12 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/extension/sidepanel/components/ConversationThread.tsx`: Message timeline with **load-more / infinite scroll** from `GET /conversations/{id}/messages` (`page`/`page_size=50`, `order=asc`; TanStack Query `keepPreviousData` for older-page fetches on scroll-up).
   - `src/shared/services/conversationBindService.ts`: Wraps `POST /ai/conversations/{id}/bind` (`{ reading_session_id, page_url }`) and maps `409 CONVERSATION_BUSY` / `400 TAB_CONTEXT_MISMATCH` / `503 SERVICE_DEGRADED` to the UI states in `ui/extension-surfaces.md` §3.1.
   - `src/shared/stores/useTabContextStore.ts`: Tracks whether the active tab holds a valid conversation binding; a **lost `sessionStorage` binding** (panel restart, browser relaunch, crashed tab) triggers the rebind flow the next time the user opens that conversation.
-  - `src/extension/sidepanel/components/BulkWipeDialog.tsx`: "Delete all conversations" confirm dialog — scope line (*"This permanently deletes all conversations across all your devices. Reading history is not affected."*), backup disclosure (*"Deleted data may persist in encrypted backups for a limited retention period."* — `FR-HIS-10`), destructive styling. Calls `DELETE /conversations` and reports `{ deleted_count, skipped_streaming }`.
+  - `src/extension/sidepanel/components/BulkWipeDialog.tsx`: "Delete all conversations" confirm dialog — scope line (*"This permanently deletes all conversations across all your devices. Reading history is not affected."*), backup disclosure (*"Deleted data may persist in encrypted backups for a limited retention period."* — `FR-HIS-10`), destructive styling. Calls `DELETE /conversations` and reports `{ deleted_count, skipped_streaming }`. **Entry points (exactly two)**: the **Side Panel history drawer overflow menu** and **Options → Account** (see `ui/extension-surfaces.md` §3.3.3).
   - Tombstone application: `/sync/pull` rows with `is_deleted: true` remove list entries and the active thread (if affected).
 - **Scenarios & Edge Cases**:
   - *Rebind After `sessionStorage` Loss*: User chats on Tab A, closes Chrome, reopens — the binding is gone. Opening the conversation from history triggers the bind call with a fresh `reading_session_id`; on success the thread loads with its full history. **Sync never auto-attaches conversations to tabs** (`FR-SYN-08`) — binding is always explicit.
   - *`409 CONVERSATION_BUSY`*: The conversation is streaming in another tab → modal *"This conversation is currently streaming in another tab."* with no auto-retry (see `api/sse-streaming.md` §2).
+  - *`409 CONVERSATION_BUSY` on Delete*: deleting a conversation that is **currently streaming** (`DELETE /conversations/{id}` → `409 CONVERSATION_BUSY`) surfaces the busy toast/modal — *"This conversation is streaming right now. Wait for the response to finish (or stop it) before deleting."* — keeps the row in the list, and never deletes mid-stream; the user can re-trigger the delete manually once the stream ends (see `ui/extension-surfaces.md` §3.3.1).
   - *`400 TAB_CONTEXT_MISMATCH`*: The conversation belongs to a different `page_url` → notice with a **"Start new conversation"** action; binding is never forced.
   - *`404 CONVERSATION_NOT_FOUND` Mid-Chat*: The active conversation is deleted (locally, or synced from another device) while the user is chatting → toast *"This conversation was deleted."*, **input locked**, thread removed from the list, welcome view restored; partial streamed text stays read-only.
   - *Rename Conversation*: Context menu on a history row → inline title edit → `PATCH /conversations/{id}`. An empty title or >255 characters is caught client-side (or returns `422 VALIDATION_ERROR`) and shown **inline at the edit field**; on success the response's bumped `version` is written to the local cache and the sync **update** event propagates the new title to other devices via `/sync/pull` (endpoints contract §2.6). If the conversation was tombstoned by another device (`404 CONVERSATION_NOT_FOUND`), the drawer **refreshes the list** and the row disappears — no dead edit field.
@@ -885,7 +921,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Acceptance Criteria**:
   - Selecting a past conversation from the viewer binds the tab (200 OK) and loads the thread with paginated load-more.
   - `409 CONVERSATION_BUSY` opens the busy modal; `400 TAB_CONTEXT_MISMATCH` offers a new conversation; `503 SERVICE_DEGRADED` shows a retryable banner.
-  - Deleting the active conversation mid-chat locks the input, removes the thread, and shows the deletion toast.
+  - Deleting the active conversation mid-chat locks the input, removes the thread, and shows the deletion toast; deleting a **streaming** conversation (`409 CONVERSATION_BUSY`) shows the busy toast/modal and leaves the conversation intact until the stream ends.
   - A lost `sessionStorage` binding re-binds transparently on the next open; sync tombstones remove threads/list rows immediately.
   - Bulk wipe shows the scope + backup-disclosure confirm dialog and reports deleted/skipped counts; no pin action exists in the header.
   - Row context-menu Rename edits the title inline via `PATCH /conversations/{id}`: empty / >255-char titles show an inline error (422 path); `404 CONVERSATION_NOT_FOUND` (tombstoned elsewhere) refreshes the list; success bumps `version` and syncs the new title to other devices.
@@ -899,7 +935,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-20] Web Portal Application Scaffolding & User Reading Analytics Dashboard
 - **Task ID & Feature Reference**: `TASK-FE-401`, `TASK-FE-402` | Feature I (`FR-HIS-01~10`), Feature A (verify/reset flows), Feature K, `ADR-01`
-- **Dependencies**: FE-03 (blocker) | auth endpoints, `GET/PATCH /users/me`, `GET /users/me/export`, `GET /users/me/usage`, `GET /reading/history`, `GET /reading/history/stats`, `GET /quiz`, `GET /quiz/stats`, `DELETE /reading/history`, `DELETE /conversations`, `DELETE /users/me` (required)
+- **Dependencies**: FE-03 (blocker) | auth endpoints, `GET/PATCH /users/me`, `PATCH /users/me/password`, `GET /users/me/export`, `GET /users/me/usage`, `GET /users/me/reading-insights`, `PATCH /users/me/settings`, `GET /reading/history` (with `from`/`to`/`domain` query-param filters — **planned — BE-28**, dependency), `GET /reading/history/stats`, `GET /reading/highlights`, `PATCH /reading/highlights/{id}`, `DELETE /reading/highlights/{id}`, `GET /quiz`, `GET /quiz/stats`, `DELETE /reading/history`, `DELETE /conversations`, `DELETE /users/me` (required)
 - **Description**: Scaffolding the standalone Web Management Portal application using React Router DOM (`/login`, `/register`, `/dashboard/*`, plus public `/verify-email`, `/forgot-password`, `/reset-password`). Build the comprehensive User Dashboard providing searchable reading history, domain filtering, reading time analytics, note/chat transcript export (Markdown, PDF, JSON), personal BYOK key vault, email change & verified-status management, and GDPR data purge triggers.
 - **Plan & Codebase**:
   - `src/web/router.tsx`: React Router configuration with protected route guards (`RequireAuth`, `RequireAdmin`) and public auth-flow routes.
@@ -912,7 +948,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/web/pages/dashboard/OverviewPage.tsx`: High-level metrics with **explicit data-source mapping** (each card has exactly one owning endpoint — nothing is derived client-side from paginated lists):
     | Metric | Source |
     |---|---|
-    | AI usage chart | `GET /users/me/usage?period=day\|month` (stacked per provider, day/month toggle, "No usage data" empty state) |
+    | AI usage chart | `GET /users/me/usage?period=day\|month` — shape `{period, items: [{date, provider, model, request_count, input_tokens, output_tokens}]}`; the chart groups `items` by date and provider (stacked per provider, day/month toggle, "No usage data" empty state when `items` is empty) |
     | Quiz progress chart | `GET /quiz/stats?from&to` |
     | Quiz history table | `GET /quiz` (score or *"Not taken"* for `is_submitted: false`; old quizzes never retryable) |
     | Articles / week, total reading time, top domains, recent documents | `GET /reading/history/stats?from&to` (`articles_count`, `total_reading_time_seconds`, `top_domains: [{domain, visits, reading_time_seconds}]`, `recent: [...]`) |
@@ -920,15 +956,19 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/web/pages/dashboard/__tests__/OverviewPage.test.ts`: metric→endpoint data-source mapping (usage chart, quiz stats, reading-history stats, Domain Insights states) and empty/consent/privacy-mode rendering.
   - **Domain Insights card** (Overview, below the metric cards): fed by `GET /users/me/reading-insights?from&to`. Lists only domains with `difficulty_signal != "none"` showing the difficulty label (`low`/`medium`/`high`), `avg_quiz_score`/`quiz_trend`, and `assist_request_rate`; always captioned with the disclaimer *"Suggestions are based on reading behavior and may be inaccurate"* (`FR-PRV-06`). States:
     - *No data / insufficient sample*: domains with `has_sufficient_data: false` or `difficulty_signal: "none"` are excluded from the list; an empty card renders **"Not enough data yet"**.
-    - *Consent OFF* (`personalization_consent: false`): the card shows the note *"Turn on personalization to receive better-fit suggestions"* with a link to the consent section (§3.3) instead of insights.
+    - *Consent OFF* (`personalization_consent: false`): **the card still renders its data** — consent gates only *proactive insight generation* (BE §5.3), never viewing. The card additionally shows the note *"Enable Personalization in Settings to get tailored insights"* with a link to the consent section (§3.3).
     - *Privacy Mode ON*: the card shows the note *"New data is not being recorded while Privacy Mode is on"* (existing insights still render).
     - *Dismiss*: closing the card suppresses it for **24 hours** (persisted locally), after which it reappears.
   - `src/web/pages/dashboard/HistoryPage.tsx`: Searchable reading history table with date picker, domain chips, and dwell time. `HistoryItem` fields mirror BE §7.5 (`id`, `page_url`, `page_title`, `reading_time_seconds`, `created_at`).
-  - `src/web/pages/dashboard/AccountSettings.tsx`: **Change email** form requiring `current_password` (`PATCH /users/me`); on success shows the verify-pending notice. **Verified status badge** ("Verified"/"Unverified") with inline resend action (3/hour rate limit).
+    - **Filters are query params, not client-side post-filtering**: the Date and Domain filters are sent as query params `from`/`to`/`domain` on `GET /reading/history` (**planned — BE-28**; until BE-28 ships, the FE must not fake filtering client-side over paginated data — the filter controls are gated on the endpoint's support). All `from`/`to` values are **UTC** (matching BE §7.10 convention used by `/quiz` and stats endpoints); submitting `from > to` is a client-side validation error first, and a server round-trip would return `422 VALIDATION_ERROR`.
+  - Charting: all dashboard charts (usage split, quiz progress) use **Recharts** — same library as FE-21's admin telemetry, so shared theming/utilities live in `src/web/charts/`.
+  - **Timezone convention**: every date-range input across dashboard cards and filters (`from`/`to` on usage, quiz stats, reading stats, history) is interpreted and transmitted as **UTC** (`§7.10`), never the browser-local day boundary.
+  - `src/web/pages/dashboard/AccountSettings.tsx`: **Change email** form requiring `current_password` and sending the **`email`** field (`PATCH /users/me` — no `new_email` field exists); on success shows the verify-pending notice. Errors: `401 INVALID_CREDENTIALS` inline under the current-password field (form preserved); duplicate email returns **`409 EMAIL_ALREADY_EXISTS`** → inline error under the email field (suggest sign-in / forgot-password). **Change password** form (`ChangePassword` component) calling `PATCH /users/me/password` (`{ current_password, new_password }`, **planned — BE-29**): states per `technical/auth-flow.md` §3.4 — inline `401 INVALID_CREDENTIALS`, `400 NO_PASSWORD_SET` (OAuth-only → guide to reset-link flow), `422 VALIDATION_ERROR` (8–72 bytes), success revokes **all other sessions** (user stays logged in on this device; notice explains other devices were signed out). **Verified status badge** ("Verified"/"Unverified") with inline resend action (3/hour rate limit).
+  - `src/web/pages/dashboard/HighlightsPage.tsx`: **Saved Highlights** page (`/dashboard/highlights`, spec `ui/web-dashboard.md` §3.2.1) — list from `GET /reading/highlights` (paginated), jump-to-source via `page_url`, inline note/color edit via `PATCH /reading/highlights/{id}` (optimistic; `409 SYNC_CONFLICT` → FE-18 conflict flow), per-row delete via `DELETE /reading/highlights/{id}`, illustrated empty state, and the muted **"no longer on page"** state for stale anchors.
   - `src/web/pages/dashboard/ExportModal.tsx`: **Two distinct export kinds, never conflated**:
     - **Export notes** (`.md`, `.json`, printable styled PDF): **client-side assembly** from the list endpoints (`GET /reading/highlights`, `GET /conversations/{id}/messages`, `GET /reading/history`) — no dedicated server export; large exports are assembled in a web worker via `Blob` URL.
     - **Export All Personal Data (GDPR)**: `GET /users/me/export` — the backend returns the full JSON bundle with `Content-Disposition: attachment`, which the FE downloads directly. **Rate limited to 5 requests/minute**: on `429` the button disables with a countdown. The modal labels both actions unambiguously so users know which is which.
-  - `src/web/pages/dashboard/PrivacyCenterPage.tsx`: GDPR management: "Clear All Browsing Logs" (`DELETE /reading/history`), **"Delete All Conversations"** (`DELETE /conversations` — bulk wipe with scope statement + backup disclosure, see below) and "Delete My Account" (`DELETE /users/me`) with modal confirmation. **No password challenge** — the backend accepts no password on these endpoints; each action uses a single explicit destructive-confirm dialog. Every delete modal includes the backup disclosure: *"Deleted data may persist in encrypted backups for a limited retention period."* (`FR-HIS-10`).
+  - `src/web/pages/dashboard/PrivacyCenterPage.tsx`: GDPR management: "Clear All Browsing Logs" (`DELETE /reading/history`), **"Delete All Conversations"** (`DELETE /conversations` — bulk wipe with scope statement + backup disclosure, see below) and "Delete My Account" (`DELETE /users/me`) with modal confirmation. History and conversation wipes use a single explicit destructive-confirm dialog (no password — the backend accepts none on those endpoints). **Delete My Account additionally collects the account password for password accounts** (payload `{confirmation: "DELETE_ACCOUNT", password}`; OAuth-only accounts omit `password` and only type the confirmation): a wrong password returns `401 INVALID_CREDENTIALS` (field `password`) and renders an **inline error under the password field** — same pattern as the change-email error (form preserved, no modal reset). Every delete modal includes the backup disclosure: *"Deleted data may persist in encrypted backups for a limited retention period."* (`FR-HIS-10`). On account-deletion success the portal purges all local state and redirects to the public **`/goodbye`** route.
   - **Personalization Consent section** (Privacy Center): opt-in toggle card with the canonical purpose text (reading history + AI interactions used to adapt explanation level/detail and improve proactive suggestions), default unchecked. **Revoking consent prompts *"Delete personalization-related data?"*** with deep links to `DELETE /reading/history` and highlight deletion — the prompt never deletes anything by itself. When Privacy Mode is ON and consent is ON, display the note *"Privacy Mode is on — new reading data won't be recorded"* (previously recorded data still applies).
   - **Language selectors** (Settings view): **UI Language** (`vi`/`en`) and **Translation Language** (single-select from `vi`, `en`, `ja`, `zh`, `ko`, `fr`, `de`, `es`) mirroring the Options tab; both write via `PATCH /users/me/settings` and handle `400 UNSUPPORTED_LANGUAGE`.
 - **Scenarios & Edge Cases**:
@@ -936,14 +976,20 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Export While Privacy Mode*: With Privacy Mode ON, new data is not recorded — a GDPR export may return an (almost) empty bundle; the UI shows a notice (*"Your export contains little or no data — Privacy Mode has not been recording new activity."*) instead of a silently tiny file.
   - *Export Quota / Failure*: `429 RATE_LIMIT_EXCEEDED` (5/min on `GET /users/me/export`) disables the export button with a countdown; network failure mid-download shows a retryable error state (no partial file saved).
   - *Domain Insights — No Data*: A fresh account with no quiz/assist data renders the "Not enough data yet" empty state (`has_sufficient_data: false`, `difficulty_signal: "none"` are filtered out of the list).
-  - *Domain Insights — Consent OFF / Privacy Mode*: Consent OFF swaps insights for the "Turn on personalization" note; Privacy Mode ON adds the "New data is not being recorded" note; dismissing the card suppresses it for 24 hours.
-  - *Clear History — No Password*: The clear-history (and bulk wipe) modals require only the explicit confirm button — the backend accepts no password; the dialog states its scope (history only / conversations only) and the backup disclosure line.
+  - *Domain Insights — Consent OFF / Privacy Mode*: Consent OFF **does not hide insights** — the card still renders its data and shows the *"Enable Personalization in Settings to get tailored insights"* note (consent gates only proactive generation, BE §5.3); Privacy Mode ON adds the "New data is not being recorded" note; dismissing the card suppresses it for 24 hours.
+  - *Clear History — No Password*: The clear-history (and bulk wipe) modals require only the explicit confirm button — the backend accepts no password on those endpoints; the dialog states its scope (history only / conversations only) and the backup disclosure line. The **account-deletion** dialog is the exception: password accounts must also enter their password (inline `401 INVALID_CREDENTIALS` on a wrong password).
   - *Expired Verification Link*: User clicks a >24h-old verify link; page shows "Link expired" with a working resend action instead of a dead end.
   - *Open-Redirect Guard*: Post-verify/reset `?redirect=` parameters pointing to external origins are ignored; navigation is restricted to internal routes.
   - *Role Revoked Mid-Session (RequireAdmin)*: An admin leaves `/admin/users` open overnight; an operator revokes the admin role via CLI. On the next interaction the admin API returns `403 FORBIDDEN_RESOURCE`; the FE purges admin state, redirects to `/dashboard` and shows *"Your admin access was revoked"* — the user is never stuck on a half-working admin page and never loops on repeated 403s.
   - *Direct URL Browsing as Regular User*: A `role: "user"` account navigates directly to `/admin/telemetry`; `RequireAdmin` redirects to `/dashboard` with an access-denied toast before any admin API call is made.
-  - *Account Deletion*: User confirms account deletion; frontend purges all local storage tokens, terminates session, and redirects to goodbye page.
+  - *Account Deletion*: User confirms account deletion (typing the confirmation + account password for password accounts, `401 INVALID_CREDENTIALS` inline on a wrong password); on success the frontend purges all local storage tokens, terminates the session, and redirects to the public **`/goodbye`** route (neutral farewell screen, no links into authenticated surfaces).
   - *Offline Dashboard*: With no network, cached TanStack Query data still renders and the offline banner is shown (`useSyncStatusStore.isOnline === false`); mutating actions — deletes (history/conversations/account), exports, email change, settings writes — are **disabled** while offline (they are fire-and-forget or destructive; nothing is queued, per `ADR-07`).
+  - *Inverted Date Range*: A filter with `from > to` fails client-side validation (inline error, no request). If one slips through to the server, `422 VALIDATION_ERROR` renders the field-level message and resets the date picker — the table shows no misleading empty state.
+  - *Session Restore on Reload*: access tokens are in-memory only — on first paint of a protected route the portal renders a splash/loading screen while the silent boot (refresh → `GET /users/me`) runs, then renders the view or redirects to `/login`; protected routes never flash the login form mid-restore (see `ui/web-dashboard.md` §6).
+  - *OAuth Popup Blocked*: when `window.open` returns `null` (popup blocker), the sign-in view shows the neutral "popup was blocked" notice with a same-tab fallback link — never a dead button (`ui/web-dashboard.md` §2).
+  - *Reading History Empty State*: zero results — fresh account or after any filter combination — render the "Nothing here yet" empty card with a Clear-filters action when filters are active; a page beyond `total_pages` (empty `items`, 200 OK) renders the same state (`ui/web-dashboard.md` §3.2).
+  - *Wrong Password on Email Change (`401 INVALID_CREDENTIALS`)*: inline error under the current-password field, form values preserved, no modal and no reset — the user corrects and resubmits (`ui/web-dashboard.md` §3.3).
+  - *Admin Suspended Mid-Session (`401 USER_SUSPENDED`)*: an admin (or any user) suspended by another admin while their tab is open gets the shared session-terminated path on the next call — no silent refresh, purge tokens + cached state, "Your account has been suspended." notice, redirect to `/login` (`ui/web-dashboard.md` §6).
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Provides users a spacious desktop environment for deep reflection, research synthesis, and data ownership rights.
   - 🛠️ **TechLead Lens**: TanStack Query table pagination (`useQuery` with `keepPreviousData: true`) ensures smooth navigation without flicker.
@@ -955,14 +1001,16 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `/verify-email`, `/forgot-password`, and `/reset-password` are publicly reachable and handle all token error states with resend/recovery links.
   - History table filters accurately by search keywords, date ranges, and domains.
   - Overview renders articles/week, reading time, quiz accuracy, favorite domains, the per-provider usage chart, the quiz progress chart backed by `GET /quiz/stats`, and the **Domain Insights card** with its consent/privacy/empty states.
-  - The Domain Insights card carries the "may be inaccurate" disclaimer and dismisses for 24 hours.
+  - The Domain Insights card carries the "may be inaccurate" disclaimer, dismisses for 24 hours, and **still renders its data with the "Enable Personalization…" note when consent is OFF** (consent gates only proactive generation, BE §5.3).
   - Quiz history lists unsubmitted quizzes as "Not taken" with no retry action.
-  - Export modal clearly separates "Export notes (client-side MD/PDF/JSON)" from "Export All Personal Data" (`GET /users/me/export`, 5/min rate limit); deletes confirm without a password and include the backup disclosure.
+  - Export modal clearly separates "Export notes (client-side MD/PDF/JSON)" from "Export All Personal Data" (`GET /users/me/export`, 5/min rate limit); history/conversation deletes confirm without a password and include the backup disclosure; **account deletion requires the password challenge for password accounts** (inline `401` handling, contract §2.2).
   - Personalization consent toggle defaults to unchecked; revoking shows the "Delete personalization-related data?" prompt with history/highlights links only.
   - Language selectors write `ui_language`/`target_language` and surface `400 UNSUPPORTED_LANGUAGE` gracefully.
-  - Changing the email requires the current password and flips the account to "Unverified" with a resend notice.
+  - Changing the email requires the current password and flips the account to "Unverified" with a resend notice; a duplicate email surfaces `409 EMAIL_ALREADY_EXISTS` inline (never a generic 400).
+  - The Change Password form performs `PATCH /users/me/password` with inline `401 INVALID_CREDENTIALS` / `400 NO_PASSWORD_SET` (reset-link guidance) / `422` handling, and on success keeps the current device signed in while explaining other devices were signed out.
+  - The Saved Highlights page lists highlights with jump-to-source, optimistic note/color edit via PATCH, per-row delete, an illustrated empty state, and the "no longer on page" muted state for stale anchors.
   - Export generates valid Markdown and JSON files downloaded to user machine.
-  - Account deletion completely invalidates session and removes user data.
+  - Account deletion requires the password challenge (password accounts) and, on success, completely invalidates the session, removes user data, and lands on `/goodbye`.
   - Offline: cached dashboard data renders under an offline banner and mutating actions (deletes, export, email change) are disabled — nothing destructive or non-queueable fires while offline.
 - **Verification / Screenshot**:
   - Command: `pnpm run dev:web` and browse to `http://localhost:5173/dashboard`.
@@ -990,6 +1038,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
     - **"Send reset link" action** (`POST /api/v1/admin/users/{id}/send-reset-link`, no body): row button with confirm dialog ("Send a password reset email to {email}?"), neutral success toast (*"If that account exists, a reset link has been sent."*), `429 RATE_LIMIT_EXCEEDED` → per-row cooldown, `404 USER_NOT_FOUND` → toast, `403 FORBIDDEN_RESOURCE` → mid-session role-revocation handling (FE-20).
   - `src/web/pages/admin/FeedbackReviewPage.tsx`:
     - Review table of user ratings (helpful vs unhelpful) and report reasons from the canonical enum (`inaccurate`, `hallucination`, `harmful`, `other`).
+    - **Counts, not "% satisfaction"**: the page shows the feedback stream plus **helpful/unhelpful counts tallied over the currently loaded page** of results. There is no "% satisfaction" aggregate and no cross-page satisfaction metric — no BE endpoint provides one (cross-page aggregate requires a future BE telemetry extension — **out of MVP scope**); the page must never fabricate a percentage from paginated rows.
   - `src/web/pages/admin/__tests__/UserManagementPage.test.ts`: self-row guard, `LAST_ADMIN_LOCKOUT` rollback, search debouncing, and the "No users match" / "No feedback yet" empty states.
     - Client-side heuristic PII masking on user comment text — **defense-in-depth only** (the backend already redacts server-side) and **idempotent**: the masking pipeline runs once per comment and marks it processed, so double-masking never corrupts the text. **Empty state**: an account with no feedback yet renders *"No feedback yet"* — never a blank pane.
 - **Scenarios & Edge Cases**:
@@ -1065,7 +1114,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Scenarios & Edge Cases**:
   - *Unsubmitted Quiz Row*: A quiz generated but never submitted shows the "Not taken" label; opening it shows a read-only preview with **no option selection and no retry action**.
   - *Expired Privacy-Mode Quiz*: Opening a detail whose Redis record expired (30-minute TTL) surfaces `404 QUIZ_NOT_FOUND` → "no longer available" state; the stale row stays in history with its "Not taken"/metadata intact.
-  - *Empty Ranges*: `GET /quiz/stats` with no quizzes in range renders the "No quiz data" empty state, not a broken chart.
+  - *Empty Ranges*: `GET /quiz/stats` with no quizzes in range renders the "No quiz data" empty state, not a broken chart. **Days with no attempts may be omitted from the `days` array or returned as zero-attempt entries — handle both shapes** (BE contract §2.5); never treat an omitted day as a fetch error.
   - *Filter Combinations*: Domain + date-range + status filters compose server-side; changing any filter refetches with debounce and preserves the other filters.
 - **Senior 4-Lens Validation**:
   - 👔 **BA Lens**: Closes the learning loop (`BG-03`) by making comprehension measurable over time, while honestly representing untaken quizzes instead of hiding them.
@@ -1115,7 +1164,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ### [FE-29] Reading History Recorder (Content Script + Background Dwell Aggregation)
 - **Task ID & Feature Reference**: `TASK-FE-205b` | Feature I (`FR-HIS-01~05`), Feature G (`FR-PRV-01~06`), `ADR-06`, `ADR-07` — **post-audit addition (2026-11-29)** covering `POST /reading/history`
-- **Dependencies**: FE-06 (blocker) | `POST /reading/history` (required)
+- **Dependencies**: FE-06 (blocker), FE-10 (reuses the inactivity guard / dwell heuristics) | `POST /reading/history` (required)
 - **Description**: Record real reading time server-side. The content script measures **accumulated dwell** on the active article (pausing on tab blur / `document.hidden` / inactivity, reusing the FE-10 inactivity guard); once a page accumulates **≥ 10 seconds** of actual reading, the Background service worker submits `POST /api/v1/reading/history` (`{ page_url, page_title, reading_time_seconds, cached_summary? }`). Submission is **fire-and-forget**: `201 Created` (recorded) and `200 OK` (BE skipped — Privacy Mode / same-URL dedupe, contract §2.6) are both treated as silent success. The feature is fully silent — no UI, no toast, **no i18n keys**.
 - **Plan & Codebase**:
   - `src/extension/background/readingHistoryRecorder.ts`: dwell accumulator keyed by `tabId` + `page_url`; listens to tab activation / URL-change / visibility heartbeat messages from the content script (FE-06 message bus); flushes the accumulated seconds once the ≥ 10s threshold is crossed, then marks the page done for the session. Partial dwell is persisted to `chrome.storage.session` so MV3 worker termination never double-counts.
@@ -1125,6 +1174,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - *Privacy Mode ON → skip*: no request is sent while `privacy_mode_enabled` is on (the BE would return `200 OK` without recording — endpoints contract §2.6); the recorder marks the page as not-recordable for the session.
   - *Domain blacklist → skip*: blacklisted domains (FE-16 domain gate, iframe origins included) are never recorded — the gate is checked before accumulation starts.
   - *Offline → no queue*: fire-and-forget only — if the device is offline at flush time the record is **dropped, not queued**. No outbox: `ADR-07` reserves the outbox for synced entities (conversations / highlights / settings); reading history is not part of `/sync/push`. Losing a single reading record is acceptable.
+  - *Service Worker Killed Mid-POST*: MV3 may terminate the worker between flush time and the `POST` completing — that in-flight record is **lost silently** (accepted loss: no user-visible error, no retry of the interrupted request). A **boot retry queue** mitigates the rest: records parked in a `chrome.storage.local` queue at kill time are re-POSTed on the next worker boot before new events are processed, so losses are bounded to the single interrupted POST (`knowledge/known-issues.md` §10.3).
   - *Tab closed mid-read*: `chrome.tabs.onRemoved` (and SPA URL change) flushes the **already accumulated** seconds (if ≥ threshold) before discarding the tracker state — partial reading is not lost.
   - *Dedupe per session*: the same `page_url` is posted **at most once per reading session** — re-visits within the session update local dwell but never re-post.
   - *Not signed in*: the recorder stays idle without an authenticated session (no token → no call), preventing stray 401s from a fire-and-forget path (FE-05 guest gate).
@@ -1195,7 +1245,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
     - Verify `manifest.json` requests only strictly necessary permissions.
     - Verify zero dangerous HTML sinks (`dangerouslySetInnerHTML` without DOMPurify sanitization).
     - Ensure zero plaintext secret keys or tokens exist in build outputs.
-  - Packaging Script: `scripts/package-extension.js` creating `dist/readhead-extension-v1.0.0.zip` ready for Chrome Web Store developer dashboard upload.
+  - Packaging Script: `scripts/package-extension.js` creating `dist-extension/readhead-extension-v1.0.0.zip` ready for Chrome Web Store developer dashboard upload (extension output dir is `dist-extension/`, web portal builds to `dist-web/` — see `development/commands.md`).
 - **Scenarios & Edge Cases**:
   - *Chrome Web Store Review Rejection*: Automated linters scan for remote script loading (`eval()`, dynamic CDN scripts). Extension must bundle 100% of code locally with strict `script-src 'self'`.
   - *Large Dependencies*: Heavy modules (like `pdfjs-dist`) are lazily loaded on-demand so they do not bloat the primary content script.
@@ -1212,3 +1262,100 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Verification / Screenshot**:
   - Command: `pnpm run build && node scripts/package-extension.js`
   - Screenshot: Bundle analyzer treemap and generated `.zip` artifact details.
+
+---
+
+### [FE-30] i18n Infrastructure — i18next Shared Instance, Locale Files & Runtime Switch
+- **Task ID & Feature Reference**: `TASK-FE-505` | Feature B (`FR-CFG-08`), `ADR-01` — post-audit addition (2026-11-29) covering the client i18n layer (`technical/i18n.md`)
+- **Dependencies**: FE-01 (blocker)
+- **Description**: Stand up the **i18next + react-i18next** shared instance powering all runtime UI strings across every ReadHead surface (Side Panel, Popup, Options, content-script bubble, Web Portal). `ui_language` (`"vi" | "en"`, default `"vi"`) is a runtime-switchable, cloud-synced setting — every open surface must re-render reactively when it changes, including inside the content script. Chrome built-in i18n (`chrome.i18n`) is used **only** for manifest-level strings (`extName` / `extDescription`); it cannot satisfy runtime switching.
+- **Plan & Codebase**:
+  - `src/shared/i18n/index.ts`: single i18next instance — `fallbackLng: "en"`, initial language hydrated from the persisted `ui_language` (`useSettingsStore` / stored settings); resources bundled locally (MV3 CSP forbids runtime CDN fetches).
+  - `src/shared/i18n/locales/vi.json` + `en.json`: flat top-level namespace map (`extension`, `sidepanel`, `web`, `admin`, `docs`). Both files must carry the **same key set**; `en` is the fallback, `vi` is the default and must always be complete. CI check fails on key-set drift.
+  - **Hydration & runtime switch**: on boot the instance hydrates from stored settings; when a synced `ui_language` arrives mid-session, `i18n.changeLanguage()` fires and all mounted surfaces re-render reactively — including content-script UI (the bubble re-renders via its own subscription, no page reload).
+  - **Pluralization & formatting**: use i18next Intl plural rules for both locales; date/number formatting through `Intl.DateTimeFormat` / `Intl.NumberFormat` with the active locale (`vi-VN` / `en-US`) — never hardcoded formats.
+  - `src/shared/i18n/__tests__/i18n.test.ts`: key-set parity between locales, hydration order, runtime switch reactivity, plural-form resolution.
+- **Scenarios & Edge Cases**:
+  - *Runtime Switch Mid-Session*: User flips `ui_language` in Popup → every open surface (Side Panel, Options, Web tab) re-renders in the new language without reload; the content-script bubble updates on its next render.
+  - *Synced Language From Another Device*: Another device changes `ui_language`; the sync pull applies it and all surfaces react (FE-18 pull apply, dirty-field rules respected — an actively edited input is never clobbered).
+  - *Missing Key*: A key missing in the active language falls back to `en`. A key missing in **both** resources renders the **raw key + a console warning in dev builds only** — **production renders the EN `defaultValue` fallback, never the raw key** (defensive `defaultValue` in `t()` calls is mandatory; never a blank UI).
+  - *Unsupported `ui_language`*: A corrupted/stale stored value outside `vi|en` is treated as `vi` (FE never trusts it as authoritative).
+- **Senior 4-Lens Validation**:
+  - 👔 **BA Lens**: Vietnamese-first product (`FR-CFG-08`) with a fully localized interface on every surface, switchable at runtime per user — not per browser.
+  - 🛠️ **TechLead Lens**: One shared instance (`ADR-01`) keeps lookup/interpolation/fallback identical across bundles; key-set parity CI check prevents silent untranslated releases.
+  - 🚀 **DevOps Lens**: Locale JSON is bundled locally — zero CDN requests, no MV3 CSP risk; bundle growth bounded by tree-shaken namespaces.
+  - 🏛️ **Software Architecture Lens**: Clean separation between *manifest-level* strings (Chrome i18n) and *runtime UI* strings (i18next), mirroring `technical/i18n.md` §1.
+- **Acceptance Criteria**:
+  - All runtime UI strings resolve through i18next with `vi` complete and `en` as fallback; both locale files share the same key set (CI-enforced).
+  - `ui_language` changes re-render every mounted surface reactively (extension surfaces + web portal + content-script UI) without reload.
+  - Pluralization uses locale plural rules; dates/numbers format via `Intl` with the active locale.
+  - Resources are bundled locally; no runtime locale fetching exists anywhere.
+- **Verification / Screenshot**:
+  - Test: `pnpm run test src/shared/i18n/__tests__/i18n.test.ts`
+  - Screenshot: Side Panel and Popup shown side-by-side in `vi` and `en` after a runtime switch with no reload.
+
+---
+
+### [FE-31] Client Error Telemetry (VITE_ENABLE_ANALYTICS)
+- **Task ID & Feature Reference**: `TASK-FE-506` | Feature L (`FR-OPS-01~05`, client side), `ADR-06` — post-audit addition (2026-11-29)
+- **Dependencies**: FE-01 (blocker)
+- **Description**: Implement the client-side error telemetry pipeline feeding the **admin health telemetry dashboard (FE-21, Feature L)**. Collects **anonymized operational error events** (SSE stream error codes, failed API calls with canonical `code`, unhandled promise rejections, render errors) and records them **locally** when `VITE_ENABLE_ANALYTICS` is enabled (default `false`). No content, no keys, no user identifiers ever leave the client.
+- **MVP destination (decided)**: error telemetry is written to a **local ring buffer** (in-memory, bounded) and echoed to the **console in debug builds only**. **A BE ingestion endpoint does not exist — shipping one is future work, out of MVP scope.** The FE must not invent or call any telemetry endpoint; the ring buffer exists so the FE-21 dashboard can surface session-local error-code counts and so the reporting shape is stable when the BE endpoint lands.
+- **Plan & Codebase**:
+  - `src/shared/services/errorTelemetry.ts`: batching reporter (flush every 30s or 25 events **into the local ring buffer**; no network transport in the MVP) recording `{ code, surface, endpoint?, timestamp }` — codes are the canonical error codes from `api/backend-contract.md` §3 / SSE §2, never raw response bodies.
+  - **Kill switch**: every emit is a no-op unless `import.meta.env.VITE_ENABLE_ANALYTICS === "true"`; the flag is read once at build time and can also be disabled at runtime when the user has **Privacy Mode ON** (telemetry is suppressed entirely — Privacy Mode is a hard guarantee, not a filter).
+  - Global handlers: `window.onerror` / `unhandledrejection` and a React error boundary hook feed the reporter with scrubbed stack signatures (first frame only, no user data).
+  - **Anonymity rules** (`Rule 05`, NFR-SEC): no URL paths beyond the endpoint route pattern, no DOM text, no message content, no tokens/keys; events carry no session or user IDs — volume-level aggregation happens server-side.
+  - `src/shared/services/__tests__/errorTelemetry.test.ts`: batching, kill-switch no-op, Privacy Mode suppression, payload scrubbing (asserts no `sk-`/`Bearer`/PII patterns leak).
+- **Scenarios & Edge Cases**:
+  - *Flag Off (default)*: `VITE_ENABLE_ANALYTICS` unset/false → the reporter is fully inert; zero network calls from telemetry anywhere in the app.
+  - *Privacy Mode ON*: telemetry emission is suppressed even when the build flag is true — the user's privacy guarantee outranks operational insight.
+  - *Offline*: no special handling — the MVP destination is the **local ring buffer**, so connectivity never affects telemetry; there is no queue, replay, or network transport to degrade.
+  - *Sensitive Content in Errors*: An SSE `error` detail or exception message containing text that resembles credentials/PII is dropped — only the canonical `code` is reported.
+- **Senior 4-Lens Validation**:
+  - 👔 **BA Lens**: Powers the admin "error rate monitoring" telemetry (FE-21) with honest operational signals while honoring the anonymization promises of Feature L.
+  - 🛠️ **TechLead Lens**: Canonical error codes as the reporting vocabulary keeps client payloads schema-stable across BE error-table evolution.
+  - 🚀 **DevOps Lens**: Build-time flag (default off) guarantees zero telemetry in privacy-sensitive deployments; batching keeps network cost near zero.
+  - 🏛️ **Software Architecture Lens**: Telemetry is a strict one-way pipeline (client → anonymized events) that never reads back into app state and never carries content — the client-side mirror of `ADR-06`'s minimal-reporting principle.
+- **Acceptance Criteria**:
+  - With the flag off (default) or Privacy Mode ON, the telemetry module performs zero recording (test-verified).
+  - With the flag on, events land in the **local ring buffer** (+ console in debug builds) — **zero network calls** from telemetry anywhere in the app (a BE ingestion endpoint is future work, out of MVP scope).
+  - Recorded payloads contain only `{ code, surface, endpoint?, timestamp }`-shaped data with no content, keys, tokens, or user identifiers (scrubbing test passes).
+  - SSE error codes and REST canonical codes are reported consistently with the contract mapping (`api/backend-contract.md` §3).
+  - Batching (30s/25 events) works and degrades silently offline.
+- **Verification / Screenshot**:
+  - Test: `pnpm run test src/shared/services/__tests__/errorTelemetry.test.ts`
+  - Screenshot: FE-21 admin telemetry panel receiving anonymized error-code counts during a scripted fault run.
+
+---
+
+### [FE-32] E2E Playwright Smoke Suite (Onboarding, Ask AI, Offline, Sync Conflict)
+- **Task ID & Feature Reference**: `TASK-FE-507` | SRS §4.2 (`NFR-REL-01~05`), `ADR-01` — post-audit addition (2026-11-29)
+- **Dependencies**: FE-03, FE-05, FE-11, FE-12, FE-16, FE-17, FE-18, FE-25 (the main user-journey tasks must exist to be smoke-tested)
+- **Description**: Implement the **Playwright end-to-end smoke suite** covering the four critical user journeys: (1) onboarding wizard to first AI question, (2) ask AI on a page (SSE stream to completion), (3) offline draft resilience, (4) multi-device sync conflict resolution. Runs against the built web bundle + a Chromium extension load (`chromium.launchPersistentContext` with `--load-extension`) and a mocked backend (or staging BE via env).
+- **Plan & Codebase**:
+  - `e2e/playwright.config.ts`: two projects — `web` (Web Portal SPA) and `extension` (persistent context with the packed extension from FE-24's `dist-extension/` output); base URL from env (`E2E_BASE_URL`), backend mode from `E2E_BACKEND_URL` (`mock` | `staging`; see `technical/environment-variables.md`).
+  - `e2e/onboarding.spec.ts`: register → verify → mandatory BYOK step (mocked key validation) → defaults → Done; assert `onboarding_completed` persisted and the wizard resumes/skips correctly on relaunch (FE-25).
+  - `e2e/ask-ai.spec.ts`: open side panel on a fixture page → ask a question → assert streamed tokens render, citation pill appears, `done` metadata renders (FE-11/FE-12 happy path).
+  - `e2e/offline.spec.ts`: go offline (`context.setOffline(true)`) mid-compose → assert offline toast + draft preserved (FE-17); reconnect → draft intact, **no auto-send** (`FR-ERR-04`).
+  - `e2e/sync-conflict.spec.ts`: stage a `409 SYNC_CONFLICT` on push → assert `ConflictResolverModal` diff appears, resolve keep-mine → assert re-push succeeds (FE-18/ADR-13).
+  - `e2e/fixtures/`: mock BE handlers (MSW or Playwright route interception) implementing the §2/§3 contract subset used by the four journeys, including SSE fixtures with `start`/`token`/`done`/`error` frames.
+- **Scenarios & Edge Cases**:
+  - *Side Panel Automation Feasibility*: Chrome's **Side Panel is only partially automatable via CDP** (no first-class Playwright page handle; support varies by Chromium version). Fallback: drive Side Panel flows through an **extension page harness** (a packaged extension page mounting the same Side Panel React tree) and/or mocked Chrome API surfaces — the journeys must not depend on undocumented CDP side-panel internals. A Side Panel scenario that proves unautomatable in a given Chromium is covered by its harness variant and flagged in the report.
+  - *Stream Error Mid-Journey*: ask-ai run with an injected `event: error` (`UPSTREAM_QUOTA_EXCEEDED`) → assert the quota banner renders and partial text is preserved.
+  - *Fail-Closed Pre-Flight*: check-sensitive mock returns `500` → assert send is blocked with the fail-closed notice (D3) and nothing streams.
+  - *Guest Gate*: onboarding "continue without signing in" attempt → assert the guest can reach the key step but is blocked there with the block card (extension-surfaces §6.2), no progression past the key step.
+  - *CI Stability*: SSE assertions use polling on rendered text (never fixed sleeps); tests are retried once on CI, strict mode on.
+- **Senior 4-Lens Validation**:
+  - 👔 **BA Lens**: Proves the four make-or-break user journeys work end-to-end before every release — the demo-critical paths from SRS §4.3.
+  - 🛠️ **TechLead Lens**: Real Chromium extension loading (not JSDOM) catches MV3 lifecycle issues unit tests cannot; mock contract subset is derived from the same schema source as FE-03 types.
+  - 🚀 **DevOps Lens**: Suite runs headless in CI (< 5 min) on PRs touching shared/ or extension surfaces; staging mode reuses the same specs for release verification.
+  - 🏛️ **Software Architecture Lens**: Tests exercise the **integrated system** (shared core across both deliverables — `ADR-01`) rather than any single unit, validating the contract layer end-to-end.
+- **Acceptance Criteria**:
+  - All four smoke journeys pass against the mock backend in CI; the suite is green on every PR to protected branches.
+  - The extension project loads the real packed extension (`dist-extension/`) and drives the actual Side Panel UI.
+  - Offline test verifies draft survival and the no-auto-send guarantee; conflict test verifies modal diff + successful re-push.
+  - Flaky-prone patterns (fixed sleeps) are absent; suite runtime < 5 minutes.
+- **Verification / Screenshot**:
+  - Command: `pnpm run e2e` (mock) / `pnpm run e2e:staging`
+  - Screenshot: Playwright HTML report showing the four green journeys with trace artifacts.

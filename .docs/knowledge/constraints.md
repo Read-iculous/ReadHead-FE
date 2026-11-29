@@ -3,7 +3,7 @@
 ## 1. Chrome Extension Manifest V3 Constraints
 - **Ephemeral Background Service Worker**: Cannot maintain long-lived in-memory state or continuous WebSocket connections. Wakes on browser events, terminates when idle.
 - **Content Security Policy (CSP)**: `eval()`, `new Function()`, and remote code execution are strictly blocked. All code must be bundled locally.
-- **Storage Limits**: `chrome.storage.local` has a default quota of ~5MB (or `unlimitedStorage` with permission). Avoid caching megabytes of raw uncompressed article HTML.
+- **Storage Limits**: `chrome.storage.local` has a default quota of **10MB** on Chrome ≥ 114 (or `unlimitedStorage` with permission). Avoid caching megabytes of raw uncompressed article HTML.
 
 ## 2. In-Page Coexistence Constraints
 - **Host Page Style Pollution**: Third-party websites may use aggressive global resets (`* { box-sizing: border-box; margin: 0; }` or `!important` font styles). All extension injected UI must reside inside **Shadow DOM** boundaries.

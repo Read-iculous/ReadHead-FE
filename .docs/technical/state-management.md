@@ -7,7 +7,7 @@
 | **Server State** | TanStack Query v5 | User profile, conversation list, BYOK key status, comprehension quiz history | Async, cached in-memory with automatic background stale revalidation |
 | **Global Client State** | Zustand | Active `tabId`, active selection text, sidepanel drawer open/close, dark/light theme | Synchronous in-memory, reactive across components |
 | **Persistent Local State** | `chrome.storage.local` / `localStorage` | JWT tokens, local unsent drafts, user offline settings, domain blacklist | Survives browser / extension restarts |
-| **Session Cache** | `chrome.storage.session` / `sessionStorage` | Ephemeral tab DOM context, temporary pre-flight inspection cache | Cleared when browser session closes |
+| **Session Cache** | `chrome.storage.session` / `sessionStorage` | Ephemeral tab DOM context, temporary pre-flight inspection cache | Cleared when the browser session ends **or the extension reloads/updates** (chrome.storage.session does not survive extension generations) |
 | **Local Component State** | `useState` / `useReducer` | Form input values, dropdown open states, animation timers | Component lifecycle only |
 
 ## 2. Zustand Store Definitions
@@ -52,9 +52,11 @@ interface AccessibilityProfile {
   bionic_reading: boolean;
   high_contrast: boolean;
 }
+// Note: the BE settings model carries no letter-spacing field, and the FE must not
+// invent settings fields the backend cannot persist.
 
 interface SettingsState {
-  default_provider: 'gemini' | 'openai' | 'claude';
+  default_provider: 'gemini' | 'openai' | 'claude' | null;
   default_model: string;
   target_language: 'vi' | 'en' | 'ja' | 'zh' | 'ko' | 'fr' | 'de' | 'es';
   ui_language: 'vi' | 'en';
@@ -70,7 +72,10 @@ interface SettingsState {
 ```
 
 > [!NOTE]
-> **Language & consent fields are synced**: `ui_language`, `personalization_consent`, and `target_language` are all part of the cloud settings object — the `/sync` pull payload carries all three, and any surface (Popup badge, Options selectors, Web Dashboard) must re-render reactively when a synced value arrives. `ui_language` (interface language, default `vi`) is independent from `target_language` (translation target, 8 supported languages); `personalization_consent` defaults to `false` and is an opt-in flag independent from `privacy_mode_enabled`.
+> **`default_provider` is nullable** (matches backend contract §2.2): when the user deletes the active key of the provider currently set as default, the BE resets `default_provider` to `null` — the FE stores and renders `"gemini" | "openai" | "claude" | null`, never fabricating a placeholder provider.
+
+> [!NOTE]
+> **Language & consent fields are synced**: `ui_language`, `personalization_consent`, and `target_language` are all part of the cloud settings object — **their presence in the `/sync` settings payload is planned — BE-23** (until BE-23 lands they are carried only by `GET/PATCH /users/me/settings`); the `/sync` pull payload is expected to carry all three once BE-23 ships, and any surface (Popup badge, Options selectors, Web Dashboard) must re-render reactively when a synced value arrives. `ui_language` (interface language, default `vi`) is independent from `target_language` (translation target, 8 supported languages); `personalization_consent` defaults to `false` and is an opt-in flag independent from `privacy_mode_enabled`.
 
 ### `useOnboardingStore`
 Tracks the First-Run Onboarding Wizard (FE-25). **The `onboarding_completed` flag is local-only** — persisted to `chrome.storage.local` and explicitly **excluded from cloud sync** (`/sync` payloads never contain it). Reinstalling on a new machine re-runs the wizard (with an existing-user fast-path via `GET /users/me` + `GET /api-keys`).
@@ -104,7 +109,7 @@ interface SyncStatusState {
 > **Outbox eviction is refuse-to-queue (`FR-SYN-02`)**: when the IndexedDB outbox (`sync_outbox`, max 500) is full, **new mutations are rejected at enqueue time** — mutations are blocked with a strong warning banner and a capacity indicator. There is **no FIFO silent drop** of already-queued user work; the user stays in control of what is kept.
 
 > [!NOTE]
-> **Draft store limits (FE-17)**: prompt drafts in `chrome.storage.local` expire after **30 days (TTL)**, keep at most the **50 most recently used drafts (LRU eviction)**, and surface a warning as the ~5MB local-storage quota approaches. Drafts persist across extension updates (re-injection) because `chrome.storage.local` survives the update.
+> **Draft store limits (FE-17)**: prompt drafts in `chrome.storage.local` expire after **30 days (TTL)**, keep at most the **50 most recently used drafts (LRU eviction)**, and surface a warning as the **10MB `chrome.storage.local` quota** (Chrome ≥ 114) approaches. Drafts persist across extension updates (re-injection) because `chrome.storage.local` survives the update. Draft keys use the unified scheme **`draft_${hash(page_url)}`** (see `knowledge/known-issues.md` §8) — `reading_session_id` lives in the value, not the key.
 
 > [!IMPORTANT]
 > **Guest mode & login merge rule (FE-05)**: unauthenticated guests may edit local settings, read public routes (`/docs/*`, `/login`, `/register`, verify/reset flows) and walk the onboarding wizard up to the key step. Guests are blocked from all AI calls, the dashboard and sync (any `401` → redirect `/login`, no retry storm). On login, settings merge is **field-level**: `useSettingsStore` tracks a dirty-field set of fields the user changed during the guest session — **guest-edited fields win** (merged into the cloud profile and pushed via `/sync/push` after login, propagating to other devices through normal sync); **untouched fields take the cloud value** (`GET /users/me/settings` / `/sync/pull`). Settings are single scalar values per field, so no merge is ever unresolvable — the dirty-field rule fully decides the outcome and the merge never opens a conflict modal.
