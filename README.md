@@ -4,6 +4,22 @@ Frontend client ecosystem for the **Intelligent Reading Assistant**, an AI-power
 
 ---
 
+## Chia sẻ cho nhiều người dùng
+
+Popup có công tắc bật/tắt toàn extension. Người mới nhập tên và địa chỉ backend để tạo hồ sơ; kết nối được nhớ qua lần mở lại Chrome. [Hướng dẫn backend dùng chung và onboarding](.docs/development/shared-backend-and-onboarding.md) nêu cách cài, khôi phục hồ sơ và giới hạn của chế độ không đăng nhập. Backend hiện chạy loopback, chưa tự public lên Internet.
+
+## Hướng dẫn cài đặt và sử dụng
+
+Đọc [hướng dẫn tiếng Việt đầy đủ](.docs/huong-dan-cai-dat-va-su-dung.md): chuẩn bị môi trường, cấu hình backend, tạo User ID, cài extension, BYOK, thao tác hằng ngày và xử lý lỗi.
+
+## Cài thử extension cơ bản
+
+Extension hiện có **Đọc / Thư viện / Quiz / Tiến độ**, tùy chỉnh font/bionic, ghi chú, feedback, cài đặt nâng cao và quản trị theo role. Dùng **User ID local, không access/refresh token**. Xem [phạm vi thực tế và giới hạn](.docs/development/implementation-status.md). Xem [Hướng dẫn build, chạy backend và Load unpacked](.docs/development/extension-quickstart.md). Build: `npm ci` → `npm run build` → nạp `dist-extension/` trong `chrome://extensions`. Backend phải bật `DEV_USER_ID_AUTH_ENABLED=true` ở môi trường development.
+
+## Bắt đầu triển khai browser extension
+
+Đọc [Contract backend cho extension](.docs/api/extension-backend-contract.md) trước khi scaffold hoặc viết API client. Tài liệu tiếng Việt đối chiếu backend `450a457` ngày 2026-12-05, có auth/BYOK/SSE, wire types, privacy, tab isolation, sync, lỗi và inventory 57 HTTP operations. Extension cơ bản đã được triển khai; Web Portal và các phần nâng cao vẫn nằm trong roadmap.
+
 ## 🚀 Overview
 
 ReadHead-FE provides a seamless, grounded reading experience directly inside the browser:
@@ -56,6 +72,7 @@ All technical, architectural, and operational documentation is maintained under 
   - [Coding Conventions](./.docs/technical/coding-conventions.md)
   - [Environment Variables](./.docs/technical/environment-variables.md)
 - **Development & Tasks**:
+  - [Hướng dẫn cài đặt và sử dụng (tiếng Việt)](.docs/huong-dan-cai-dat-va-su-dung.md)
   - [Setup Guide](./.docs/development/setup.md)
   - [Development Commands](./.docs/development/commands.md)
   - [Development Workflows](./.docs/development/workflows.md)

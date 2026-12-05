@@ -1,5 +1,17 @@
 # State Management — ReadHead-FE
 
+> **Luồng hiện tại (2026-12-05): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 48 API hoạt động. Tài liệu 57 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
+
+
+## Active extension storage
+
+- `chrome.storage.local.readhead_user_session`: current `{userId, identity, apiOrigin}`; trusted contexts only, survives restart. Old session-only connections migrate while the old session still exists.
+- `chrome.storage.local.readhead_extension_enabled`: device-wide master switch, default ON, survives restart and identity changes. It is not a backend setting shared with other users.
+- `chrome.storage.session.rh_*`: transient context/revisions/proactive activation; cleared on identity disconnect. Chat/private quiz contents stay in memory.
+- Pausing cancels AI network requests and unmounts the reading surface. Re-enabling never replays a request; same-owner chat workspace remains in memory. No persistent offline chat/quiz recovery is claimed.
+
+The matrix below is the broader roadmap, not a claim that all persistence modes are implemented.
+
 ## 1. State Classification Matrix
 
 | Category | Storage / Tool | Examples | Scope & Lifetime |

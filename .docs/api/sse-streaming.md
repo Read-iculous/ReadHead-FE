@@ -1,5 +1,10 @@
 # SSE Streaming Protocol — ReadHead-FE
 
+> **Luồng hiện tại (2026-12-05): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 48 API hoạt động. Tài liệu 57 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
+
+
+> Checked against backend `450a457` on 2026-12-05. See the [extension integration contract](extension-backend-contract.md#6-request-ai-tab-binding-và-sse) for the complete request and event field shapes.
+
 ## 1. Overview
 ReadHead-FE receives AI completions via Server-Sent Events (SSE) from `POST /api/v1/ai/stream`.
 Because native `EventSource` in web browsers only supports `GET` requests without request body, ReadHead-FE implements an SSE reader using `window.fetch` + `response.body.getReader()`.
@@ -31,20 +36,20 @@ data: {"content": "learning ", "index": 1}
 ```
 
 ### `event: citation`
-Emitted when the AI identifies a fact grounded in the page DOM (BR-12~14).
+Emitted after token generation by checking citation IDs against backend source paragraphs. This validates references, not semantic correctness or DOM locations.
 ```
 event: citation
-data: {"source_id": "p-14", "text_snippet": "Neural networks process data in layers", "is_grounded": true, "confidence": 0.95}
+data: {"source_id": "p-14", "text_snippet": "Neural networks process data in layers", "is_grounded": true, "confidence": null}
 ```
 
 > [!NOTE]
-> **`confidence` is nullable**: the upstream provider does not always return a confidence score for grounded statements. When `confidence` is `null`, citation pills must render without a confidence percentage — never display "0%" or assume a default value.
+> **`confidence` is nullable**: the current attribution implementation always emits null; do not invent a score. When `confidence` is `null`, citation pills must render without a confidence percentage — never display "0%" or assume a default value.
 
 ### `event: done`
 Signals normal stream completion with grounding metadata (ADR-08).
 ```
 event: done
-data: {"message_id": "msg-uuid", "finish_reason": "stop", "total_tokens": null, "input_tokens": null, "output_tokens": null, "provider": "gemini", "model": "gemini-1.5-flash", "is_grounded": true, "uncertainty_flag": false, "grounding_notes": "Grounded via page paragraph p-14"}
+data: {"message_id": "msg-uuid", "finish_reason": "stop", "total_tokens": null, "input_tokens": null, "output_tokens": null, "provider": "gemini", "model": "gemini-1.5-flash", "is_grounded": true, "uncertainty_flag": false, "grounding_notes": "Source references validated; semantic correctness is not independently verified"}
 ```
 
 > [!NOTE]
@@ -76,6 +81,8 @@ data: {"code": "UPSTREAM_QUOTA_EXCEEDED", "detail": "Your Gemini API quota has b
 ---
 
 ## 3. Client Implementation Pattern (`src/shared/services/sseStreamReader.ts`)
+
+> The reader below is a minimal framing sketch, **not a production-ready implementation**. It does not implement CRLF normalization, multi-line data, content-type validation, terminal-state tracking, idle watchdog or reader cleanup. Implement those requirements from the extension contract before use.
 
 ```ts
 export async function readSSEStream(
@@ -144,7 +151,7 @@ export async function readSSEStream(
 
 ## 4. Connection Interruption & Error Policy
 - **Stream Termination on Error**: Upon receiving `event: error`, the reader terminates immediately. The backend **never** emits `event: done` following an error.
-- **Client-Side Abort (Panel Close / Tab Switch)**: When the user cancels via `AbortController`, tokens already rendered in the Side Panel are kept intact in the conversation timeline with an `interrupted` badge and an inline "Retry" button. Both client and server preserve the partial response.
+- **Client-Side Abort (Stop / Panel Close / Source Tab Close)**: When the user cancels via `AbortController`, tokens already rendered in the Side Panel are kept intact in the conversation timeline with an `interrupted` badge and an inline "Retry" button. The client preserves visible partial text; normal-mode server persistence is best-effort, while private output is not persisted. Switching tabs alone keeps the originating stream running (ADR-15).
 - **Auth at Handshake Only**: The stream is authenticated exclusively via the `Authorization: Bearer` header on the initial `fetch` handshake. There is **no mid-stream token re-validation**: if the 15-minute access token expires while a stream is open, the backend keeps the stream running to completion. The SSE fetch bypasses the Axios response interceptor entirely (see `technical/auth-flow.md` §5); the client must never inject refreshed tokens into an already-open stream.
 - **Dangling Markdown at Stream Stop**: When a stream stops mid-token (error, abort, silent disconnect, or `finish_reason: "length"`), the accumulated text may end inside an unfinished construct. Rendering rule: an **unclosed code fence** (```), **unclosed inline math / display math delimiter** (`$` / `$$`), or any other unterminated KaTeX construct is rendered **as-is** (literal backticks/dollar signs) with the typing cursor still attached — never auto-closed into a fake code block or half-rendered formula. Only when the stream reaches `done` (normal or `length`) may the renderer finalize; a `done` with unclosed fences still renders the fence literally (the backend does not patch content).
 
@@ -177,13 +184,13 @@ Client requirement (SHALL): maintain an idle timer that is reset on **every byte
 ## 7. Retry Semantics (Re-Stream From Beginning)
 The backend exposes **no resume/offset API** — a retry always re-streams the response **from the beginning**:
 - Retrying creates a **new assistant message** in the conversation (new `message_id` via a fresh `start` event); the old partial message is **kept intact** with its interrupted badge — the user can compare or simply ignore it.
-- The client re-sends the identical request payload (same `task`, `conversation_id`, context) through the normal `POST /ai/stream` handshake; all admission checks (concurrency limit, rate limit, busy-lock) apply as usual.
+- The client sends a new request with the same task and valid source snapshot; if the original new-conversation request received `start`, it uses that returned `conversation_id` in normal mode. It goes through the normal `POST /ai/stream` handshake; all admission checks (concurrency limit, rate limit, busy-lock) apply as usual.
 - The partial text of the previous attempt is **never** merged, resumed, or appended into the new stream.
 
 ---
 
 ## 8. Citation Fallback (Source Not On Page)
-A citation event references a `source_id` in the page DOM captured at request time. If the user has navigated (SPA route change or full navigation) and the element can no longer be found:
+A citation event references a backend-generated `source_id` (`p-N`) from non-empty source text lines; reduction can renumber them. It is not a DOM selector. Resolve against the request snapshot and `text_snippet`, never the Nth host-page paragraph. If the user has navigated (SPA route change or full navigation) and the element can no longer be found:
 - **Disable the citation pill** (non-interactive styling, no click handler).
 - Attach a **tooltip**: *"Source no longer on page"*.
 - Never remove the pill from the rendered text — it remains as a visual groundness marker; never scroll or highlight a wrong element as a fallback.

@@ -1,5 +1,7 @@
 # Web Dashboard & Help Center Specification — ReadHead-FE
 
+> Current delivery: statistics, history, account/export and conditional admin views live inside the extension (Side Panel/Options). A separately hosted Web Portal and help site remain planned. See [implementation status](../development/implementation-status.md).
+
 ## 1. Web Portal Scope
 The Web Management Portal complements the Chrome Extension, giving users and platform administrators a spacious, desktop-grade environment for managing settings, reviewing synchronized reading history, and monitoring system health.
 

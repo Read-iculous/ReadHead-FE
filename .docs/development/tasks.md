@@ -4,6 +4,12 @@ This document defines the complete frontend implementation roadmap derived from 
 
 ---
 
+> Extension implementation entry point (2026-12-05): read [Contract backend cho extension](../api/extension-backend-contract.md), verified against backend `450a457`, before FE-01/FE-03/FE-04. The linked acceptance checklist is pending implementation, not completed work.
+
+> **Extended extension delivery (2026-12-05)**: read/library/quiz/insights navigation, history/rebind, highlights CRUD/anchoring, feedback, reading typography/proactive, advanced settings/account/export, sync pull/versioned online push and conditional admin now exist. Offline/PDF/i18n/KaTeX and standalone Web Portal remain planned. This does not mark all full-roadmap criteria complete.
+
+> **Basic release progress (2026-12-05)**: see [implementation status](implementation-status.md) for the delivered extension subset. Owner chose User-ID-only local access instead of JWT/login for this build. Full-roadmap criteria below remain the future target; do not infer all criteria complete from the basic release.
+
 ## Roadmap Overview
 
 ```

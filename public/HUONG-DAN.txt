@@ -1,0 +1,24 @@
+READHEAD — CÀI VÀ DÙNG VỚI MÁY CHỦ CHUNG
+
+1. Giải nén ZIP vào thư mục cố định.
+2. Chrome → chrome://extensions → bật Developer mode → Load unpacked.
+   Chọn thư mục có file manifest.json.
+3. Mở ReadHead. Bật công tắc nếu đang tắt.
+4. Chọn Người dùng mới, nhập Tên hiển thị và Máy chủ ReadHead do người
+   chia sẻ cung cấp. Bấm Tạo hồ sơ & bắt đầu.
+   localhost/127.0.0.1 chỉ dùng được trên máy đang chạy backend.
+5. Cài đặt & API key → thêm API key của chính bạn, chọn model/ngôn ngữ
+   rồi lưu. Đọc bài viết trong Side Panel hoặc bôi đen đoạn văn.
+
+Công tắc popup tạm dừng hỗ trợ trên các trang, không xóa dữ liệu.
+Bật lại không tự gửi lại yêu cầu AI đã hủy. Hồ sơ, địa chỉ máy chủ và
+trạng thái bật/tắt được nhớ qua lần mở lại Chrome.
+
+Đổi máy/trình duyệt: lưu Mã khôi phục hồ sơ và địa chỉ server ở
+Cài đặt → Hồ sơ & dữ liệu. Chọn Đã có hồ sơ để kết nối lại.
+Tên trùng vẫn là hồ sơ riêng; không khôi phục dữ liệu bằng tên.
+Giữ mã hồ sơ và API key riêng tư. Bản không đăng nhập dùng cho nhóm
+thử tin cậy; tên hiển thị không thay thế xác thực cho dịch vụ công khai.
+
+Nâng cấp từ bản cũ: lưu mã hồ sơ trước khi Reload extension. Nạp bản
+mới rồi tải lại bài viết. Không cần cài Python/DB trên máy người nhận.
