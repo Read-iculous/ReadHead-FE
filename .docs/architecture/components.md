@@ -32,7 +32,7 @@
 
 ### 2.1 Services & API Client (`src/shared/services/`)
 - **`apiClient`**: Axios/Fetch client configured with interceptors for JWT access token injection, automatic refresh token rotation (proactive refresh at 13 min of the 15-minute TTL), `503 REFRESH_TEMPORARILY_UNAVAILABLE` retry policy (≤ 2 retries honoring `Retry-After`), and `403 EMAIL_NOT_VERIFIED` routing to the verify-pending view.
-- **`sseStreamReader`**: Wraps `fetch` + `ReadableStream` to consume `POST /api/v1/ai/stream`. Emits typed events (`token`, `citation`, `error`, `done`); authenticates only at the handshake (no mid-stream token re-validation) and treats `done` usage fields as nullable.
+- **`sseStreamReader`**: Wraps `fetch` + `ReadableStream` to consume `POST /api/v1/ai/stream`. Emits typed events (`start`, `token`, `citation`, `error`, `done` — full 5-event protocol per `api/sse-streaming.md` §2); authenticates only at the handshake (no mid-stream token re-validation) and treats `done` usage fields as nullable.
 - **`storageAdapter`**: Abstraction over `chrome.storage.local` (in extension) and `localStorage` (in web app).
 - **`onboardingState`**: Persists wizard `{ step, onboarding_completed }` to `chrome.storage.local` only (never synced).
 

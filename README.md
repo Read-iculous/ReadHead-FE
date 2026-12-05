@@ -64,6 +64,7 @@ All technical, architectural, and operational documentation is maintained under 
   - [Constraints & Boundaries](./.docs/knowledge/constraints.md)
   - [Glossary](./.docs/knowledge/glossary.md)
   - [Known Issues & Edge Cases](./.docs/knowledge/known-issues.md)
+  - [Spec Gaps & Cross-Repo Observations](./.docs/knowledge/spec-gaps.md)
 
 ---
 

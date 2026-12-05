@@ -168,7 +168,7 @@ Required client behavior:
 5. **Offline interplay**: if `navigator.onLine === false` at detection time, additionally surface the standard offline toast; the Retry button stays disabled until connectivity returns.
 
 ### 6.1 Idle Watchdog (Silent-Disconnect Detection)
-The backend emits a **heartbeat every 8 seconds** during an active stream to keep the connection visibly alive (this is a bare keep-alive on the wire — bytes arrive, but no dedicated `event: ping` is required; the client does not need to parse heartbeat frames).
+The backend emits a **heartbeat every 8 seconds** during an active stream to keep the connection visibly alive. On the wire this is a standard **SSE comment frame (`: hb`)** per BE `endpoints.md` §5.2: bytes arrive, no `event:` line is sent, and any spec-compliant parser ignores comment lines — the client does not need to parse heartbeat frames, and the idle watchdog (§6.1) resets on every received byte regardless of frame type.
 
 Client requirement (SHALL): maintain an idle timer that is reset on **every byte received**. If **no byte arrives for 30 consecutive seconds**, the client SHALL classify the stream as a **silent disconnect** (§6) — stop waiting, mark the turn interrupted, and offer Retry. The watchdog is a pure client-side timeout: it fires independently of whether the underlying reader is still blocked, and it must not be reset by local activity (UI re-renders, token rendering) — only by network bytes.
 

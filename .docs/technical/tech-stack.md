@@ -3,9 +3,9 @@
 ## 1. Core Framework & Build Tooling
 | Layer | Technology | Version | Purpose |
 |---|---|---|---|
-| **Language** | TypeScript | `^5.3.0` | Strict type safety, shared types with backend |
+| **Language** | TypeScript | `^5.3.3` | Strict type safety, shared types with backend |
 | **UI Library** | React | `^18.2.0` | Declarative component architecture |
-| **Bundler** | Vite | `^5.1.0` | Fast build tool and development server |
+| **Bundler** | Vite | `^5.1.4` | Fast build tool and development server |
 | **Extension Plugin** | `@crxjs/vite-plugin` | `^2.0.0` | Bundles Chrome Extension Manifest V3 targets |
 | **Routing (Web)** | React Router DOM | `^6.22.0` | Client-side routing for Web Management Portal |
 
@@ -17,14 +17,14 @@
 | **Animation** | `framer-motion` `^11.0.0` | Smooth transitions for drawers, tooltips, and chat |
 | **Icons** | `lucide-react` `^0.350.0` | Consistent, accessible icon set |
 | **Rich Content** | `react-markdown` + `rehype-katex` + `remark-gfm` | Markdown formatting, tables, and LaTeX math in AI output |
-| **Syntax Highlighting** | `prismjs` or `shiki` | Code block formatting in AI responses |
+| **Syntax Highlighting** | `prismjs` `^1.29.0` | Code block formatting in AI responses (**chosen over shiki** — smaller bundle, no WASM in content-script budget; see `technical/dependencies.md`) |
 
 ## 3. State Management & Data Transport
 | Purpose | Library | Purpose |
 |---|---|---|
 | **Client State** | `zustand` `^4.5.0` | Synchronous global state (active tab, UI theme, drafts) |
 | **Server State** | `@tanstack/react-query` `^5.25.0` | Caching, deduplication, and sync with ReadHead-BE |
-| **HTTP Client** | `axios` `^1.6.0` | Intercepted REST calls, token refresh lifecycle |
+| **HTTP Client** | `axios` `^1.6.7` | Intercepted REST calls, token refresh lifecycle |
 | **AI Streaming** | Native `fetch` + `ReadableStream` | Low-overhead SSE client parsing |
 | **Schema Validation** | `zod` `^3.22.0` | Runtime validation of incoming API payloads |
 

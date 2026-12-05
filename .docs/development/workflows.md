@@ -2,7 +2,7 @@
 
 ## 1. Feature Implementation Flow
 1. **Research & Requirements Traceability**:
-   - Check SRS Feature (`HCI (5).md`) to identify acceptance criteria.
+   - Check SRS Feature (`ReadHead/.docs/HCI (5).md`) to identify acceptance criteria.
    - Verify corresponding backend API contract in `.docs/api/backend-contract.md`.
 2. **Branching Strategy**:
    - Branch from `main`: `feat/fe-feature-name` or `fix/fe-bug-description`.

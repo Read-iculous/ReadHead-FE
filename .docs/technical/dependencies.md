@@ -1,5 +1,7 @@
 # Dependencies — ReadHead-FE
 
+> **Version authority**: this file is the single source of truth for version pins. Where `technical/tech-stack.md` or any task mentions a different range, **this file wins** (aligned 2026-12-05; previously `tech-stack.md` drifted on axios/TypeScript/Vite pins).
+
 ## Production Dependencies (`dependencies`)
 
 | Package | Version | Purpose |
@@ -25,6 +27,11 @@
 | `zod` | `^3.22.4` | Runtime schema validation |
 | `i18next` | `^23.10.0` | Internationalization framework (translation lookup, fallback chains) |
 | `react-i18next` | `^14.1.0` | React bindings for i18next (`useTranslation`, `Trans`) |
+| `framer-motion` | `^11.0.0` | Surface transitions & micro-interactions (per `technical/tech-stack.md`; respects `prefers-reduced-motion`) |
+| `recharts` | `^2.12.0` | Dashboard charts — user usage/quiz progress (FE-20/FE-26) and admin telemetry (FE-21); shared theming in `src/web/charts/` |
+| `dompurify` | `^3.0.0` | HTML sanitization for any `dangerouslySetInnerHTML` sink (`technical/auth-flow.md` §XSS mitigations; paired with `@types/dompurify`) |
+| `react-hook-form` | `^7.50.0` | Form state for settings/auth forms (paired with `zod` resolvers — FE-15/FE-20) |
+| `prismjs` | `^1.29.0` | Code syntax highlighting in `MarkdownViewer` (FE-12; tech-stack previously listed "prismjs **or** shiki" — **prismjs** is chosen, bundled locally, no CDN) |
 
 ## Development Dependencies (`devDependencies`)
 
@@ -43,3 +50,7 @@
 | `jsdom` | `^24.0.0` | DOM environment simulation for tests |
 | `eslint` | `^8.57.0` | Code quality linter |
 | `prettier` | `^3.2.5` | Code formatting engine |
+| `vitest-chrome` | `^0.5.0` | `chrome.*` API mocks for Vitest (per `technical/tech-stack.md`; used by FE-23 storage/auth tests) |
+| `@playwright/test` | `^1.42.0` | E2E smoke suite runner (FE-32; test-only) |
+| `msw` | `^2.2.0` | Mock backend handlers for FE-32 mock mode (test-only) |
+| `rollup-plugin-visualizer` | `^5.12.0` | Bundle analysis report for FE-24 packaging audit (build tooling only) |

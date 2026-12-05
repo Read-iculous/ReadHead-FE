@@ -1,7 +1,7 @@
 # Project Overview — Intelligent Reading Assistant (ReadHead-FE)
 
 ## 1. Executive Summary
-**ReadHead-FE** is the comprehensive frontend client ecosystem for the **Intelligent Reading Assistant**. Built according to ISO/IEC/IEEE 29148:2018 standards and verified against the 6 core specification documents (BRS, StRS, OpsCon, SyRS, RTM, and SRS Draft 0.1), it provides an unobtrusive, accessible, and grounded reading interface directly inside modern web workflows.
+**ReadHead-FE** is the comprehensive frontend client ecosystem for the **Intelligent Reading Assistant**. Built according to ISO/IEC/IEEE 29148:2018 standards and verified against the 6 core specification documents (BRS, StRS, OpsCon, SyRS, RTM, and SRS Draft 0.1 — located in the **repository root `.docs/` folder**: `ReadHead/.docs/HCI*.md`; `HCI.md` = BRS, `HCI (1).md` = OpsCon, `HCI (2).md` = StRS, `HCI (3).md` = SyRS, `HCI (4).md` = RTM, `HCI (5).md` = SRS), it provides an unobtrusive, accessible, and grounded reading interface directly inside modern web workflows.
 
 The frontend is architected as a dual-surface solution:
 1. **Chrome Browser Extension (Manifest V3)**: The primary daily-driver client operating seamlessly alongside web reading materials via Chrome Side Panel, Content Script overlays (Shadow DOM), and Action Popups.

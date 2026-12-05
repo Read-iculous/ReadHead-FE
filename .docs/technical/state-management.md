@@ -26,7 +26,7 @@ interface AuthState {
 > [!NOTE]
 > **Admin role & mid-session revocation**: the `role` field on `authStore.user` is sourced **exclusively from `GET /users/me`** (at login, refresh and app boot) and gates the `RequireAdmin` route guard (`/admin/*`, FE-20). The backend can revoke the admin role at any time (role management is CLI-only, BE ADR-019) while an admin tab stays open. When the first admin API call returns `403 FORBIDDEN_RESOURCE`, the client treats it as **role revoked mid-session**: set `authStore.user.role → "user"`, purge all cached admin server state (TanStack Query admin caches), redirect to `/dashboard` and toast *"Your admin access was revoked"*. No background role polling is performed in the MVP — the first `403` is the revocation signal.
 >
-> **`GET /admin/audit-logs` is not part of FE state in the MVP**: the endpoint exists (admin-only, paginated, planned BE-27) but the FE builds no UI for it and keeps none of its data in any store.
+> **`GET /admin/audit-logs` is not part of FE state in the MVP**: the endpoint is Live (admin-only, paginated, **Live since BE-27**) but the FE builds no UI for it and keeps none of its data in any store.
 
 ### `useTabContextStore`
 ```ts
@@ -75,7 +75,7 @@ interface SettingsState {
 > **`default_provider` is nullable** (matches backend contract §2.2): when the user deletes the active key of the provider currently set as default, the BE resets `default_provider` to `null` — the FE stores and renders `"gemini" | "openai" | "claude" | null`, never fabricating a placeholder provider.
 
 > [!NOTE]
-> **Language & consent fields are synced**: `ui_language`, `personalization_consent`, and `target_language` are all part of the cloud settings object — **their presence in the `/sync` settings payload is planned — BE-23** (until BE-23 lands they are carried only by `GET/PATCH /users/me/settings`); the `/sync` pull payload is expected to carry all three once BE-23 ships, and any surface (Popup badge, Options selectors, Web Dashboard) must re-render reactively when a synced value arrives. `ui_language` (interface language, default `vi`) is independent from `target_language` (translation target, 8 supported languages); `personalization_consent` defaults to `false` and is an opt-in flag independent from `privacy_mode_enabled`.
+> **Language & consent fields are synced**: `ui_language`, `personalization_consent`, and `target_language` are all part of the cloud settings object — they are carried in the `/sync` settings payload (**Live since BE-23**: `personalization_consent` joined the settings schema in BE-23, and the sync push/pull settings mutation shares the PATCH normalization helper per BE `endpoints.md` §3.4). Any surface (Popup badge, Options selectors, Web Dashboard) must re-render reactively when a synced value arrives. `ui_language` (interface language, default `vi`) is independent from `target_language` (translation target, 8 supported languages); `personalization_consent` defaults to `false` and is an opt-in flag independent from `privacy_mode_enabled`.
 
 ### `useOnboardingStore`
 Tracks the First-Run Onboarding Wizard (FE-25). **The `onboarding_completed` flag is local-only** — persisted to `chrome.storage.local` and explicitly **excluded from cloud sync** (`/sync` payloads never contain it). Reinstalling on a new machine re-runs the wizard (with an existing-user fast-path via `GET /users/me` + `GET /api-keys`).
