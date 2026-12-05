@@ -1,4 +1,4 @@
-﻿# Backend Contract â€” ReadHead-FE Integration
+# Backend Contract â€” ReadHead-FE Integration
 
 ## 1. Overview
 ReadHead-FE connects directly to `ReadHead-BE` (FastAPI). All requests must prefix endpoints with `/api/v1` and supply `Authorization: Bearer <access_token>` in HTTP headers (except public auth routes).
