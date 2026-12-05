@@ -1,5 +1,11 @@
 # Extension Surfaces Specification — ReadHead-FE
 
+> Current implementation (2026-12-05): User-ID-only local access, fixed light theme; Side Panel has Đọc/Thư viện/Quiz/Tiến độ. Options has AI, reading preferences, privacy, profile/data and conditional admin. Five selection actions are implemented; Highlight opens a note confirmation in the panel, and CSS Highlights restores exact paragraph anchors. The detailed sections below remain the full target specification where broader behavior differs. See [implementation status](../development/implementation-status.md) for delivered limits, including offline/PDF/i18n/KaTeX.
+
+## Active onboarding and power controls
+
+Popup exposes a persistent device-local master switch even before connecting a profile. A paused panel shows a clear resume screen; disabling restores host typography, hides page controls and cancels active AI requests without replay. ConnectScreen defaults to display-name creation with a configurable shared backend; UUID recovery is a separate mode. Connection metadata persists in trusted local storage. See [sharing guide](../development/shared-backend-and-onboarding.md).
+
 ## 1. Extension Surfaces Overview
 
 The Chrome Extension delivers functionality across 4 distinct user interfaces (plus a one-time **Onboarding Wizard** rendered on the Side Panel / Options surfaces — see §6):

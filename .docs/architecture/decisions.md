@@ -80,3 +80,12 @@
 - **Context**: The Side Panel, Options page, popup and the Web Dashboard tab can each run the `syncClient`/outbox concurrently. MV3 provides no single-owner guarantee across contexts, so parallel flushes double-pull, double-push the same mutations, and interleave cursor advances.
 - **Decision**: Enforce a **single-writer discipline** per delivery target: extension contexts (Side Panel, Options, popup, service worker) coordinate through the **Web Locks API** (`navigator.locks`), while web-portal contexts elect a leader through a **BroadcastChannel**. Only the lock/leader holder flushes the outbox and advances the sync cursor; all other surfaces queue mutations locally and rely on the leader.
 - **Consequence**: Deterministic, race-free pull/push with exactly one cursor holder and no duplicate pushes (spurious `409 SYNC_CONFLICT` storms disappear); the trade-off is a leadership handover path when the leader context dies (lock release / channel absence) that the next flush request must re-acquire.
+
+
+## ADR-17: User-ID-only identity for the initial local extension (2026-12-05)
+
+- **Owner instruction**: after first dropping refresh-token handling, the owner requested sending the user ID directly and removing auth from the basic extension. This supersedes auth-gate/JWT client work for this local implementation.
+- **Decision**: extension connects using an existing user UUID, sends `X-User-ID` to the configured backend, and stores only this identity in trusted `chrome.storage.session`. No access/refresh token is obtained, stored, refreshed or sent. Backend adds an opt-in `DEV_USER_ID_AUTH_ENABLED` flag, valid only in development; default JWT behavior stays available for other deployments.
+- **Admission**: UUID must exist, account must be active; locked AI/quiz admission rechecks the current user without inventing a JWT/AuthSession. No schema change. A local CLI provisions a development user/settings.
+- **Consequence**: anyone knowing a UUID can impersonate that user in this mode. Use only a loopback development server. The extension's “Đổi User ID” disconnects locally and purges in-memory workspace; it is not JWT logout/revocation. React Query caches are keyed by identity and cleared on switching.
+- **Scope**: Chrome/Chromium >=116 is the basic build target because it uses `sidePanel.open()`. One extension artifact is built; the dual-target web build remains planned.
