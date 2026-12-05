@@ -62,7 +62,7 @@ Stored in:
   - On success: toast explains **all other devices have been logged out** (BE revokes every session), then redirects to `/login`.
 - **Revoke-All Handling (client side)**: Any device of that user receives `401` on its next request → the standard interceptor path purges local state and redirects to `/login` (no special-case needed, but the login screen may show "Your password was changed — please sign in again").
 
-### 3.4 Change Password Flow (Settings, `PATCH /users/me/password` — planned BE-29)
+### 3.4 Change Password Flow (Settings, `PATCH /users/me/password` — Live since BE-29)
 - **Trigger**: the Account settings surface (`/dashboard/settings` on Web, Options → Account in the extension). A **confirm dialog** collects `current_password` + `new_password` (+ confirm field) and submits `PATCH /api/v1/users/me/password` with `{ current_password, new_password }` (BE §3.9).
 - **States**:
   - *Inline `401 INVALID_CREDENTIALS`*: wrong current password → inline error under the current-password field (*"The current password is incorrect."*); the dialog stays open with all values except the current password preserved — no modal reset, the user corrects and resubmits.
@@ -107,7 +107,7 @@ To prevent cross-account data leaks when switching user accounts on the same bro
 2. **Context Broadcast**: The Background Service Worker broadcasts an internal runtime message `ACTION_PURGE_SESSION` to all open Side Panels, Popups, and Content Scripts.
 3. **State Invalidation**: All Zustand global stores (`useAuthStore`, `useTabContextStore`, `useSettingsStore`) are reset to initial empty states, and in-flight fetch requests are cancelled via `AbortController`.
 4. **UI Redirect**: Open extension panels redirect immediately to the `/login` view.
-5. **`401 REFRESH_TOKEN_MISMATCH` on logout** (`/auth/logout` — the submitted refresh token was already rotated on another device; BE contract §3): treat the response as a **successful local logout** — run the full purge above and complete the sign-out flow. Never block the user on logout and never retry with a different token. (BE mapping note: the current backend returns `403 FORBIDDEN_RESOURCE` on this path; the dedicated code aligns per task **BE-32** — the FE treats either reply as success.)
+5. **`401 REFRESH_TOKEN_MISMATCH` on logout** (`/auth/logout` — the submitted refresh token was already rotated on another device; BE contract §3): treat the response as a **successful local logout** — run the full purge above and complete the sign-out flow. Never block the user on logout and never retry with a different token. (BE status, updated 2026-12-05: the backend now returns **`401 REFRESH_TOKEN_MISMATCH`** — uniform anti-enumeration 401, **Live since BE-32**; undecodable tokens keep `401 TOKEN_INVALID`. The FE treats either reply as success.)
 
 ## 8. Security Considerations
 - **Token Storage (final decision — no httpOnly cookies)**:

@@ -11,7 +11,7 @@ Use when implementing any new UI component (whether for the Extension Side Panel
 ## Step-by-Step Procedure
 
 1. **Verify Requirements**:
-   - Check the SRS UI requirement in `ReadHead-FE/HCI (5).md` (e.g. `UI-01`, `UI-04`, `UI-06`).
+   - Check the SRS UI requirement in `ReadHead/.docs/HCI (5).md` (e.g. `UI-01`, `UI-04`, `UI-06`).
    - Check `.docs/ui/design-system.md` for styling guidelines.
 
 2. **Select or Scaffold Primitive**:
