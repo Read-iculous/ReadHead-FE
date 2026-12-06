@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { ArrowLeft, ArrowRight, Inbox, LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "./ui/button";
@@ -10,6 +11,7 @@ export function EmptyState({
   description: string;
   action?: ReactNode;
 }) {
+  useInterfaceLanguage();
   return (
     <div className="empty-state">
       <span className="empty-icon">
@@ -21,7 +23,8 @@ export function EmptyState({
     </div>
   );
 }
-export function LoadingState({ label = "Đang tải…" }: { label?: string }) {
+export function LoadingState({ label = t("Đang tải…") }: { label?: string }) {
+  useInterfaceLanguage();
   return (
     <div className="feature-loading" role="status">
       <LoaderCircle className="animate-spin" size={18} />
@@ -40,11 +43,12 @@ export function Pagination({
   total: number;
   onPage: (page: number) => void;
 }) {
+  useInterfaceLanguage();
   if (!total) return null;
   return (
-    <nav className="pagination" aria-label="Phân trang">
+    <nav className="pagination" aria-label={t("Phân trang")}>
       <span>
-        {total.toLocaleString("vi")} mục · {page}/{Math.max(pages, 1)}
+        {total.toLocaleString("vi")} {t("mục ·")} {page}/{Math.max(pages, 1)}
       </span>
       <div>
         <Button
@@ -52,7 +56,7 @@ export function Pagination({
           size="icon"
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
-          aria-label="Trang trước"
+          aria-label={t("Trang trước")}
         >
           <ArrowLeft size={15} />
         </Button>
@@ -77,9 +81,9 @@ export const dateLabel = (date: string) =>
   }).format(new Date(date));
 export function sourceHost(url: string | null) {
   try {
-    return url ? new URL(url).hostname : "Nguồn đã ẩn";
+    return url ? new URL(url).hostname : t("Nguồn đã ẩn");
   } catch {
-    return "Nguồn không khả dụng";
+    return t("Nguồn không khả dụng");
   }
 }
 export function SourceLink({
@@ -89,8 +93,9 @@ export function SourceLink({
   url: string | null;
   children?: ReactNode;
 }) {
+  useInterfaceLanguage();
   if (!url || !/^https?:\/\//i.test(url))
-    return <span className="muted text-xs">Nguồn đã ẩn</span>;
+    return <span className="muted text-xs">{t("Nguồn đã ẩn")}</span>;
   return (
     <a className="source-link" href={url} target="_blank" rel="noreferrer">
       {children || sourceHost(url)} ↗

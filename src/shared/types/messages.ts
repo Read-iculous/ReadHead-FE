@@ -7,6 +7,8 @@ export interface PageContent {
   truncated: boolean;
 }
 export interface TabContext {
+  frameId?: number;
+  topUrl?: string;
   tabId: number;
   windowId: number;
   url: string;

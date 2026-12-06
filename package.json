@@ -17,7 +17,10 @@
     "preview": "vite preview --host 127.0.0.1",
     "format": "prettier --write src *.ts *.js *.json",
     "format:check": "prettier --check src *.ts *.js *.json",
-    "test:extension": "node scripts/smoke-extension.mjs"
+    "test:extension": "node scripts/smoke-extension.mjs",
+    "dev:web": "vite --config vite.web.config.ts",
+    "build:web": "npm run type-check && vite build --config vite.web.config.ts",
+    "preview:web": "vite preview --config vite.web.config.ts"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
@@ -26,10 +29,16 @@
     "@tanstack/react-query": "5.90.12",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "i18next": "27.2.11",
+    "idb": "8.0.4",
+    "katex": "0.19.1",
     "lucide-react": "0.468.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
+    "react-i18next": "18.0.3",
     "react-markdown": "10.1.0",
+    "rehype-katex": "7.0.1",
+    "remark-math": "6.0.0",
     "tailwind-merge": "2.6.0",
     "zustand": "5.0.9"
   },
@@ -46,6 +55,7 @@
     "autoprefixer": "10.4.22",
     "eslint": "9.39.1",
     "eslint-plugin-react-hooks": "5.2.0",
+    "fake-indexeddb": "6.2.9",
     "globals": "16.5.0",
     "jsdom": "26.1.0",
     "playwright": "1.64.1",

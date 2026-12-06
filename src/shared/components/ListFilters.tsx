@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { useId, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { Button } from "./ui/button";
@@ -23,6 +24,7 @@ export function ListFilters({
   value: ListFilterValue;
   onApply: (value: ListFilterValue) => void;
 }) {
+  useInterfaceLanguage();
   const id = useId();
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState("");
@@ -30,7 +32,7 @@ export function ListFilters({
     <details className="list-filters">
       <summary>
         <SlidersHorizontal size={13} />
-        Bộ lọc {value.from || value.domain ? "· đang áp dụng" : ""}
+        {t("Bộ lọc")} {value.from || value.domain ? t("· đang áp dụng") : ""}
       </summary>
       <form
         className="form-stack mt-3"
@@ -44,7 +46,9 @@ export function ListFilters({
                   366))
           ) {
             setError(
-              "Chọn đủ ngày bắt đầu và kết thúc, trong khoảng tối đa 366 ngày.",
+              t(
+                "Chọn đủ ngày bắt đầu và kết thúc, trong khoảng tối đa 366 ngày.",
+              ),
             );
             return;
           }
@@ -54,7 +58,7 @@ export function ListFilters({
       >
         <div className="date-fields">
           <label htmlFor={`${id}-from`}>
-            Từ ngày
+            {t("Từ ngày")}
             <input
               id={`${id}-from`}
               type="date"
@@ -65,7 +69,7 @@ export function ListFilters({
             />
           </label>
           <label htmlFor={`${id}-to`}>
-            Đến ngày
+            {t("Đến ngày")}
             <input
               id={`${id}-to`}
               type="date"
@@ -77,7 +81,7 @@ export function ListFilters({
             />
           </label>
         </div>
-        <label htmlFor={`${id}-domain`}>Tên miền nguồn</label>
+        <label htmlFor={`${id}-domain`}>{t("Tên miền nguồn")}</label>
         <input
           id={`${id}-domain`}
           value={draft.domain}
@@ -88,7 +92,9 @@ export function ListFilters({
           maxLength={255}
           pattern={"[^/:\\s]+"}
         />
-        <p className="helper">Lọc theo ngày UTC và tên miền, không nhập URL.</p>
+        <p className="helper">
+          {t("Lọc theo ngày UTC và tên miền, không nhập URL.")}
+        </p>
         {error && (
           <p className="turn-error" role="alert">
             {error}
@@ -96,7 +102,7 @@ export function ListFilters({
         )}
         <div className="flex gap-2">
           <Button size="small" variant="outline">
-            Áp dụng
+            {t("Áp dụng")}
           </Button>
           <Button
             size="small"
@@ -108,7 +114,7 @@ export function ListFilters({
               onApply(emptyFilters);
             }}
           >
-            Đặt lại
+            {t("Đặt lại")}
           </Button>
         </div>
       </form>

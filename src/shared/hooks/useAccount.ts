@@ -1,3 +1,5 @@
+import { accountResource } from "@/shared/services/ownedResource";
+import { setInterfaceLanguage } from "@/shared/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { isExtension } from "@/shared/services/config";
@@ -24,15 +26,19 @@ export function useAccount() {
   }, [client, id]);
   const user = useQuery({
     queryKey: ["user", id],
-    queryFn: async () => (await api<Envelope<User>>("/users/me")).data,
+    queryFn: () => accountResource<User>("/users/me", id),
+    networkMode: "always",
     enabled: Boolean(id),
   });
   const settings = useQuery({
     queryKey: ["settings", id],
-    queryFn: async () =>
-      (await api<Envelope<Settings>>("/users/me/settings")).data,
+    queryFn: () => accountResource<Settings>("/users/me/settings", id),
+    networkMode: "always",
     enabled: Boolean(id),
   });
+  useEffect(() => {
+    if (settings.data) setInterfaceLanguage(settings.data.ui_language);
+  }, [settings.data]);
   const keys = useQuery({
     queryKey: ["keys", id],
     queryFn: async () => (await api<Envelope<ApiKeyMeta[]>>("/api-keys")).data,

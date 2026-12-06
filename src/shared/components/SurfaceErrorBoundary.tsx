@@ -1,8 +1,13 @@
+import { translate as t } from "@/shared/i18n";
 import { Component, type ReactNode } from "react";
 import { Button } from "./ui/button";
 export class SurfaceErrorBoundary extends Component<
-  { children: ReactNode },
-  { failed: boolean }
+  {
+    children: ReactNode;
+  },
+  {
+    failed: boolean;
+  }
 > {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -12,11 +17,15 @@ export class SurfaceErrorBoundary extends Component<
     if (this.state.failed)
       return (
         <main className="empty-state" role="alert">
-          <h2>Không mở được giao diện này</h2>
+          <h2>{t("Không mở được giao diện này")}</h2>
           <p>
-            Hãy tải lại ReadHead. Dữ liệu đã lưu trên tài khoản vẫn được giữ.
+            {t(
+              "Hãy tải lại ReadHead. Dữ liệu đã lưu trên tài khoản vẫn được giữ.",
+            )}
           </p>
-          <Button onClick={() => location.reload()}>Tải lại ReadHead</Button>
+          <Button onClick={() => location.reload()}>
+            {t("Tải lại ReadHead")}
+          </Button>
         </main>
       );
     return this.props.children;

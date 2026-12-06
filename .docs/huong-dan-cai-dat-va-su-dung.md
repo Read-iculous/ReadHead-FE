@@ -537,3 +537,24 @@ Các kiểm tra đã ghi nhận trong các lần phát triển trước gồm 42
 - [Backend README](../../ReadHead-BE/README.md).
 - [Biến môi trường backend](../../ReadHead-BE/.docs/technical/environment-variables.md).
 - [Quy trình vận hành/backup/xoay khóa](../../ReadHead-BE/.docs/development/commands.md).
+
+## Bổ sung ngày 06/12/2026: Portal, khôi phục và chia sẻ dùng thử
+
+- Extension: `npm run build`, sau đó **Reload** ở `chrome://extensions`. Thư mục nạp là `dist-extension` hoặc bản giải nén ZIP mới.
+- Portal/help riêng: `npm run build:web` rồi `npm run preview:web`. Mở `http://127.0.0.1:5174/portal/` hoặc `/help/`. Backend cần cho phép origin 5174 trong CORS; `.env.example` đã bổ sung. Portal dùng cùng User ID và backend, nhưng lưu kết nối riêng với extension.
+- Menu ngôn ngữ trên đầu giao diện đổi giữa tiếng Việt và English, độc lập ngôn ngữ dịch của AI. Công thức Markdown `$...$`/`$$...$$` hiển thị bằng KaTeX đi kèm gói cài.
+- Bản nháp thường, phản hồi dở và đáp án quiz thường được lưu trên máy; mở lại đúng bài để khôi phục. Bản nháp riêng tư chỉ ở bộ nhớ. Khôi phục không tự gửi yêu cầu AI và không tự nối hội thoại cũ.
+- Mất mạng: chỉnh sửa hội thoại/ghi chú và thiết lập có thể chờ đồng bộ. Xem trạng thái phía đầu giao diện hoặc mục Đồng bộ. Tạo ghi chú mới, thao tác xóa hàng loạt và các yêu cầu AI/quiz vẫn cần mạng.
+- Xung đột: kiểm tra bản máy chủ rồi chọn giữ bản trên máy hoặc bỏ thay đổi cục bộ. Mục máy chủ đã xóa không được tự khôi phục. Đổi hồ sơ xóa cả hàng đợi chưa gửi của phiên cũ, nên xử lý các thay đổi đang chờ trước khi đổi.
+- Iframe: chọn một đoạn văn bên trong iframe để chuyển nguồn đọc sang frame đó. Trang/frame trong blacklist không được dùng. Bấm trích dẫn để xem đoạn trên nguồn; nếu văn bản đã đổi hoặc xuất hiện nhiều lần, ứng dụng báo không tìm thấy vị trí duy nhất.
+
+### Gửi cho người khác dùng với backend ở máy bạn
+
+1. Gửi ZIP extension, URL backend HTTPS và hướng dẫn nạp thư mục. Không gửi `.env`, database hay key cá nhân. Mỗi người tạo hồ sơ và nhập BYOK riêng.
+2. Máy bạn phải bật, PostgreSQL/Redis/backend và tunnel phải tiếp tục chạy. Ngủ máy, đổi mạng hoặc tắt tunnel sẽ làm người khác mất kết nối. `localhost` trên máy người nhận không trỏ tới máy bạn.
+3. Tunnel chỉ chuyển tiếp tới `http://127.0.0.1:8000`, không cần mở cổng PostgreSQL/Redis và không cần đổi Uvicorn sang `0.0.0.0` khi tunnel chạy cùng máy.
+4. Chọn tunnel hỗ trợ SSE và kiểm tra một phản hồi AI từ máy ngoài mạng của bạn. Cloudflare **Quick Tunnel** (`trycloudflare.com`) hiện không hỗ trợ SSE theo tài liệu nhà cung cấp: https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/ . Tunnel có tên với hostname riêng là luồng khác, cần cấu hình và kiểm thử riêng.
+5. Nếu dùng ngrok, frontend đã thêm header `ngrok-skip-browser-warning` đúng hostname ngrok cho REST/health/SSE; backend cho phép header qua CORS. Đây chỉ là xử lý trang cảnh báo HTML, không phải biện pháp xác thực. Xem https://ngrok.com/docs/faq/browser-warning . Chưa có tunnel thật được mở hoặc kiểm thử từ Internet trong workspace.
+6. Bản hiện tại chỉ phù hợp nhóm dùng thử tin cậy. `X-User-ID` không chứng minh danh tính; người biết ID có thể đọc/sửa/xóa dữ liệu và gọi AI bằng key đã lưu của hồ sơ đó. HTTPS/tunnel/CORS không khắc phục điều này. Trước khi mở cho người lạ, cần thêm cơ chế kiểm soát truy cập phù hợp; không phải bắt buộc dùng refresh token.
+
+PDF/OCR, ML, triển khai công khai và phát hành Chrome Web Store chưa thực hiện theo lựa chọn của chủ dự án.

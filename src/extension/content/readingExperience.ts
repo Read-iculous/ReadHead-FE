@@ -1,3 +1,5 @@
+import { setContentLanguage, contentText } from "./labels";
+import { setReadingTracker } from "./readingTime";
 import type {
   ProactiveHint,
   ReadingPreferences,
@@ -78,9 +80,11 @@ function restore() {
       span.replaceWith(document.createTextNode(original));
   boldNodes.length = 0;
 }
-function applyPreferences(value: ReadingPreferences) {
+function applyPreferencesInner(value: ReadingPreferences) {
   restore();
   preferences = value;
+  setContentLanguage(value.uiLanguage);
+  setReadingTracker(Boolean(value.trackingEnabled));
   if (value.enabled && monitor === undefined)
     monitor = setInterval(checkReadingExperience, 1000);
   if (!value.enabled && monitor !== undefined) {
@@ -165,6 +169,54 @@ async function refresh() {
 export function readingEnabled() {
   return preferences.enabled;
 }
+const ownNode = (node: Node) =>
+  node instanceof Element &&
+  (node.tagName.toLowerCase().startsWith("readhead-") ||
+    Boolean(
+      node.closest(
+        "readhead-overlay-root,readhead-highlight-editor,readhead-hint",
+      ),
+    ));
+const observer = new MutationObserver((records) => {
+  const relevant = records.some(
+    (record) =>
+      !ownNode(record.target) &&
+      (record.type === "characterData" ||
+        [...record.addedNodes, ...record.removedNodes].some(
+          (node) => !ownNode(node),
+        )),
+  );
+  if (!relevant) return;
+  if (!preferences.enabled) return;
+  clearTimeout(domTimer);
+  domTimer = setTimeout(() => applyPreferences(preferences), 350);
+});
+let domTimer: ReturnType<typeof setTimeout> | undefined;
+function observe() {
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+}
+function applyPreferences(value: ReadingPreferences) {
+  observer.disconnect();
+  try {
+    applyPreferencesInner(value);
+  } finally {
+    observe();
+  }
+}
+observe();
+setInterval(() => {
+  if (location.href !== pageUrl) {
+    pageUrl = location.href;
+    seen.clear();
+    dwell = 0;
+    hint.hidden = true;
+    void refresh();
+  }
+}, 1000);
 void refresh();
 chrome.runtime.onMessage.addListener((message: unknown, sender) => {
   if (
@@ -174,12 +226,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender) => {
     typeof message !== "object"
   )
     return false;
-  if (
-    "type" in message &&
-    message.type === "READING_PREFERENCES_CHANGED" &&
-    "value" in message
-  )
-    applyPreferences(message.value as ReadingPreferences);
+  if ("type" in message && message.type === "READING_PREFERENCES_CHANGED")
+    void refresh();
   return false;
 });
 for (const event of ["scroll", "pointerdown", "keydown"] as const)
@@ -201,11 +249,11 @@ function showHint(value: ProactiveHint, paragraph: string) {
   if (!value.has_suggestion || !value.hint) return;
   hint.replaceChildren();
   const title = document.createElement("strong");
-  title.textContent = "MỘT GỢI Ý NHỎ TỪ READHEAD";
+  title.textContent = contentText("MỘT GỢI Ý NHỎ TỪ READHEAD");
   const text = document.createElement("p");
   text.textContent = value.hint;
   const explain = document.createElement("button");
-  explain.textContent = "Giải thích đoạn này";
+  explain.textContent = contentText("Giải thích đoạn này");
   explain.addEventListener("click", () => {
     hint.hidden = true;
     void chrome.runtime
@@ -220,7 +268,7 @@ function showHint(value: ProactiveHint, paragraph: string) {
   const dismiss = document.createElement("button");
   dismiss.className = "dismiss";
   dismiss.textContent = "×";
-  dismiss.setAttribute("aria-label", "Bỏ qua gợi ý");
+  dismiss.setAttribute("aria-label", contentText("Bỏ qua gợi ý"));
   dismiss.addEventListener("click", () => {
     hint.hidden = true;
     cooldown = Date.now() + 300000;
@@ -232,8 +280,9 @@ function showHint(value: ProactiveHint, paragraph: string) {
   hint.append(title, text, explain, dismiss);
   if (value.insight) {
     const insight = document.createElement("small");
-    insight.textContent =
-      "Nguồn này có thể cần ôn thêm. Thử một bài quiz trong Side Panel nhé.";
+    insight.textContent = contentText(
+      "Nguồn này có thể cần ôn thêm. Thử một bài quiz trong Side Panel nhé.",
+    );
     hint.append(insight);
   }
   hint.hidden = false;

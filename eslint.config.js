@@ -6,6 +6,7 @@ export default tseslint.config(
   {
     ignores: [
       "dist-extension/**",
+      "dist-web/**",
       "readhead-extension/**",
       "node_modules/**",
       ".test-reports/**",

@@ -1,3 +1,5 @@
+import { accountResource } from "@/shared/services/ownedResource";
+import { submitSyncedMutation } from "@/shared/services/syncEngine";
 import { api } from "@/shared/services/apiClient";
 import { readSession } from "@/shared/services/session";
 import {
@@ -13,6 +15,8 @@ import {
 } from "@/shared/services/extensionPower";
 export interface ReadingPreferences {
   enabled: boolean;
+  uiLanguage?: "vi" | "en";
+  trackingEnabled?: boolean;
   accessibility: Settings["accessibility_profile"] | null;
   proactiveEnabled: boolean;
   dwellThreshold: number;
@@ -25,6 +29,7 @@ export interface ProactiveHint {
 async function preferences(
   url: string,
   existing?: Settings,
+  topUrl?: string,
 ): Promise<ReadingPreferences> {
   try {
     if (!(await readExtensionEnabled()))
@@ -35,13 +40,16 @@ async function preferences(
         dwellThreshold: 45,
       };
     const data =
-      existing || (await api<Envelope<Settings>>("/users/me/settings")).data;
+      existing || (await accountResource<Settings>("/users/me/settings"));
     const consent = await chrome.storage.session.get("rh_proactive_opt_in");
     const enabled =
       (await readExtensionEnabled()) &&
-      !domainBlocked(url, data.blacklisted_domains);
+      !domainBlocked(url, data.blacklisted_domains) &&
+      (!topUrl || !domainBlocked(topUrl, data.blacklisted_domains));
     return {
       enabled,
+      uiLanguage: data.ui_language,
+      trackingEnabled: enabled && !data.privacy_mode_enabled,
       accessibility: enabled ? data.accessibility_profile : null,
       proactiveEnabled:
         enabled &&
@@ -70,7 +78,7 @@ chrome.runtime.onMessage.addListener(
       typeof message !== "object" ||
       !("type" in message) ||
       sender.id !== chrome.runtime.id ||
-      sender.frameId !== 0 ||
+      !Number.isInteger(sender.frameId) ||
       sender.tab?.id === undefined ||
       !/^https?:\/\//.test(sender.url || "")
     )
@@ -78,12 +86,14 @@ chrome.runtime.onMessage.addListener(
     const tabId = sender.tab.id;
     const url = sender.url!;
     if (message.type === "READING_PREFERENCES") {
-      void preferences(url).then((value) => respond({ ok: true, value }));
+      void preferences(url, undefined, sender.tab?.url).then((value) =>
+        respond({ ok: true, value }),
+      );
       return true;
     }
     if (message.type === "READ_PAGE_HIGHLIGHTS") {
       void (async () => {
-        const prefs = await preferences(url);
+        const prefs = await preferences(url, undefined, sender.tab?.url);
         if (!prefs.enabled) return [];
         const records: Highlight[] = [];
         for (let page = 1; page <= 2; page += 1) {
@@ -95,14 +105,72 @@ chrome.runtime.onMessage.addListener(
         }
         return records
           .filter((item) => !item.is_deleted)
-          .map(({ id, highlighted_text, color }) => ({
+          .map(({ id, highlighted_text, color, user_note, version }) => ({
             id,
             highlighted_text,
             color,
+            user_note,
+            version,
           }));
       })()
         .then((value) => respond({ ok: true, value }))
         .catch(() => respond({ ok: true, value: [] }));
+      return true;
+    }
+    if (
+      message.type === "EDIT_PAGE_HIGHLIGHT" &&
+      "id" in message &&
+      typeof message.id === "string" &&
+      "version" in message &&
+      Number.isInteger(message.version) &&
+      "note" in message &&
+      typeof message.note === "string" &&
+      message.note.length <= 10000 &&
+      "color" in message &&
+      ["yellow", "green", "blue", "pink"].includes(String(message.color)) &&
+      "remove" in message &&
+      typeof message.remove === "boolean"
+    ) {
+      void (async () => {
+        const prefs = await preferences(url, undefined, sender.tab?.url);
+        if (!prefs.enabled) throw new Error("Trang bị chặn.");
+        const result = await api<Envelope<PageData<Highlight>>>(
+          `/reading/highlights?page_size=100&page_url=${encodeURIComponent(url)}`,
+        );
+        let records = result.data.items;
+        if (result.data.total_pages > 1)
+          records = records.concat(
+            (
+              await api<Envelope<PageData<Highlight>>>(
+                `/reading/highlights?page=2&page_size=100&page_url=${encodeURIComponent(url)}`,
+              )
+            ).data.items,
+          );
+        const mark = records.find(
+          (item) =>
+            item.id === message.id && item.page_url === url && !item.is_deleted,
+        );
+        if (!mark) throw new Error("Ghi chú không còn trên trang.");
+        await submitSyncedMutation({
+          entity_type: "highlight",
+          entity_id: mark.id,
+          base_version: Number(message.version),
+          action: message.remove ? "delete" : "update",
+          payload: message.remove
+            ? {}
+            : { user_note: message.note, color: message.color },
+        });
+      })()
+        .then(() => respond({ ok: true, value: null }))
+        .catch((error) =>
+          respond({
+            ok: false,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Không lưu được ghi chú.",
+          }),
+        );
       return true;
     }
     if (
@@ -121,10 +189,10 @@ chrome.runtime.onMessage.addListener(
         const session = await readSession();
         if (!session) return { has_suggestion: false };
         const tab = await chrome.tabs.get(tabId);
-        const prefs = await preferences(url);
+        const prefs = await preferences(url, undefined, sender.tab?.url);
         if (
           !tab.active ||
-          tab.url !== url ||
+          (sender.frameId === 0 && tab.url !== url) ||
           !prefs.proactiveEnabled ||
           dwell < prefs.dwellThreshold ||
           hasSensitiveText(paragraph) ||
@@ -146,6 +214,43 @@ chrome.runtime.onMessage.addListener(
       })()
         .then((value) => respond({ ok: true, value }))
         .catch(() => respond({ ok: true, value: { has_suggestion: false } }));
+      return true;
+    }
+    if (
+      message.type === "RECORD_READING_TIME" &&
+      sender.frameId === 0 &&
+      "pageUrl" in message &&
+      message.pageUrl === url &&
+      "seconds" in message &&
+      Number.isInteger(message.seconds) &&
+      Number(message.seconds) >= 10 &&
+      Number(message.seconds) <= 86400 &&
+      "title" in message &&
+      typeof message.title === "string" &&
+      message.title.length <= 500 &&
+      "id" in message &&
+      typeof message.id === "string" &&
+      /^[0-9a-f-]{36}$/.test(message.id)
+    ) {
+      void (async () => {
+        const prefs = await preferences(url, undefined, sender.tab?.url);
+        if (!prefs.trackingEnabled) return;
+        const key = `rh_visit_${message.id}`;
+        if ((await chrome.storage.session.get(key))[key]) return;
+        await chrome.storage.session.set({ [key]: Date.now() });
+        await api("/reading/history", {
+          method: "POST",
+          json: {
+            page_url: url,
+            page_title: message.title,
+            reading_time_seconds: message.seconds,
+          },
+        });
+      })()
+        .then(() => respond({ ok: true, value: null }))
+        .catch(() =>
+          respond({ ok: false, error: "Không lưu được thời gian đọc." }),
+        );
       return true;
     }
     if (message.type === "PROACTIVE_DISMISS") {
@@ -174,9 +279,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     return;
   if (changes.readhead_user_session) attempts.clear();
   void (async () => {
-    const settings = (await readExtensionEnabled())
-      ? await api<Envelope<Settings>>("/users/me/settings").catch(() => null)
-      : null;
     const tabs = await chrome.tabs.query({});
     return Promise.allSettled(
       tabs
@@ -184,19 +286,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
           (tab) => tab.id !== undefined && /^https?:\/\//.test(tab.url || ""),
         )
         .map(async (tab) => {
-          const value = settings
-            ? await preferences(tab.url!, settings.data)
-            : {
-                enabled: false,
-                accessibility: null,
-                proactiveEnabled: false,
-                dwellThreshold: 45,
-              };
-          await chrome.tabs.sendMessage(
-            tab.id!,
-            { type: "READING_PREFERENCES_CHANGED", value },
-            { frameId: 0 },
-          );
+          await chrome.tabs.sendMessage(tab.id!, {
+            type: "READING_PREFERENCES_CHANGED",
+          });
         }),
     );
   })();

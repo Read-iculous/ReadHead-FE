@@ -51,3 +51,13 @@ export function normalizeApiOrigin(value: string) {
 }
 export const streamUrlFor = (origin = API_ORIGIN) =>
   `${normalizeApiOrigin(origin)}${import.meta.env.VITE_AI_STREAM_ENDPOINT || "/api/v1/ai/stream"}`;
+/** ngrok free endpoints otherwise return an HTML warning to browser fetch.
+ * This header only selects the API response; it grants no access rights. */
+export function tunnelHeaders(origin: string): Record<string, string> {
+  const host = new URL(origin).hostname;
+  return ["ngrok-free.app", "ngrok-free.dev", "ngrok.app", "ngrok.io"].some(
+    (domain) => host.endsWith(`.${domain}`),
+  )
+    ? { "ngrok-skip-browser-warning": "true" }
+    : {};
+}

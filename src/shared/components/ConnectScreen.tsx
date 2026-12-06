@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import {
   ArrowRight,
   BookOpen,
@@ -15,8 +16,8 @@ import { API_ORIGIN, normalizeApiOrigin } from "@/shared/services/config";
 import type { Envelope, User } from "@/shared/types/api";
 import { Button } from "./ui/button";
 import { ErrorNotice } from "./ErrorNotice";
-
 export function ConnectScreen({ compact = false }: { compact?: boolean }) {
+  useInterfaceLanguage();
   const [mode, setMode] = useState<"new" | "restore">("new");
   const [name, setName] = useState("");
   const [userId, setUserId] = useState("");
@@ -24,7 +25,11 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // Retained across manual retries, so a lost response cannot create duplicates.
-  const setup = useRef<{ name: string; origin: string; id: string }>();
+  const setup = useRef<{
+    name: string;
+    origin: string;
+    id: string;
+  }>();
   async function connect(event: FormEvent) {
     event.preventDefault();
     setError(null);
@@ -35,7 +40,7 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
       if (mode === "new") {
         const fullName = name.trim();
         if (!fullName || fullName.length > 150)
-          throw new Error("Tên hiển thị cần từ 1 đến 150 ký tự.");
+          throw new Error(t("Tên hiển thị cần từ 1 đến 150 ký tự."));
         if (
           !setup.current ||
           setup.current.name !== fullName ||
@@ -56,7 +61,7 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
             id,
           )
         )
-          throw new Error("Mã hồ sơ phải là UUID hợp lệ.");
+          throw new Error(t("Mã hồ sơ phải là UUID hợp lệ."));
         user = (
           await api<Envelope<User>>("/users/me", {
             public: true,
@@ -79,7 +84,9 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
       setError(
         failure instanceof ApiError && failure.status === 404 && mode === "new"
           ? new Error(
-              "Máy chủ chưa hỗ trợ tạo hồ sơ bằng tên. Hãy cập nhật backend hoặc dùng mã hồ sơ đã có.",
+              t(
+                "Máy chủ chưa hỗ trợ tạo hồ sơ bằng tên. Hãy cập nhật backend hoặc dùng mã hồ sơ đã có.",
+              ),
             )
           : failure,
       );
@@ -90,7 +97,8 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
   return (
     <main className="connect-screen">
       <div className="eyebrow">
-        <span className="status-dot" /> KHÔNG GIAN ĐỌC CỦA BẠN
+        <span className="status-dot" />
+        {t("KHÔNG GIAN ĐỌC CỦA BẠN")}
       </div>
       <div className="hero-book">
         <BookOpen size={39} strokeWidth={1.4} />
@@ -98,30 +106,35 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
       </div>
       <h1>
         {compact ? (
-          "Bắt đầu cùng ReadHead"
+          t("Bắt đầu cùng ReadHead")
         ) : (
           <>
-            Đọc sâu hơn.
+            {t("Đọc sâu hơn.")}
             <br />
-            <span>Hiểu rõ hơn.</span>
+            <span>{t("Hiểu rõ hơn.")}</span>
           </>
         )}
       </h1>
       <p className="intro">
-        Một người bạn đồng hành nhỏ, giúp những bài đọc khó trở nên dễ hiểu.
+        {t(
+          "Một người bạn đồng hành nhỏ, giúp những bài đọc khó trở nên dễ hiểu.",
+        )}
       </p>
       <div className="feature-list">
         <span>
-          <ScanText size={16} /> Giải thích & tóm tắt
+          <ScanText size={16} />
+          {t("Giải thích & tóm tắt")}
         </span>
         <span>
-          <Languages size={16} /> Dịch theo ngữ cảnh
+          <Languages size={16} />
+          {t("Dịch theo ngữ cảnh")}
         </span>
         <span>
-          <LockKeyhole size={16} /> API key của riêng bạn
+          <LockKeyhole size={16} />
+          {t("API key của riêng bạn")}
         </span>
       </div>
-      <div className="segmented connect-modes" aria-label="Kết nối hồ sơ">
+      <div className="segmented connect-modes" aria-label={t("Kết nối hồ sơ")}>
         <button
           type="button"
           aria-pressed={mode === "new"}
@@ -131,7 +144,7 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
             setError(null);
           }}
         >
-          Người dùng mới
+          {t("Người dùng mới")}
         </button>
         <button
           type="button"
@@ -142,7 +155,7 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
             setError(null);
           }}
         >
-          Đã có hồ sơ
+          {t("Đã có hồ sơ")}
         </button>
       </div>
       <form onSubmit={(event) => void connect(event)} className="connect-form">
@@ -150,13 +163,13 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
           <>
             <label htmlFor="display-name">
               <UserRound size={16} />
-              Tên hiển thị
+              {t("Tên hiển thị")}
             </label>
             <input
               id="display-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Bạn muốn ReadHead gọi bạn là gì?"
+              placeholder={t("Bạn muốn ReadHead gọi bạn là gì?")}
               required
               maxLength={150}
               autoComplete="nickname"
@@ -167,13 +180,13 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
           <>
             <label htmlFor="user-id">
               <Fingerprint size={16} />
-              Mã hồ sơ (User ID)
+              {t("Mã hồ sơ (User ID)")}
             </label>
             <input
               id="user-id"
               value={userId}
               onChange={(event) => setUserId(event.target.value)}
-              placeholder="Dán mã hồ sơ của bạn"
+              placeholder={t("Dán mã hồ sơ của bạn")}
               required
               spellCheck={false}
               autoComplete="off"
@@ -183,7 +196,7 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
         )}
         <label htmlFor="readhead-server">
           <Server size={15} />
-          Máy chủ ReadHead
+          {t("Máy chủ ReadHead")}
         </label>
         <input
           id="readhead-server"
@@ -197,8 +210,9 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
           disabled={busy}
         />
         <p className="helper server-helper">
-          Dùng địa chỉ máy chủ do người chia sẻ cung cấp. localhost chỉ dùng
-          được trên máy đang chạy backend.
+          {t(
+            "Dùng địa chỉ máy chủ do người chia sẻ cung cấp. localhost chỉ dùng được trên máy đang chạy backend.",
+          )}
         </p>
         <ErrorNotice error={error} />
         <Button
@@ -211,16 +225,20 @@ export function ConnectScreen({ compact = false }: { compact?: boolean }) {
           className="w-full"
         >
           {busy
-            ? "Đang kết nối…"
+            ? t("Đang kết nối…")
             : mode === "new"
-              ? "Tạo hồ sơ & bắt đầu"
-              : "Kết nối hồ sơ"}
+              ? t("Tạo hồ sơ & bắt đầu")
+              : t("Kết nối hồ sơ")}
           <ArrowRight size={16} />
         </Button>
         <p className="helper">
           {mode === "new"
-            ? "Mỗi người có hồ sơ riêng, kể cả khi trùng tên. Kết nối được nhớ trên trình duyệt này."
-            : "Dùng đúng máy chủ đã tạo hồ sơ. Tên hiển thị không dùng để khôi phục dữ liệu."}
+            ? t(
+                "Mỗi người có hồ sơ riêng, kể cả khi trùng tên. Kết nối được nhớ trên trình duyệt này.",
+              )
+            : t(
+                "Dùng đúng máy chủ đã tạo hồ sơ. Tên hiển thị không dùng để khôi phục dữ liệu.",
+              )}
         </p>
       </form>
     </main>

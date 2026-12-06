@@ -16,7 +16,7 @@ Hồ sơ và địa chỉ máy chủ được nhớ trong `chrome.storage.local`
 Công tắc lớn trong popup áp dụng **trên trình duyệt hiện tại**, không đổi cài đặt của người khác trên backend:
 
 - Tắt: ẩn menu chọn văn bản và gợi ý, hoàn tác typography/highlights trên trang, khóa workspace và hủy các request AI phía client đang chạy.
-- Bật lại: khôi phục hỗ trợ theo thiết lập đã lưu; không tự gửi lại câu hỏi/quiz đã hủy. Chat draft trong bộ nhớ panel được giữ khi tạm dừng; việc đóng hẳn panel vẫn có giới hạn khôi phục draft như trước.
+- Bật lại: khôi phục hỗ trợ theo thiết lập đã lưu; không tự gửi lại câu hỏi/quiz đã hủy. Chat draft trong bộ nhớ panel được giữ khi tạm dừng; bản nháp thường được khôi phục từ máy khi mở lại đúng bài; bản nháp riêng tư chỉ ở bộ nhớ.
 - Trạng thái được nhớ sau khi khởi động lại Chrome. Công tắc không xóa hồ sơ, API key hoặc lịch sử đã lưu.
 
 ## Đổi trình duyệt hoặc mở lại hồ sơ cũ
@@ -52,4 +52,4 @@ Không cần build lại extension khi người dùng đổi địa chỉ server
 
 ## Kiểm tra đã thực hiện
 
-42 test frontend; 27 test backend tập trung; type-check/lint/build và Mypy app. Smoke Chromium dùng backend/provider fixture kiểm tra onboarding, server tùy chỉnh, tắt giữa SSE, hoàn tác kiểu chữ và khởi động lại browser để kiểm tra persistence. Hai hồ sơ trùng tên cũng đã được tạo/xác nhận settings và retry trên PostgreSQL thật, rồi xóa đúng các hồ sơ thử đó. Không gọi provider thật trong các kiểm tra này.
+Bộ kiểm thử gồm frontend unit/component, Chromium dùng fixture và backend tập trung; xem báo cáo lần chạy mới nhất thay vì coi số lượng cũ là bằng chứng cho bản mới. type-check/lint/build và Mypy app. Smoke Chromium dùng backend/provider fixture kiểm tra onboarding, server tùy chỉnh, tắt giữa SSE, hoàn tác kiểu chữ và khởi động lại browser để kiểm tra persistence. Hai hồ sơ trùng tên cũng đã được tạo/xác nhận settings và retry trên PostgreSQL thật, rồi xóa đúng các hồ sơ thử đó. Không gọi provider thật trong các kiểm tra này.

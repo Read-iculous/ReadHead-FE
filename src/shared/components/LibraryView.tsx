@@ -1,3 +1,5 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
+import { submitSyncedMutation } from "@/shared/services/syncEngine";
 import { lazy, Suspense, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -38,6 +40,7 @@ interface LibraryViewProps {
   selection?: string;
   privateMode: boolean;
   busy: boolean;
+  portal?: boolean;
   onResume: (conversation: Conversation) => Promise<void>;
   initialTab?: "conversations" | "highlights";
 }
@@ -46,9 +49,11 @@ export function LibraryView({
   selection,
   privateMode,
   busy,
+  portal = false,
   onResume,
   initialTab = "conversations",
 }: LibraryViewProps) {
+  useInterfaceLanguage();
   const [tab, setTab] = useState<"conversations" | "articles" | "highlights">(
     initialTab,
   );
@@ -74,6 +79,11 @@ export function LibraryView({
     title: string;
     description: string;
     path: string;
+    sync?: {
+      entity_type: "conversation" | "highlight";
+      entity_id: string;
+      base_version: number;
+    };
   } | null>(null);
   const [notice, setNotice] = useState("");
   const refresh = useRefreshResources();
@@ -111,19 +121,28 @@ export function LibraryView({
       };
     }) =>
       sync
-        ? api("/sync/push", {
-            method: "POST",
-            json: { mutations: [{ ...sync, action: "update", payload: json }] },
+        ? submitSyncedMutation({
+            ...sync,
+            action: method === "DELETE" ? "delete" : "update",
+            payload: json || {},
           })
         : api(path, { method, json }),
     onSuccess: (result) => {
       const outcome = result as
-        | { data?: { skipped_streaming?: number } }
+        | {
+            data?: {
+              skipped_streaming?: number;
+            };
+          }
         | undefined;
       setNotice(
         outcome?.data?.skipped_streaming
-          ? `Đã xóa. ${outcome.data.skipped_streaming} cuộc trò chuyện đang chạy được giữ lại.`
-          : "Đã cập nhật thư viện.",
+          ? t("Đã xóa. {{count}} cuộc trò chuyện đang chạy được giữ lại.", {
+              count: outcome.data.skipped_streaming,
+            })
+          : t(
+              "Đã ghi nhận thay đổi. Xem trạng thái đồng bộ để kiểm tra các mục đang chờ.",
+            ),
       );
       setConfirmation(null);
       setHighlight(null);
@@ -141,8 +160,9 @@ export function LibraryView({
   const conflictNotice = conflict ? (
     <div className="notice notice-error">
       <div>
-        Đoạn này vừa được sửa ở nơi khác. Bản nháp của bạn vẫn được giữ. Sao
-        chép nội dung cần giữ trước khi tải lại.
+        {t(
+          "Đoạn này vừa được sửa ở nơi khác. Bản nháp của bạn vẫn được giữ. Sao chép nội dung cần giữ trước khi tải lại.",
+        )}
         <button
           type="button"
           className="text-link block mt-2"
@@ -152,11 +172,13 @@ export function LibraryView({
             mutation.reset();
             void refresh();
             setNotice(
-              "Đã tải lại thư viện. Mở mục cần chỉnh sửa để xem bản mới nhất.",
+              t(
+                "Đã tải lại thư viện. Mở mục cần chỉnh sửa để xem bản mới nhất.",
+              ),
             );
           }}
         >
-          Đóng & tải bản mới
+          {t("Đóng & tải bản mới")}
         </button>
       </div>
     </div>
@@ -177,16 +199,16 @@ export function LibraryView({
   return (
     <main className="feature-page">
       <div className="feature-heading">
-        <p className="eyebrow">GIỮ LẠI ĐIỀU HỮU ÍCH</p>
-        <h1>Thư viện của bạn</h1>
-        <p>Trở lại cuộc trò chuyện, bài đọc và những ý đáng nhớ.</p>
+        <p className="eyebrow">{t("GIỮ LẠI ĐIỀU HỮU ÍCH")}</p>
+        <h1>{t("Thư viện của bạn")}</h1>
+        <p>{t("Trở lại cuộc trò chuyện, bài đọc và những ý đáng nhớ.")}</p>
       </div>
-      <div className="segmented" aria-label="Loại thư viện">
+      <div className="segmented" aria-label={t("Loại thư viện")}>
         {(
           [
-            ["conversations", "Hội thoại"],
-            ["articles", "Bài đã đọc"],
-            ["highlights", "Ghi chú"],
+            ["conversations", t("Hội thoại")],
+            ["articles", t("Bài đã đọc")],
+            ["highlights", t("Ghi chú")],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -219,14 +241,14 @@ export function LibraryView({
         >
           <Search size={16} />
           <input
-            aria-label="Tìm kiếm thư viện"
-            placeholder="Tìm theo tiêu đề…"
+            aria-label={t("Tìm kiếm thư viện")}
+            placeholder={t("Tìm theo tiêu đề…")}
             maxLength={255}
             value={draftSearch}
             onChange={(event) => setDraftSearch(event.target.value)}
           />
           <Button variant="ghost" size="small">
-            Tìm
+            {t("Tìm")}
           </Button>
         </form>
       ) : (
@@ -241,7 +263,7 @@ export function LibraryView({
                 setPage(1);
               }}
             />
-            Trang hiện tại
+            {t("Trang hiện tại")}
           </label>
           <Button
             size="small"
@@ -255,7 +277,7 @@ export function LibraryView({
             }}
           >
             <Bookmark size={13} />
-            Lưu đoạn chọn
+            {t("Lưu đoạn chọn")}
           </Button>
         </div>
       )}
@@ -270,23 +292,28 @@ export function LibraryView({
       )}
       {tab === "highlights" && !selection && (
         <p className="helper mb-3">
-          Chọn một đoạn trên bài viết → Hỏi AI để đưa đoạn đó vào Side Panel,
-          sau đó lưu tại đây.
+          {t(
+            "Chọn một đoạn trên bài viết → Hỏi AI để đưa đoạn đó vào Side Panel, sau đó lưu tại đây.",
+          )}
         </p>
       )}
       {active.isPending ? (
         <LoadingState />
       ) : active.data?.items.length === 0 ? (
         <EmptyState
-          title={search ? "Chưa tìm thấy kết quả" : "Một thư viện đang chờ bạn"}
+          title={
+            search ? t("Chưa tìm thấy kết quả") : t("Một thư viện đang chờ bạn")
+          }
           description={
             search
-              ? "Thử tìm bằng một từ khóa khác."
+              ? t("Thử tìm bằng một từ khóa khác.")
               : tab === "conversations"
-                ? "Những cuộc trò chuyện ngoài chế độ riêng tư sẽ xuất hiện ở đây."
+                ? t(
+                    "Những cuộc trò chuyện ngoài chế độ riêng tư sẽ xuất hiện ở đây.",
+                  )
                 : tab === "articles"
-                  ? "Dùng “Lưu bài đọc” trong tab Đọc để thêm bài viết."
-                  : "Lưu một đoạn văn và viết ghi chú để dễ tìm lại."
+                  ? t("Dùng “Lưu bài đọc” trong tab Đọc để thêm bài viết.")
+                  : t("Lưu một đoạn văn và viết ghi chú để dễ tìm lại.")
           }
         />
       ) : null}
@@ -316,7 +343,7 @@ export function LibraryView({
                 <Button
                   variant="ghost"
                   size="small"
-                  aria-label={`Đổi tên ${item.title}`}
+                  aria-label={t("Đổi tên {{title}}", { title: item.title })}
                   onClick={() => {
                     setRename(item);
                     setTitle(item.title);
@@ -324,18 +351,24 @@ export function LibraryView({
                   }}
                 >
                   <Pencil size={13} />
-                  Đổi tên
+                  {t("Đổi tên")}
                 </Button>
                 <Button
                   variant="ghost"
                   size="small"
-                  aria-label={`Xóa ${item.title}`}
+                  aria-label={t("Xóa {{title}}", { title: item.title })}
                   onClick={() =>
                     setConfirmation({
-                      title: "Xóa cuộc trò chuyện?",
-                      description:
+                      title: t("Xóa cuộc trò chuyện?"),
+                      description: t(
                         "Toàn bộ tin nhắn của cuộc trò chuyện này sẽ bị xóa.",
+                      ),
                       path: `/conversations/${item.id}`,
+                      sync: {
+                        entity_type: "conversation",
+                        entity_id: item.id,
+                        base_version: item.version,
+                      },
                     })
                   }
                 >
@@ -352,11 +385,11 @@ export function LibraryView({
               </SourceLink>
               <p className="helper mt-2">
                 {dateLabel(item.visited_at)} ·{" "}
-                {Math.round(item.reading_time_seconds / 60)} phút đọc
+                {Math.round(item.reading_time_seconds / 60)} {t("phút đọc")}
               </p>
               {item.cached_summary && (
                 <details>
-                  <summary>Tóm tắt đã lưu</summary>
+                  <summary>{t("Tóm tắt đã lưu")}</summary>
                   <p className="saved-summary">{item.cached_summary}</p>
                 </details>
               )}
@@ -378,7 +411,7 @@ export function LibraryView({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Sửa ghi chú"
+                    aria-label={t("Sửa ghi chú")}
                     onClick={() => {
                       setHighlight(item);
                       setNote(item.user_note || "");
@@ -391,13 +424,19 @@ export function LibraryView({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label="Xóa ghi chú"
+                    aria-label={t("Xóa ghi chú")}
                     onClick={() =>
                       setConfirmation({
-                        title: "Xóa đoạn đã lưu?",
-                        description:
+                        title: t("Xóa đoạn đã lưu?"),
+                        description: t(
                           "Đoạn trích và ghi chú đi kèm sẽ bị xóa khỏi thư viện.",
+                        ),
                         path: `/reading/highlights/${item.id}`,
+                        sync: {
+                          entity_type: "highlight",
+                          entity_id: item.id,
+                          base_version: item.version,
+                        },
                       })
                     }
                   >
@@ -425,18 +464,24 @@ export function LibraryView({
             setConfirmation({
               title:
                 tab === "articles"
-                  ? "Xóa toàn bộ lịch sử đọc?"
-                  : "Xóa tất cả hội thoại?",
+                  ? t("Xóa toàn bộ lịch sử đọc?")
+                  : t("Xóa tất cả hội thoại?"),
               description:
                 tab === "articles"
-                  ? "Lịch sử bài đọc sẽ bị xóa và địa chỉ nguồn trong hội thoại sẽ được ẩn. Ghi chú vẫn được giữ."
-                  : "Các hội thoại đang nhận phản hồi được giữ lại. Những hội thoại khác và tin nhắn sẽ bị xóa.",
+                  ? t(
+                      "Lịch sử bài đọc sẽ bị xóa và địa chỉ nguồn trong hội thoại sẽ được ẩn. Ghi chú vẫn được giữ.",
+                    )
+                  : t(
+                      "Các hội thoại đang nhận phản hồi được giữ lại. Những hội thoại khác và tin nhắn sẽ bị xóa.",
+                    ),
               path: tab === "articles" ? "/reading/history" : "/conversations",
             })
           }
         >
           <Trash2 size={13} />
-          {tab === "articles" ? "Xóa lịch sử đọc" : "Xóa tất cả hội thoại"}
+          {tab === "articles"
+            ? t("Xóa lịch sử đọc")
+            : t("Xóa tất cả hội thoại")}
         </Button>
       )}
       <ConfirmDialog
@@ -444,8 +489,10 @@ export function LibraryView({
         onOpenChange={(open) => {
           if (!open) setDetail(null);
         }}
-        title={detail?.title || "Cuộc trò chuyện"}
-        description="Xem lại nội dung đã lưu. Mở đúng bài viết để tiếp tục trò chuyện."
+        title={detail?.title || t("Cuộc trò chuyện")}
+        description={t(
+          "Xem lại nội dung đã lưu. Mở đúng bài viết để tiếp tục trò chuyện.",
+        )}
       >
         <SourceLink url={detail?.page_url || null} />
         <ErrorNotice error={messages.error || resume.error} />
@@ -453,14 +500,14 @@ export function LibraryView({
           <LoadingState />
         ) : messages.data?.items.length === 0 ? (
           <EmptyState
-            title="Chưa có tin nhắn"
-            description="Cuộc trò chuyện này chưa lưu nội dung."
+            title={t("Chưa có tin nhắn")}
+            description={t("Cuộc trò chuyện này chưa lưu nội dung.")}
           />
         ) : (
           messages.data?.items.map((item) => (
             <article className={`turn turn-${item.sender_role}`} key={item.id}>
               <p className="turn-label">
-                {item.sender_role === "user" ? "Bạn" : "ReadHead"}
+                {item.sender_role === "user" ? t("Bạn") : "ReadHead"}
               </p>
               <Suspense fallback={<p>{item.content}</p>}>
                 <Markdown text={item.content} />
@@ -488,13 +535,14 @@ export function LibraryView({
             detail.page_url !== pageUrl ||
             resume.isPending
           }
+          hidden={portal}
           onClick={() => detail && resume.mutate(detail)}
         >
-          {resume.isPending ? "Đang mở…" : "Tiếp tục ở tab hiện tại"}
+          {resume.isPending ? t("Đang mở…") : t("Tiếp tục ở tab hiện tại")}
         </Button>
         {privateMode && (
           <p className="helper mt-2">
-            Tắt chế độ riêng tư để tiếp tục hội thoại đã lưu.
+            {t("Tắt chế độ riêng tư để tiếp tục hội thoại đã lưu.")}
           </p>
         )}
       </ConfirmDialog>
@@ -503,8 +551,8 @@ export function LibraryView({
         onOpenChange={(open) => {
           if (!open) setRename(null);
         }}
-        title="Đổi tên hội thoại"
-        description="Đặt tên ngắn gọn để tìm lại dễ hơn."
+        title={t("Đổi tên hội thoại")}
+        description={t("Đặt tên ngắn gọn để tìm lại dễ hơn.")}
       >
         <form
           className="form-stack mt-4"
@@ -523,7 +571,7 @@ export function LibraryView({
               });
           }}
         >
-          <label htmlFor="conversation-title">Tên hội thoại</label>
+          <label htmlFor="conversation-title">{t("Tên hội thoại")}</label>
           {conflictNotice}
           <input
             id="conversation-title"
@@ -534,7 +582,7 @@ export function LibraryView({
           />
           <ErrorNotice error={mutation.error} />
           <Button disabled={!title.trim() || mutation.isPending}>
-            Lưu tên mới
+            {t("Lưu tên mới")}
           </Button>
         </form>
       </ConfirmDialog>
@@ -543,8 +591,12 @@ export function LibraryView({
         onOpenChange={(open) => {
           if (!open) setHighlight(null);
         }}
-        title={highlight === "new" ? "Lưu một ý đáng nhớ" : "Chỉnh sửa ghi chú"}
-        description="Ghi chú được lưu khi bạn chủ động chọn lưu, kể cả trong chế độ riêng tư."
+        title={
+          highlight === "new" ? t("Lưu một ý đáng nhớ") : t("Chỉnh sửa ghi chú")
+        }
+        description={t(
+          "Ghi chú được lưu khi bạn chủ động chọn lưu, kể cả trong chế độ riêng tư.",
+        )}
       >
         <form
           className="form-stack mt-4"
@@ -584,7 +636,7 @@ export function LibraryView({
               ? createSource.text
               : highlight?.highlighted_text}
           </blockquote>
-          <label htmlFor="highlight-note">Ghi chú của bạn</label>
+          <label htmlFor="highlight-note">{t("Ghi chú của bạn")}</label>
           {conflictNotice}
           <textarea
             id="highlight-note"
@@ -592,10 +644,10 @@ export function LibraryView({
             maxLength={10000}
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="Điều gì làm bạn chú ý?"
+            placeholder={t("Điều gì làm bạn chú ý?")}
           />
           <fieldset className="color-picker">
-            <legend>Màu đánh dấu</legend>
+            <legend>{t("Màu đánh dấu")}</legend>
             {(["yellow", "green", "blue", "pink"] as const).map((value) => (
               <label className={`color-swatch highlight-${value}`} key={value}>
                 <input
@@ -606,10 +658,10 @@ export function LibraryView({
                   onChange={() => setColor(value)}
                   aria-label={
                     {
-                      yellow: "Vàng",
-                      green: "Xanh lá",
-                      blue: "Xanh dương",
-                      pink: "Hồng",
+                      yellow: t("Vàng"),
+                      green: t("Xanh lá"),
+                      blue: t("Xanh dương"),
+                      pink: t("Hồng"),
                     }[value]
                   }
                 />
@@ -617,7 +669,7 @@ export function LibraryView({
             ))}
           </fieldset>
           <ErrorNotice error={mutation.error} />
-          <Button disabled={mutation.isPending}>Lưu ghi chú</Button>
+          <Button disabled={mutation.isPending}>{t("Lưu ghi chú")}</Button>
         </form>
       </ConfirmDialog>
       <ConfirmDialog
@@ -625,23 +677,27 @@ export function LibraryView({
         onOpenChange={(open) => {
           if (!open) setConfirmation(null);
         }}
-        title={confirmation?.title || "Xác nhận"}
+        title={confirmation?.title || t("Xác nhận")}
         description={confirmation?.description || ""}
       >
         <ErrorNotice error={mutation.error} />
         <div className="dialog-actions">
           <Button variant="outline" onClick={() => setConfirmation(null)}>
-            Hủy
+            {t("Hủy")}
           </Button>
           <Button
             variant="destructive"
             disabled={mutation.isPending}
             onClick={() =>
               confirmation &&
-              mutation.mutate({ path: confirmation.path, method: "DELETE" })
+              mutation.mutate({
+                path: confirmation.path,
+                method: "DELETE",
+                sync: confirmation.sync,
+              })
             }
           >
-            Xác nhận xóa
+            {t("Xác nhận xóa")}
           </Button>
         </div>
       </ConfirmDialog>

@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -15,6 +16,7 @@ export function ConfirmDialog({
   description,
   children,
 }: ConfirmDialogProps) {
+  useInterfaceLanguage();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -26,7 +28,7 @@ export function ConfirmDialog({
           <Dialog.Description className="muted text-sm mt-2">
             {description}
           </Dialog.Description>
-          <Dialog.Close className="dialog-close" aria-label="Đóng">
+          <Dialog.Close className="dialog-close" aria-label={t("Đóng")}>
             <X size={18} />
           </Dialog.Close>
           {children}

@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Settings2, ShieldCheck } from "lucide-react";
 import { AppProvider } from "@/shared/components/AppProvider";
@@ -10,8 +11,8 @@ import { openOptions } from "@/shared/services/extension";
 import { useState } from "react";
 import { api } from "@/shared/services/apiClient";
 import { Toggle } from "@/shared/components/SettingsPanels";
-
 function Popup() {
+  useInterfaceLanguage();
   const account = useAccount();
   const origin = useAuthStore((state) => state.session?.apiOrigin);
   const client = useQueryClient();
@@ -41,7 +42,9 @@ function Popup() {
   const health = useQuery({
     queryKey: ["health", origin],
     queryFn: () =>
-      api<{ status: string }>("/health", { public: true, apiOrigin: origin }),
+      api<{
+        status: string;
+      }>("/health", { public: true, apiOrigin: origin }),
   });
   async function openPanel() {
     try {
@@ -53,7 +56,7 @@ function Popup() {
     } catch {
       setError(
         new Error(
-          "Không mở được Side Panel. Thử phím Ctrl+Shift+Y trên bài đọc.",
+          t("Không mở được Side Panel. Thử phím Ctrl+Shift+Y trên bài đọc."),
         ),
       );
     }
@@ -64,36 +67,37 @@ function Popup() {
         className="eyebrow truncate"
         title={account.user.data?.full_name || undefined}
       >
-        CHÀO {account.user.data?.full_name?.toLocaleUpperCase("vi") || "BẠN"}
+        {t("CHÀO")}{" "}
+        {account.user.data?.full_name?.toLocaleUpperCase("vi") || t("BẠN")}
       </p>
-      <h1>Đọc theo cách của bạn.</h1>
+      <h1>{t("Đọc theo cách của bạn.")}</h1>
       <div className="popup-status">
         <span
           className={health.isError ? "status-dot offline" : "status-dot"}
         />
         <span>
           {health.isPending
-            ? "Đang kiểm tra kết nối…"
+            ? t("Đang kiểm tra kết nối…")
             : health.isError
-              ? "Backend chưa sẵn sàng"
+              ? t("Backend chưa sẵn sàng")
               : health.data?.status === "degraded"
-                ? "Kết nối hạn chế"
-                : "Đã kết nối backend"}
+                ? t("Kết nối hạn chế")
+                : t("Đã kết nối backend")}
         </span>
       </div>
       <div className="popup-provider">
         <ShieldCheck size={18} />
         <span>
-          {account.settings.data?.default_provider || "Chưa chọn provider"}
+          {account.settings.data?.default_provider || t("Chưa chọn provider")}
           <small>
             {account.settings.data?.default_model ||
-              "Thêm API key trong cài đặt"}
+              t("Thêm API key trong cài đặt")}
           </small>
         </span>
       </div>
       <Toggle
-        label="Đọc riêng tư"
-        description="Không lưu hội thoại vào lịch sử."
+        label={t("Đọc riêng tư")}
+        description={t("Không lưu hội thoại vào lịch sử.")}
         checked={Boolean(account.settings.data?.privacy_mode_enabled)}
         disabled={!account.settings.data || preferences.isPending}
         onChange={(checked) => preferences.mutate(checked)}
@@ -104,20 +108,22 @@ function Popup() {
         }
       />
       <Button className="w-full" onClick={() => void openPanel()}>
-        Mở Side Panel
+        {t("Mở Side Panel")}
         <ArrowRight size={16} />
       </Button>
       <Button variant="ghost" className="w-full mt-2" onClick={openOptions}>
         <Settings2 size={15} />
-        Cài đặt & API key
+        {t("Cài đặt & API key")}
       </Button>
       <p className="helper text-center mt-3">
-        Phím tắt <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>
+        {t("Phím tắt")}
+        <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Y</kbd>
       </p>
     </main>
   );
 }
 export default function PopupApp() {
+  useInterfaceLanguage();
   return (
     <AppProvider surface="popup">
       <Popup />

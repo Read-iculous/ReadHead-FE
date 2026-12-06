@@ -22,3 +22,11 @@ thử tin cậy; tên hiển thị không thay thế xác thực cho dịch vụ
 
 Nâng cấp từ bản cũ: lưu mã hồ sơ trước khi Reload extension. Nạp bản
 mới rồi tải lại bài viết. Không cần cài Python/DB trên máy người nhận.
+
+Bổ sung 06/12/2026: chọn Tiếng Việt/English trên đầu giao diện.
+Bản nháp và bài quiz thường được khôi phục trên máy khi mở lại đúng bài.
+Bản nháp riêng tư chỉ giữ trong bộ nhớ. Chỉnh sửa đang chờ được hiển thị
+ở trạng thái Đồng bộ; khi có mạng, chỉ các thay đổi dữ liệu được đồng bộ,
+không tự gửi lại yêu cầu AI. Giữ máy chủ và tunnel hoạt động để dùng từ xa.
+Tunnel cần hỗ trợ SSE; Cloudflare Quick Tunnel không hỗ trợ giao thức này.
+PDF/OCR và ML chưa có trong bản dùng thử.

@@ -1,3 +1,4 @@
+import { dataScope, purgeLocalData } from "./localData";
 import { isExtension } from "./config";
 
 export const SESSION_KEY = "readhead_user_session";
@@ -10,7 +11,18 @@ const SESSION_EVENT = "readhead:session";
 let previewSession: LocalSession | null = null;
 
 export async function readSession(): Promise<LocalSession | null> {
-  if (!isExtension()) return previewSession;
+  if (!isExtension()) {
+    if (location.pathname.startsWith("/portal")) {
+      try {
+        return JSON.parse(
+          localStorage.getItem(SESSION_KEY) || "null",
+        ) as LocalSession | null;
+      } catch {
+        return null;
+      }
+    }
+    return previewSession;
+  }
   const local = await chrome.storage.local.get(SESSION_KEY);
   const values = local[SESSION_KEY]
     ? local
@@ -52,6 +64,10 @@ async function writeSessionUnlocked(
     }
   } else {
     previewSession = session;
+    if (location.pathname.startsWith("/portal")) {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+    }
     window.dispatchEvent(new Event(SESSION_EVENT));
   }
 }
@@ -83,14 +99,20 @@ export async function clearSession(expectedIdentity?: string): Promise<void> {
       (await readSession())?.identity !== expectedIdentity
     )
       return;
+    const previous = await readSession();
     await writeSessionUnlocked(null);
+    if (previous) await purgeLocalData(dataScope(previous));
   });
 }
 
 export function subscribeSession(listener: () => void): () => void {
   if (!isExtension()) {
     window.addEventListener(SESSION_EVENT, listener);
-    return () => window.removeEventListener(SESSION_EVENT, listener);
+    window.addEventListener("storage", listener);
+    return () => {
+      window.removeEventListener(SESSION_EVENT, listener);
+      window.removeEventListener("storage", listener);
+    };
   }
   const changed = (
     changes: Record<string, chrome.storage.StorageChange>,

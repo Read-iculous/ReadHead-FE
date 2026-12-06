@@ -153,3 +153,5 @@ dist-extension/
 .test-reports/
 readhead-extension.zip
 readhead-extension/
+
+dist-web/
