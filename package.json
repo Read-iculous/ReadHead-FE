@@ -18,6 +18,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:extension": "npm run build && node scripts/smoke-extension.mjs",
     "format": "prettier --write src *.ts *.js *.json",
     "format:check": "prettier --check src *.ts *.js *.json"
   },
@@ -30,6 +31,7 @@
   "devDependencies": {
     "@crxjs/vite-plugin": "3.0.0",
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "@testing-library/react": "16.3.0",
     "@testing-library/user-event": "14.6.1",
     "@types/chrome": "0.1.32",

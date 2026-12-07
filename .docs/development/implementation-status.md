@@ -59,6 +59,6 @@ Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **
 - `npm run build` → `dist-extension/` (load unpacked). *(FE-01 scaffold: verified; old build behavior pending port)*
 - `npm run build:web` → `dist-web/` (single SPA entry); `npm run dev:web` / `npm run preview:web` → port 5174. *(FE-01 scaffold: route skeletons per Spec v2)*
 - `npm run type-check`, `npm run lint`, `npm test`. *(FE-01 scaffold: verified green)*
-- `npm run test:extension` — not re-created yet (old Chromium smoke script lives on the backup branch; returns with FE-23/FE-32).
+- `npm run test:extension` — **E2E scaffold smoke on real Chromium** (Playwright 1.65, bundled `chromium` channel; branded Chrome ≥137 ignores `--load-extension`, so the bundled build is required). Verifies: SW registers as module + reads manifest, extension ID assigned (0 manifest errors), popup/sidepanel mount with zero console/page errors; screenshots in `.test-reports/`. Full behavior fixtures return with FE-23/FE-32.
 
 See [installation and usage](../huong-dan-cai-dat-va-su-dung.md), [shared backend](shared-backend-and-onboarding.md), [backend contract](../api/extension-backend-contract.md).

@@ -13,10 +13,13 @@
 | `npm run type-check` | TypeScript strict check (`tsc --noEmit`) |
 | `npm run lint` | ESLint 10 flat config + React Hooks rules |
 | `npm test` / `npm run test:watch` | Vitest (jsdom) regression tests |
+| `npm run test:extension` | E2E scaffold smoke — builds, then loads `dist-extension/` in real Chromium (Playwright) and checks SW + popup/sidepanel mounts |
 | `npm run format` / `npm run format:check` | Prettier on source/config |
 | `npm run preview` | Preview the extension build output; not an extension installation |
 
 See [quickstart](extension-quickstart.md) for browser setup and backend local User ID configuration.
+
+> **Browser note**: `test:extension` uses the Playwright-bundled Chromium (`channel: "chromium"`) because branded Chrome/Edge ≥137 ignores the `--load-extension` flag. `SMOKE_HEADED=1` runs headed; `SMOKE_CHANNEL=chrome` forces system Chrome (will fail to load the extension on modern branded builds).
 
 ## Preview URLs
 
