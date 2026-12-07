@@ -1,5 +1,5 @@
 /**
- * ReadHead content script entry (FE-07 + FE-08).
+ * ReadHead content script entry (FE-07 + FE-08 + FE-09).
  *
  * Declared in the manifest for http(s) pages with `all_frames` + `document_idle`.
  * FE-07 stack:
@@ -15,8 +15,27 @@
  *    and re-extract + broadcast PAGE_CONTENT_EXTRACTED automatically
  *  - answers EXTRACT_PAGE_CONTENT requests from the Side Panel
  *  - cross-origin/sandboxed frames skip auto-extraction (guidance path)
+ * FE-09 stack:
+ *  - AccessibilityRenderer: OpenDyslexic + bionic + line-height presets,
+ *    driven by the LOCAL-FIRST `readhead_accessibility` prefs store —
+ *    `chrome.storage.onChanged` applies toggles instantly in every open
+ *    tab with zero BE dependency; self-heal cleans orphans at boot; SPA
+ *    navigation reverts + re-applies after a 300ms DOM settle.
  */
 import { extractArticle, isCrossOriginFrame, type ExtractionOutcome } from "./DOMExtractor";
+import {
+  AccessibilityRenderer,
+  isBlacklistedHost,
+  isCanvasOrIframeFirst,
+} from "./AccessibilityRenderer";
+import {
+  getAccessibilityPrefs,
+  isProfileInert,
+  profilesEqual,
+  subscribeAccessibilityPrefs,
+} from "@shared/services/accessibilityPrefs";
+import type { AccessibilityProfile } from "@/shared/types/settings";
+import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
@@ -34,6 +53,56 @@ let menu: FloatingMenuController | null = null;
 let cachedTabId: number | null = null;
 /** Last good extraction — re-broadcast on EXTRACT_PAGE_CONTENT requests. */
 let cachedExtraction: ExtractionOutcome | null = null;
+
+// ---------------------------------------------------------------------------
+// FE-09: accessibility rendering (local-first, storage-event driven)
+// ---------------------------------------------------------------------------
+
+const renderer = new AccessibilityRenderer();
+/** Currently rendered profile — the change-detection baseline. */
+let renderedProfile: AccessibilityProfile | null = null;
+/** SPA settle timer for revert → re-apply cycles. */
+let a11ySettleTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Domain gate: blacklisted hosts (from the cached BE settings, FE-05) and
+ * canvas/iframe-first pages get ZERO typography mutation.
+ */
+async function isTypographyGated(): Promise<boolean> {
+  if (isCanvasOrIframeFirst(document)) return true;
+  try {
+    const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
+      STORAGE_KEYS.settings,
+    );
+    const patterns = cached?.blacklisted_domains ?? [];
+    if (patterns.length === 0) return false;
+    return isBlacklistedHost(location.hostname, patterns);
+  } catch {
+    return false; // fail open — the profile itself still applies
+  }
+}
+
+/** Apply the current local profile, honoring the gates. Idempotent. */
+async function syncAccessibility(force = false): Promise<void> {
+  const profile = await getAccessibilityPrefs();
+  if (!force && renderedProfile !== null && profilesEqual(profile, renderedProfile)) return;
+  renderedProfile = profile;
+
+  if (isProfileInert(profile) || (await isTypographyGated())) {
+    renderer.revert();
+    return;
+  }
+  renderer.apply(profile);
+}
+
+function startAccessibility(): void {
+  // Self-heal FIRST: clean any orphaned data-rh-* state from a previous
+  // extension generation before applying fresh typography (§10.2).
+  renderer.selfHeal();
+
+  subscribeAccessibilityPrefs(() => void syncAccessibility(true));
+  void syncAccessibility(true);
+}
 
 /** Ask the worker for this frame's tab id (content scripts can't read it). */
 async function resolveTabId(): Promise<number | null> {
@@ -108,10 +177,17 @@ function init(): void {
 
   // FE-08: SPA navigation — dismiss stale bubble, notify the worker and
   // re-extract within the 250ms debounce of the interceptor itself.
+  // FE-09: typography reverts immediately (stale anchors) and re-applies
+  // after a 300ms DOM settle, so bionic never wraps around React's
+  // mid-reconciliation nodes.
   installSpaInterceptor({
     onUrlChange: (url) => {
       menu?.dismiss();
       cachedExtraction = null;
+      renderer.revert();
+      renderedProfile = null;
+      clearTimeout(a11ySettleTimer);
+      a11ySettleTimer = setTimeout(() => void syncAccessibility(true), 300);
       void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url, title: document.title || null });
       void extractAndBroadcast();
     },
@@ -134,9 +210,12 @@ function init(): void {
   });
   void extractAndBroadcast();
 
+  // FE-09: local-first accessibility rendering (self-heal + subscribe).
+  startAccessibility();
+
   window.addEventListener("blur", () => menu?.dismiss(), true);
 
-  console.debug("[ReadHead] floating action menu + extractor ready (FE-07/FE-08)");
+  console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09)");
 }
 
 /** Extract now (if possible) and broadcast the payload to the Side Panel. */

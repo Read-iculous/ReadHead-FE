@@ -15,6 +15,8 @@
 export const STORAGE_KEYS = {
   auth: "readhead_auth",
   settings: "readhead_settings",
+  /** FE-09 local-first accessibility profile (applies with zero BE dependency). */
+  accessibility: "readhead_accessibility",
   tabContext: "readhead_tabcontext",
   /** Per-tab article DOM-snapshot cache: `readhead.article.<tabKey>`. */
   articlePrefix: "readhead.article.",

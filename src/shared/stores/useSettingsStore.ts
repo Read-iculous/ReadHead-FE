@@ -14,6 +14,7 @@ import type { Settings, SettingsPatch } from "@/shared/types/settings";
 import { ApiError, api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { setAccessibilityPrefs } from "@/shared/services/accessibilityPrefs";
 
 /** Thrown when a protected write happens without a session (Auth Gate). */
 export class AuthRequiredError extends Error {
@@ -60,6 +61,9 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       const settings = await api<Settings>("/users/me/settings");
       set({ settings, error: null });
       await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
+      // FE-09: mirror the server's accessibility profile into the local-first
+      // prefs store so content scripts pick it up without any session/BE.
+      await setAccessibilityPrefs(settings.accessibility_profile);
     } catch (error) {
       // Keep serving the cache on network failure; surface for a banner.
       set({ error });
@@ -81,6 +85,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       });
       set({ settings, error: null });
       await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
+      // FE-09: a successful PATCH is the BE-confirmed truth — mirror it.
+      await setAccessibilityPrefs(settings.accessibility_profile);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && error.code === "SETTINGS_VERSION_CONFLICT") {
         // Adopt the server record (if the backend attached one) so the next
@@ -96,7 +102,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       set({ isLoading: false });
     }
   },
-
   clear: async () => {
     set({ settings: null, error: null });
     await getStorageAdapter().remove(STORAGE_KEYS.settings);
