@@ -1,13 +1,14 @@
 import { contentText } from "./labels";
 import { readingSeconds, consumeReadingSeconds } from "./readingTime";
-import { locateText } from "./textAnchor";
-import { Readability } from "@mozilla/readability";
+import { extractArticle, revealLocally } from "./pageContent";
+import { initBubbleChat } from "./bubbleChat";
+import { registerCitationRevealer, registerPageExtractor } from "@/shared/services/extension";
 import {
   onReadingAvailabilityChange,
   readingEnabled,
 } from "./readingExperience";
 import type { PageContent, Result } from "@/shared/types/messages";
-import { truncateUtf8, utf8Size } from "@/shared/services/utf8";
+import { truncateUtf8 } from "@/shared/services/utf8";
 
 const root = document.createElement("readhead-overlay-root");
 root.style.cssText =
@@ -156,11 +157,11 @@ chrome.runtime.onMessage.addListener(
     }
     if (message.type === "REVEAL_CITATION") {
       const value = message as { pageUrl?: string; text?: string };
-      const range =
-        value.pageUrl === location.href && typeof value.text === "string"
-          ? locateText(value.text)
-          : null;
-      if (!range) {
+      const revealed =
+        typeof value.pageUrl === "string" && typeof value.text === "string"
+          ? revealLocally(value.pageUrl, value.text)
+          : false;
+      if (!revealed) {
         respond({
           ok: false,
           error:
@@ -168,57 +169,11 @@ chrome.runtime.onMessage.addListener(
         });
         return false;
       }
-      range.startContainer.parentElement?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
       respond({ ok: true, value: null as unknown as PageContent });
       return false;
     }
     try {
-      const article = new Readability(
-        document.cloneNode(true) as Document,
-      ).parse();
-      const parsed = article?.content
-        ? new DOMParser().parseFromString(article.content, "text/html")
-        : null;
-      const paragraphs = parsed
-        ? Array.from(parsed.querySelectorAll("p,h1,h2,h3,li,blockquote,pre"))
-            .map((node) => node.textContent?.trim())
-            .filter(Boolean)
-            .join("\n")
-        : "";
-      const raw =
-        paragraphs ||
-        article?.textContent?.trim() ||
-        Array.from(document.querySelectorAll("article p, main p"))
-          .map((node) => node.textContent?.trim())
-          .filter(Boolean)
-          .join("\n");
-      if (!raw) {
-        respond({
-          ok: false,
-          error:
-            "Chưa tìm thấy nội dung bài viết. Hãy chọn đoạn văn trên trang.",
-        });
-        return false;
-      }
-      respond({
-        ok: true,
-        value: {
-          url: location.href,
-          title: article?.title || document.title,
-          text: truncateUtf8(raw, 102400),
-          selection: truncateUtf8(
-            window.getSelection()?.toString().trim() || "",
-            10000,
-          ),
-          truncated: utf8Size(raw) > 102400,
-        },
-      });
+      respond({ ok: true, value: extractArticle() });
     } catch {
       respond({
         ok: false,
@@ -229,3 +184,10 @@ chrome.runtime.onMessage.addListener(
     return false;
   },
 );
+
+// FE-36: shared surfaces for the in-page bubble chat (same bundle, so both
+// features reuse one extraction/anchor implementation and one gate).
+registerPageExtractor(extractArticle);
+registerCitationRevealer(revealLocally);
+initBubbleChat();
+

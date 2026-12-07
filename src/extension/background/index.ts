@@ -1,9 +1,11 @@
 import { flushSync } from "@/shared/services/syncEngine";
+import { streamAI } from "@/shared/services/sseStreamReader";
 import type {
   PendingAction,
   Result,
   TabContext,
 } from "@/shared/types/messages";
+import type { StreamRequest } from "@/shared/types/api";
 import "./readingExperience";
 import {
   cachedExtensionEnabled,
@@ -122,6 +124,25 @@ chrome.runtime.onMessage.addListener(
       return true;
     }
     if (
+      message.type === "GET_TAB_CONTEXT" &&
+      sender.id === chrome.runtime.id &&
+      sender.tab?.id !== undefined &&
+      !("tabId" in message)
+    ) {
+      // FE-36 bubble mode: a content script asking for its own tab context.
+      // The tab always comes from the verified sender — a content script can
+      // never request another tab's context.
+      void contextFor(sender.tab.id)
+        .then((value) => respond({ ok: true, value }))
+        .catch(() =>
+          respond({
+            ok: false,
+            error: "Không đọc được tab này. Hãy mở bài viết rồi thử lại.",
+          }),
+        );
+      return true;
+    }
+    if (
       message.type === "READHEAD_ACTION" &&
       sender.id === chrome.runtime.id &&
       Number.isInteger(sender.frameId) &&
@@ -196,6 +217,60 @@ chrome.runtime.onMessage.addListener(
     return false;
   },
 );
+
+// FE-36 bubble mode: content scripts cannot open SSE connections to the API
+// origin (page-context fetch), so the bubble streams through this worker via
+// a Port. The sender must be a same-extension content script; aborts come as
+// messages and a disconnected port always cancels the stream.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "RH_BUBBLE_STREAM") return;
+  if (
+    port.sender?.id !== chrome.runtime.id ||
+    port.sender.tab?.id === undefined
+  ) {
+    port.disconnect();
+    return;
+  }
+  const controller = new AbortController();
+  let request: StreamRequest | null = null;
+  port.onMessage.addListener((message: unknown) => {
+    if (!message || typeof message !== "object") return;
+    if (
+      (message as { type?: string }).type === "RH_BUBBLE_STREAM_ABORT"
+    )
+      controller.abort();
+    if (
+      (message as { type?: string }).type === "RH_BUBBLE_STREAM_START" &&
+      "request" in message
+    ) {
+      request = (message as { request: StreamRequest }).request;
+      void streamAI(request, controller.signal, (event) => {
+        try {
+          port.postMessage({ event });
+        } catch {
+          controller.abort();
+        }
+      }).catch((failure: unknown) => {
+        try {
+          port.postMessage({
+            event: {
+              type: "error",
+              data: {
+                detail:
+                  failure instanceof Error
+                    ? failure.message
+                    : "Không nhận được phản hồi.",
+              },
+            },
+          });
+        } catch {
+          // Port already gone; nothing to deliver.
+        }
+      });
+    }
+  });
+  port.onDisconnect.addListener(() => controller.abort());
+});
 
 const syncWhenEnabled = async () => {
   if (await readExtensionEnabled()) await flushSync().catch(() => undefined);

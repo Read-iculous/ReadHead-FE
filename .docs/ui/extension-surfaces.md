@@ -99,6 +99,16 @@ The popover attached to a saved `<mark>` highlight (Feature I, FE-19) exposes th
 - **Per-page limit**: The page has a **200-highlight limit** (`422 VALIDATION_ERROR` on the 201st). As the user approaches the limit the popover shows a counter warning ("~N highlights left on this page"); at the limit, creation is blocked with the limit message.
 - **Privacy Mode label**: While Privacy Mode is ON, the popover shows a small "Privacy Mode" tag — saved highlights are still explicit user actions (they persist), but new context (history logging) is not recorded.
 
+### 2.4 Messenger Chat Bubble ("bubble" display mode, FE-36, Live)
+- **Activation**: shown only when the device display mode is `bubble` (§7.3.2) **and** reading is available on the page (extension enabled, domain not blacklisted) — the same gate as the selection toolbar (§2.1). Renders **only in the top frame**; iframes never show a duplicate FAB.
+- **Anatomy**: a floating round action button (bottom-right, closed shadow DOM, own scoped CSS — the content script has no Tailwind) that toggles a compact chat panel: header (page title + close), message list, composer (Enter sends, Shift+Enter newline) and an ephemeral-chat hint.
+- **Streaming via the service worker**: content scripts cannot open SSE connections to the API origin in MV3 (page-context fetch), so the panel streams over a `RH_BUBBLE_STREAM` Port through the background worker; disconnecting the port always aborts the stream. The **Stop** button (composer turns red while streaming) sends an abort message.
+- **Selection-aware**: the text selected at send time is sent as `selected_text` (page content omitted), mirroring the side panel's selection behavior; with no selection the extracted article is sent.
+- **Ephemeral by design**: the bubble conversation is **never persisted server-side** — each request carries `ephemeral_history` (last 10 turns, 15 KB cap), exactly like Privacy Mode on the side panel. History lives only in the open panel's memory; closing the panel or navigating away discards it.
+- **Sensitive-data pre-flight (Feature H)**: the same local `hasSensitiveText` heuristic runs before every send (default `data_protection_mode` is ON) and blocks with an explanatory message instead of a modal confirm.
+- **Citations**: assistant turns render numbered *"Nguồn N"* chips; clicking a chip scrolls to and selects the cited snippet in place (shared anchor implementation with the selection toolbar, §2.1).
+- **Page-change guard**: if the URL changes between context resolution and extraction, the send fails closed with *"Trang đã thay đổi. Hãy thử lại."*
+
 ---
 
 ## 3. Chrome Side Panel UI (Primary Workspace)
@@ -275,7 +285,16 @@ The tab contains exactly the following items (domain **blacklist only** — Read
   - **Gaze tracking toggle** (`gaze_assist_enabled`, default OFF, labelled "coming soon"): preference stored now for the planned client-side ONNX gaze feature (ADR-18, GZ-001..009); no behavioral effect while the feature is unshipped.
   - A helper note reminds that **Privacy Mode and the domain blacklist are still respected** — these toggles only add user control, never weaken privacy gates.
 
+### 7.3.2 Display modes — Side Panel ↔ Chat bubble (FE-36, Live)
+- The reading workspace has **two display modes**, selectable **1 of 2, never simultaneous**:
+  - **`sidepanel`** (default): the classic Chrome side panel workspace (§3).
+  - **`bubble`**: a messenger-style chat bubble overlaid on the article page (§2.4).
+- **Quick switch in the Action Popup**: a *"Kiểu hiển thị"* segmented control (`Side Panel` / `Bong bóng chat`) persists the choice to device-local `chrome.storage.local` (`rh_display_mode`) — **a device presentation preference, intentionally not part of the cloud settings sync**. Switching to *Side Panel* opens the panel immediately (popup click = user gesture); switching to *Bubble* shows the FAB on article pages without further action.
+- **Mode change is reactive**: content scripts listen to `chrome.storage.onChanged`, so toggling the popup updates open tabs live — no reload required.
+- The bubble obeys the same gates as every in-page surface: **reading availability** (extension toggle, domain blacklist → hidden), and Privacy Mode has no bearing on the mode itself (the bubble chat is ephemeral regardless — see §2.4).
+
 ### 7.4 Action Popup
+- **Display-style switch (FE-36, Live)**: segmented control *"Kiểu hiển thị"* — `Side Panel` / `Bong bóng chat` — writes the device-local display mode (see §7.3.2); choosing *Side Panel* also opens the panel right away.
 - **First-open loading state**: while the popup hydrates on open (auth/session state, settings, usage fetch in flight), it renders a **compact loading state** — skeleton rows where the status/badges/toggles will appear, never blank areas or stale-looking default values. The loading state is brief and bounded: as soon as the local stores resolve (synchronous Zustand hydration) the rows render, with network-sourced badges (usage, sync age) filling in when their requests settle.
 - **Hydration failure state (5xx)**: if the settings hydration request fails with a server error (5xx / network), the popup renders an explicit **error state with a Retry button** — never a silently broken or default-valued popup. Retry re-runs the hydration fetch; the local toggles remain usable but show a "settings not synced" hint until hydration succeeds.
 - **Master toggles (4)**: *Extension Active*, *Accessibility Mode*, **Proactive Hints**, *Dark Mode* — the same four toggles as FE-15 (`Proactive Hints` writes `proactive_assistance_enabled` and dismisses visible chips immediately per FE-10's toggle-off lifecycle).

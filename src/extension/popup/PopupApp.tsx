@@ -7,8 +7,13 @@ import { ErrorNotice } from "@/shared/components/ErrorNotice";
 import { useAccount } from "@/shared/hooks/useAccount";
 import { isExtension } from "@/shared/services/config";
 import { useAuthStore } from "@/shared/stores/authStore";
+import {
+  getDisplayMode,
+  setDisplayMode,
+  type DisplayMode,
+} from "@/shared/services/displayMode";
 import { openOptions } from "@/shared/services/extension";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { api } from "@/shared/services/apiClient";
 import { Toggle } from "@/shared/components/SettingsPanels";
 function Popup() {
@@ -39,6 +44,25 @@ function Popup() {
     },
   });
   const [error, setError] = useState<unknown>(null);
+  const [displayMode, setMode] = useState<DisplayMode>("sidepanel");
+  useEffect(() => {
+    void getDisplayMode().then(setMode);
+  }, []);
+  const switchMode = async (mode: DisplayMode) => {
+    setMode(mode);
+    await setDisplayMode(mode);
+    // A popup click is a user gesture, so the side panel may be opened
+    // immediately; the bubble appears on the page without any gesture need.
+    if (mode === "sidepanel" && isExtension()) {
+      try {
+        const window = await chrome.windows.getCurrent();
+        if (window.id !== undefined)
+          await chrome.sidePanel.open({ windowId: window.id });
+      } catch {
+        // The user can still open it via the button or the shortcut.
+      }
+    }
+  };
   const health = useQuery({
     queryKey: ["health", origin],
     queryFn: () =>
@@ -107,6 +131,25 @@ function Popup() {
           error || health.error || account.settings.error || preferences.error
         }
       />
+      <div className="mt-3">
+        <p className="helper mb-1">{t("Kiểu hiển thị")}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant={displayMode === "sidepanel" ? "default" : "ghost"}
+            className="w-full"
+            onClick={() => void switchMode("sidepanel")}
+          >
+            {t("Side Panel")}
+          </Button>
+          <Button
+            variant={displayMode === "bubble" ? "default" : "ghost"}
+            className="w-full"
+            onClick={() => void switchMode("bubble")}
+          >
+            {t("Bong bóng chat")}
+          </Button>
+        </div>
+      </div>
       <Button className="w-full" onClick={() => void openPanel()}>
         {t("Mở Side Panel")}
         <ArrowRight size={16} />

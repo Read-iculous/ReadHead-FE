@@ -157,7 +157,10 @@ export function useReadingWorkspace(settings: Settings | undefined) {
   }, []);
   useEffect(() => {
     void refreshContext();
-    if (!isExtension()) return;
+    // Content scripts (bubble mode) have no chrome.tabs: the page IS the
+    // tab, so there is nothing to re-resolve on activation/update events.
+    if (!isExtension() || typeof chrome.tabs?.onActivated === "undefined")
+      return;
     const activated = (info: chrome.tabs.OnActivatedInfo) => {
       if (!contextRef.current || info.windowId === contextRef.current.windowId)
         void refreshContext();
@@ -246,7 +249,7 @@ export function useReadingWorkspace(settings: Settings | undefined) {
   }, [context, key, update, refreshContext]);
 
   useEffect(() => {
-    if (!isExtension()) return;
+    if (!isExtension() || typeof chrome.tabs?.onRemoved === "undefined") return;
     const closed = (tabId: number) => {
       for (const [streamKey, controller] of streams.current)
         if (streamKey.startsWith(`${tabId}:`)) controller.abort();

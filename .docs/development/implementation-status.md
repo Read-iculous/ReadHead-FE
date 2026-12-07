@@ -1,6 +1,6 @@
 # Frontend implementation status
 
-Updated: 2026-12-06. Chrome/Chromium Manifest V3 extension plus a separately built local Web Portal/help site. Light theme; Vietnamese/English interfaces. Identity follows the owner's X-User-ID decision; no JWT, OAuth or refresh token was added. This describes implemented behavior, not a public-production release.
+Updated: 2026-12-07. Chrome/Chromium Manifest V3 extension plus a separately built local Web Portal/help site. Light theme; Vietnamese/English interfaces. Identity follows the owner's X-User-ID decision; no JWT, OAuth or refresh token was added. This describes implemented behavior, not a public-production release.
 
 ## Planned, not implemented: gaze-adaptive assistance (2026-12-05)
 
@@ -23,6 +23,7 @@ Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **
 | Conflicts | Queue stops on conflicts/ambiguous writes, showing local/cloud values. Inspect current cloud record, explicitly keep local with fresh version or discard local. Cloud tombstones cannot be overwritten or silently recreated |
 | Pull sync | Owner-bound durable opaque cursor, paged pulls, checkpoint after complete pull, one 410 reset/full resync preserving outbox |
 | Settings | Server BYOK vault, provider/model, independent interface and translation languages, accessibility, privacy, blacklist, personalization consent, **support profile (BE-35: persona + dwell/gaze assist toggles in the AI & language section)**, account/export/delete, conditional admin telemetry/moderation/feedback/audit |
+| Display modes (FE-36) | **1-of-2 presentation switch** — classic side panel (default) or messenger-style in-page chat bubble; quick switch in the Action Popup, persisted device-local (`chrome.storage.local`, not cloud-synced), reactive on open tabs. Bubble: closed-shadow-DOM panel with selection-aware chat, SSE streamed through the service worker via Port (MV3 content-script fetch restriction), Stop/abort, citation chips revealing in place, sensitive-text preflight, **ephemeral history only** (like Privacy Mode, nothing persisted server-side), same reading-availability gate as the selection toolbar, top frame only |
 | Language/math | Bundled i18next vi/en resources; reactive runtime switch, localized manifest/content actions; local remark-math/KaTeX fonts, untrusted HTML disabled and KaTeX trust=false |
 | Web Portal | `/portal/`: overview, library, settings/account and role-gated admin using shared components; profile connection persists in this web origin. No web article extraction/chat or automatic binding. `/help/`: searchable vi/en installation/BYOK/privacy/offline/troubleshooting guides |
 | Tunnel compatibility | API/health/SSE add ngrok's documented browser-warning header only for ngrok subdomains; backend CORS accepts that header. No tunnel is opened automatically |
