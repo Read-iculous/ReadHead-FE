@@ -1,47 +1,47 @@
-# Frontend Implementation Status
+# Frontend implementation status
 
-Updated: 2026-11-29. Implementation status is separate from documentation/test readiness. **The ReadHead-FE repository contains no `src/` yet — every task below is documentation-complete only.**
+Updated: 2026-12-06. Chrome/Chromium Manifest V3 extension plus a separately built local Web Portal/help site. Light theme; Vietnamese/English interfaces. Identity follows the owner's X-User-ID decision; no JWT, OAuth or refresh token was added. This describes implemented behavior, not a public-production release.
 
-| Roadmap | Planned source (per `tasks.md`) | Status |
-|---|---|---|
-| FE-01 (Phase 1) | `package.json`, `vite.config.ts`, `tsconfig.json`, `public/manifest.json` (multi-target Vite + MV3 engine) | Docs complete; NOT implemented |
-| FE-02 (Phase 1) | `src/shared/components/`, `tailwind.config.ts` (design system, Shadow-compatible primitives) | Docs complete; NOT implemented |
-| FE-03 (Phase 1) | `src/shared/types/`, `src/shared/services/apiClient.ts` (typed Axios client + JWT lifecycle) | Docs complete; NOT implemented |
-| FE-04 (Phase 1) | `src/shared/services/sseStreamReader.ts`, `src/shared/hooks/useAIStream.ts` (fetch-based SSE engine) | Docs complete; NOT implemented |
-| FE-05 (Phase 1) | `src/shared/services/storageAdapter.ts`, `src/shared/stores/` (Zustand stores + storage abstraction, auth gate) | Docs complete; NOT implemented |
-| FE-06 (Phase 2) | `src/extension/background/` (service worker, lifecycle, cross-context bus) | Docs complete; NOT implemented |
-| FE-07 (Phase 2) | `src/extension/content/` (closed Shadow DOM action menu, selection watcher) | Docs complete; NOT implemented |
-| FE-08 (Phase 2) | `src/extension/content/DOMExtractor.ts`, `spaInterceptor.ts`; PDF: `src/extension/sidepanel/pdfExtractor.ts` (pdfjs-dist, Side Panel-owned — content scripts do not run in the PDF viewer) | Docs complete; NOT implemented |
-| FE-09 (Phase 2) | `src/extension/content/AccessibilityRenderer.ts` (OpenDyslexic & Bionic, non-destructive) | Docs complete; NOT implemented |
-| FE-10 (Phase 2) | `src/extension/content/DwellTracker.ts`, `ProactiveHintChip.tsx` (local-first proactive cues) | Docs complete; NOT implemented |
-| FE-11 (Phase 3) | `src/extension/sidepanel/SidePanelApp.tsx` + tab isolation coordinator | Docs complete; NOT implemented |
-| FE-12 (Phase 3) | `src/extension/sidepanel/components/` streaming chat, KaTeX, citations | Docs complete; NOT implemented |
-| FE-13 (Phase 3) | `src/extension/sidepanel/components/QuizCard.tsx` (quiz subsystem + review) | Docs complete; NOT implemented |
-| FE-14 (Phase 3) | `src/extension/sidepanel/components/FeedbackWidget.tsx`, `FeedbackReportPopover.tsx` | Docs complete; NOT implemented |
-| FE-15 (Phase 3) | `src/extension/popup/`, `src/extension/options/` (BYOK vault & settings) | Docs complete; NOT implemented |
-| FE-16 (Phase 4) | `src/shared/services/sensitiveDataInspector.ts`, domain privacy gate | Docs complete; NOT implemented |
-| FE-17 (Phase 4) | Draft autosave store, offline resilience, session purge (30-day TTL, LRU 50) | Docs complete; NOT implemented |
-| FE-18 (Phase 4) | `src/shared/services/syncClient.ts`, `outboxQueue.ts`, `ConflictResolverModal.tsx` | Docs complete; NOT implemented |
-| FE-19 (Phase 4) | `src/extension/content/HighlightManager.ts`, `HighlightPopover.tsx` | Docs complete; NOT implemented |
-| FE-20 (Phase 5) | `src/web/router.tsx`, dashboard pages (analytics, history, settings, export, privacy center, RequireAdmin) | Docs complete; NOT implemented |
-| FE-21 (Phase 5) | `src/web/pages/admin/` (TelemetryDashboard, UserManagementPage, FeedbackReviewPage) | Docs complete; NOT implemented |
-| FE-22 (Phase 5) | `src/web/pages/docs/` (static help center, BYOK handbook, i18n vi/en) | Docs complete; NOT implemented |
-| FE-23 (Phase 6) | `vitest.config.ts`, `src/tests/` (unit + integration suite, Chrome API mocks) | Docs complete; NOT implemented |
-| FE-24 (Phase 6) | `scripts/package-extension.js`, bundle optimization & security audit | Docs complete; NOT implemented |
-| FE-25 (Phase 2) | `src/extension/onboarding/` (first-run wizard: auth → BYOK → defaults) | Docs complete; NOT implemented |
-| FE-26 (Phase 5) | `src/web/pages/dashboard/QuizHistoryPage.tsx`, `QuizProgressChart.tsx`, side panel quiz history list | Docs complete; NOT implemented |
-| FE-27 (Phase 4) | `src/extension/sidepanel/components/ConversationHistoryDrawer.tsx`, `conversationBindService.ts`, `BulkWipeDialog.tsx` | Docs complete; NOT implemented |
-| FE-28 (Phase 5) | — (docs-only: `technical/cws-listing.md` CWS submission prep) | Docs complete; NOT implemented |
-| FE-29 (post-audit addition — Phase 2 surfaces: content script + background) | `src/extension/background/readingHistoryRecorder.ts`, `src/extension/background/__tests__/readingHistoryRecorder.test.ts` (reading-time recording via `POST /reading/history`) | Docs complete; NOT implemented |
-| FE-30 (post-audit addition — Phase 6) | `src/shared/i18n/` (i18next shared instance, `locales/vi.json` + `en.json`, runtime `ui_language` switch) | Docs complete; NOT implemented |
-| FE-31 (post-audit addition — Phase 6) | `src/shared/services/errorTelemetry.ts` + `__tests__/errorTelemetry.test.ts` (anonymized client error telemetry, `VITE_ENABLE_ANALYTICS` kill switch) | Docs complete; NOT implemented |
-| FE-32 (post-audit addition — Phase 6) | `e2e/` (Playwright config + `onboarding` / `ask-ai` / `offline` / `sync-conflict` smoke specs, mock BE fixtures) | Docs complete; NOT implemented |
+## Planned, not implemented: gaze-adaptive assistance (2026-12-05)
 
-## Scope notes
+Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **specified only** — see the [feature spec](../features/gaze-adaptive-assistance.md) and [GZ-001..009 tasks](../features/gaze-adaptive-tasks.md). No gaze code exists in `src/`. The insight/reporting-to-backend extension of this feature is deferred and out of MVP scope.
 
-- **FE-29 was added after the 2026-11-29 docs audit**: no FE task previously owned the client-side recording path for `POST /reading/history` (contract §2.6). The new task (real-dwell recorder, fire-and-forget, privacy/blacklist/offline gated) closes that gap and is documentation-complete but not implemented.
-- **FE-30→FE-32 were added in the same post-audit pass** (i18n infrastructure, client error telemetry, E2E smoke suite — see `development/tasks.md` Phase 6); they are likewise documentation-complete only, with no `src/` or `e2e/` artifacts in the repository.
-- **No code exists**: there is no `src/`, no `manifest.json`, no package manifest lockfile. All "Planned source" paths describe where implementation is specified to live per `development/tasks.md`; none has been created.
-- **No checks performed**: unlike the BE status file, no build, test, lint or coverage verification has been run — there is nothing to run against. Verification steps are specified per task in `tasks.md` and remain outstanding.
-- **Contract sync (updated 2026-12-05, second pass)**: the BE has shipped through **BE-33 (2026-12-05)**. Every endpoint previously labeled "planned — BE-xx" in `api/backend-contract.md` is now **Live** and has been re-verified against `ReadHead-BE/.docs/api/endpoints.md` (which matches BE code 57/57): **BE-19** (verify-email + resend, forgot/reset password, `PATCH /users/me` email-change, admin send-reset-link), **BE-20** (`GET /users/me/usage`), **BE-21** (`ui_language`/`target_language` + `UNSUPPORTED_LANGUAGE`), **BE-22** (quiz history / stats / detail — `page_size` default **50**), **BE-23** (personalization consent + settings in the `/sync` payload), **BE-24** (`GET /users/me/reading-insights`, `GET /reading/history/stats`, `POST /ai/proactive/dismiss`), **BE-25** (`GET /users/me/export`), **BE-26** (bulk delete, rename, `PATCH /reading/highlights/{id}`, 200-highlights-per-page limit), **BE-27** (admin `search`, `error_breakdown`, `LAST_ADMIN_LOCKOUT`, audit-logs — the latter explicitly out of FE MVP scope), **BE-28** (`GET /reading/history` list filters — note: **not** extended to `/reading/highlights`), **BE-29** (`PATCH /users/me/password`) and **BE-31** (sync batch limits, `page_content` cap, `dwell_time_seconds` bound). Error-code realignments (SETTINGS_VERSION_CONFLICT / REFRESH_TOKEN_MISMATCH / INVALID_ANSWER_SET / INVALID_PROVIDER_MODEL_PAIR) are **Live since BE-32**. Post-roadmap BE fixes synced the same day: **BE-33** (performance harness + AI-eval assets — BE-internal, no FE contract impact), **USR-03** (email-change grace — old email stays the login identity until the new one is verified; session never interrupted, last-confirmed link wins) and **SYN-05** (sync cursors are tenant-bound per user; a foreign cursor is just `400 INVALID_SYNC_CURSOR` — the FE account-switch purge already complies). Details: `knowledge/spec-gaps.md` §3.1.
-- Docs-only deliverables (`technical/cws-listing.md`, `architecture/decisions.md` ADR-07→13, `development/implementation-status.md`) are themselves complete.
+## Delivered
+
+| Area | Behavior |
+|---|---|
+| Popup/onboarding | Device power switch, named independent profiles, configurable backend, explicit recovery ID, persistent trusted-context identity, provider/health status |
+| Reading | Web article extraction and selection; explain, summarize, translate, simplify/chat; fail-closed sensitive-content preflight and explicit one-request override; SSE, stop, copy, grounding/uncertainty notices, feedback |
+| Context isolation | Separate tab/session/privacy workspaces; streams stay with their source tab. Selecting text in an HTTP(S) iframe chooses that frame as the reading source. Top-level and frame domains are both checked. Sandboxed/unsupported frames may remain unavailable |
+| Draft recovery | Debounced local IndexedDB prompt/partial-response snapshots, keyed by hashed article URL within backend/profile/session scope. Recovery survives new tab IDs/browser restart and never binds a conversation or sends AI automatically. Up to 50 entries/type, 30 days, recent 20 turns, bounded transcript size; private/incognito content is not persisted |
+| Quiz | Generate, answer all questions, submit once, review explanations, history and detail/resume. Non-private unfinished quizzes/answers recover locally. Before submission, the server is checked for an existing completed attempt; no automatic resubmission |
+| Library | Search/paginate conversations, messages, visits and highlights; rename/delete, notes/colors, explicit conversation bind; cached non-private read-only lists available offline |
+| In-page tools | Reversible typography, local dwell hints with opt-in/idle/privacy gates, SPA DOM observation, CSS highlights, note/color/delete editor. Literal whitespace-normalized anchors support multiple text nodes; ambiguous or missing matches fail closed |
+| Citations | Preview and reveal on the captured source tab/frame/URL. Provider p-N identifiers are never treated as DOM paragraph indexes. A citation is not independent semantic verification |
+| Reading time | Local visible-article/idle-limited counter; top-level visits of at least 10 seconds are recorded on page exit/navigation when enabled and permitted. Manual save remains available. Uncertain visit writes are not replayed; browser termination can lose an unflushed interval |
+| Offline sync | Durable ordered IndexedDB queue for conversation/highlight update/delete and settings update; 500-item refusal limit, one unresolved edit/entity, Web Locks writer coordination, online/startup/minute alarm flush. AI, quiz generation/submission, explicit highlight creation and bulk deletes are never queued |
+| Conflicts | Queue stops on conflicts/ambiguous writes, showing local/cloud values. Inspect current cloud record, explicitly keep local with fresh version or discard local. Cloud tombstones cannot be overwritten or silently recreated |
+| Pull sync | Owner-bound durable opaque cursor, paged pulls, checkpoint after complete pull, one 410 reset/full resync preserving outbox |
+| Settings | Server BYOK vault, provider/model, independent interface and translation languages, accessibility, privacy, blacklist, personalization consent, **support profile (BE-35: persona + dwell/gaze assist toggles in the AI & language section)**, account/export/delete, conditional admin telemetry/moderation/feedback/audit |
+| Language/math | Bundled i18next vi/en resources; reactive runtime switch, localized manifest/content actions; local remark-math/KaTeX fonts, untrusted HTML disabled and KaTeX trust=false |
+| Web Portal | `/portal/`: overview, library, settings/account and role-gated admin using shared components; profile connection persists in this web origin. No web article extraction/chat or automatic binding. `/help/`: searchable vi/en installation/BYOK/privacy/offline/troubleshooting guides |
+| Tunnel compatibility | API/health/SSE add ngrok's documented browser-warning header only for ngrok subdomains; backend CORS accepts that header. No tunnel is opened automatically |
+
+## Privacy and operational boundaries
+
+- Keys are encrypted only in the backend vault; no raw BYOK keys in local recovery/cache/outbox or packages.
+- Disconnect purges the session's local data and leaves a revocation marker so late asynchronous writes cannot repopulate it. Network results are checked against the active identity.
+- Privacy mode keeps new chat/quiz work in memory. Explicitly saved notes remain persistent by user action. Non-private older history may still be viewed.
+- Offline caches are snapshots, not proof of current server state. A failed privacy preflight always blocks AI; reconnect never replays an AI request.
+- Reading-time/dwell are heuristics, not eye tracking or a measurement of comprehension.
+- Public hosting, Chrome Web Store publication and ML were deferred by the owner. PDF/OCR is excluded. X-User-ID mode is development-only; knowing an ID permits acting as that profile, including using its vaulted provider key. A tunnel does not add identity verification.
+- A full WCAG/performance audit, public-production security acceptance and live-provider quality/load campaign have not been completed. Fixture tests do not establish model quality or production capacity.
+
+## Build and use
+
+- `npm run build` → `dist-extension/` (load unpacked).
+- `npm run build:web` → `dist-web/`; `npm run preview:web` → port 5174, `/portal/` and `/help/`.
+- `npm run type-check`, `npm run lint`, `npm test`, `npm run test:extension`.
+- Reports under `.test-reports/` are local verification artifacts. Consult the delivery message for final run results; interrupted runs are not passes.
+
+See [installation and usage](../huong-dan-cai-dat-va-su-dung.md), [shared backend](shared-backend-and-onboarding.md), [backend contract](../api/extension-backend-contract.md).
