@@ -1,0 +1,140 @@
+/**
+ * Selection watcher (FE-07) — detects usable text selections and reports
+ * them to the floating menu. All listeners attach in the CAPTURE phase so
+ * host pages that call stopPropagation() in bubble handlers (Google Docs,
+ * Medium, Substack) cannot suppress detection (ADR-03 companion).
+ *
+ * Filters (per FE-07 edge cases):
+ *  - micro-selections (< 3 chars after trim) and whitespace-only → ignored
+ *  - editable fields (input/textarea/contenteditable) → never trigger
+ *  - double-click single word → ignored (hotkey still works)
+ *  - > 10,000 UTF-8 bytes → truncated to the byte budget, flagged
+ */
+
+import { limitUtf8Bytes, utf8ByteLength } from "@/shared/utils/utf8";
+
+export const SELECTION_BYTE_CAP = 10_000;
+const MIN_CHARS = 3;
+
+export interface SelectionInfo {
+  text: string;
+  truncated: boolean;
+  rect: DOMRect;
+}
+
+export type SelectionCallback = (selection: SelectionInfo) => void;
+
+/** Does the selection start inside an editable field the user is composing in? */
+export function isInEditableField(node: Node | null): boolean {
+  let current: Node | null = node;
+  while (current) {
+    if (current instanceof HTMLElement) {
+      const tag = current.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+      const editable = current.getAttribute("contenteditable");
+      if (current.isContentEditable || editable === "true" || editable === "plaintext-only") {
+        return true;
+      }
+    }
+    current = current.parentNode;
+  }
+  return false;
+}
+
+/** Double-click (detail ≥ 2) selecting exactly one word → suppressed. */
+export function shouldSuppressDoubleClick(detail: number, text: string): boolean {
+  return detail >= 2 && !/\s/.test(text.trim());
+}
+
+function selectionText(selection: Selection): { text: string; truncated: boolean } | null {
+  const raw = selection.toString();
+  const trimmed = raw.trim();
+  if (trimmed.length < MIN_CHARS) return null;
+  if (utf8ByteLength(raw) > SELECTION_BYTE_CAP) {
+    return { text: limitUtf8Bytes(raw, SELECTION_BYTE_CAP), truncated: true };
+  }
+  return { text: raw, truncated: false };
+}
+
+/**
+ * Extract the current usable selection, or null when filtered out.
+ * Pure over `document` — unit-testable without simulating real clicks.
+ * `ignoreDoubleClick` lets the hotkey path bypass the double-click
+ * suppression (a single word IS selectable via Alt+R by design).
+ */
+export function extractSelection(
+  doc: Document = document,
+  options: { ignoreDoubleClick?: boolean } = {},
+): SelectionInfo | null {
+  const selection = doc.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  if (isInEditableField(selection.anchorNode)) return null;
+
+  const extracted = selectionText(selection);
+  if (!extracted) return null;
+  if (!options.ignoreDoubleClick && shouldSuppressDoubleClick(lastClickDetail, extracted.text)) {
+    return null;
+  }
+
+  const range = selection.getRangeAt(0);
+  return {
+    text: extracted.text,
+    truncated: extracted.truncated,
+    rect: range.getBoundingClientRect(),
+  };
+}
+
+/** Updated by a capture-phase mouseup so double-clicks are recognizable. */
+let lastClickDetail = 1;
+
+export class SelectionWatcher {
+  private readonly onSelection: SelectionCallback;
+  private readonly doc: Document;
+  private disposed = false;
+  private lastReportedText: string | null = null;
+
+  constructor(onSelection: SelectionCallback, doc: Document = document) {
+    this.onSelection = onSelection;
+    this.doc = doc;
+
+    // Capture phase everywhere (host stopPropagation blockers, ADR-03).
+    doc.addEventListener("selectionchange", this.handleSelectionChange, true);
+    doc.addEventListener("mouseup", this.handleMouseUp, true);
+    doc.addEventListener("keyup", this.handleKeyUp, true);
+  }
+
+  private handleMouseUp = (event: MouseEvent): void => {
+    lastClickDetail = event.detail || 1;
+    this.evaluate();
+  };
+
+  private handleKeyUp = (event: KeyboardEvent): void => {
+    // Keyboard selection (Shift+Arrows) — ignore modifier-only presses.
+    if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+    this.evaluate();
+  };
+
+  private handleSelectionChange = (): void => {
+    this.evaluate();
+  };
+
+  private evaluate(): void {
+    if (this.disposed) return;
+    const selection = extractSelection(this.doc);
+    if (!selection) {
+      this.lastReportedText = null;
+      return;
+    }
+    if (selection.text === this.lastReportedText) return; // no re-open spam
+    this.lastReportedText = selection.text;
+    this.onSelection(selection);
+  }
+
+  /** Full teardown — no zombie handlers on window blur/unload (TechLead lens). */
+  dispose(): void {
+    this.disposed = true;
+    this.doc.removeEventListener("selectionchange", this.handleSelectionChange, true);
+    this.doc.removeEventListener("mouseup", this.handleMouseUp, true);
+    this.doc.removeEventListener("keyup", this.handleKeyUp, true);
+  }
+}

@@ -45,7 +45,10 @@ export type ExtensionMessage =
   // Background → Side Panel: tab tracker switched the reading context.
   | { type: "TAB_CONTEXT_SWITCHED"; context: TabContextInfo }
   // Side Panel → background → content script: request page extraction.
-  | { type: "EXTRACT_PAGE_CONTENT" };
+  | { type: "EXTRACT_PAGE_CONTENT" }
+  // Any content script → background: asks for its own tab id (content
+  // scripts cannot read it directly; the reply comes from sender.tab.id).
+  | { type: "GET_TAB_INFO" };
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   if (!value || typeof value !== "object" || !("type" in value)) return false;
@@ -56,7 +59,8 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "PAGE_CONTENT_EXTRACTED" ||
     type === "OPEN_SIDE_PANEL" ||
     type === "TAB_CONTEXT_SWITCHED" ||
-    type === "EXTRACT_PAGE_CONTENT"
+    type === "EXTRACT_PAGE_CONTENT" ||
+    type === "GET_TAB_INFO"
   );
 }
 

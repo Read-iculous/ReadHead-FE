@@ -115,5 +115,7 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
       if (tabId === undefined) throw new Error("EXTRACT_PAGE_CONTENT requires a tab sender");
       return sendToTab(tabId, { type: "EXTRACT_PAGE_CONTENT" });
     },
+    /** Content scripts cannot read their own tab id — echo sender.tab.id. */
+    GET_TAB_INFO: async (_message, sender) => sender.tab?.id ?? null,
   };
 }
