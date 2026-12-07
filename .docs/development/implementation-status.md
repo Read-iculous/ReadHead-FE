@@ -3,6 +3,9 @@
 > [!WARNING]
 > **REBUILD BASELINE (2026-12-07)**: the repository was reset — `src/` and `package.json` are **deleted**; the build described below exists only on branch `backup/e84a7e7-truoc-khi-dap`. Everything in the "Delivered" table is a **previous-build behavior description used as the porting checklist for the rebuild** — re-verify each item after porting, do not treat it as current state. Contracts are synced to backend `0de3e85` (BE-35).
 
+> [!NOTE]
+> **FE-01 scaffold rebuilt (2026-12-07, branch `feat/fe01-scaffold`, commit `be97f5c`)**: `package.json` + dual-build pipeline + MV3 manifest are live again. Latest-stable toolchain: Vite 8.4.1, CRXJS 3.0.0, ESLint 10.16.0, TS-ESLint 8.74, TypeScript 5.9.3 (TS 7 blocked by typescript-eslint peer `<6.1`; React kept 18.3.1 per AGENTS.md stack). Spec v2 applied at scaffold level: **no Options page** in the manifest (settings live on the web portal), web portal is a **single SPA entry** (`/` = Help Center home, `/login`, `/register`, `/forgot-password`, `/me/*` 7 sub-pages, `/admin` — route skeletons only). `commands.md` command table reflects this scaffold. Everything else in the "Delivered" table below still describes the **previous build** and awaits porting.
+
 Updated: 2026-12-06. Chrome/Chromium Manifest V3 extension plus a separately built local Web Portal/help site. Light theme; Vietnamese/English interfaces. Identity follows the owner's X-User-ID decision; no JWT, OAuth or refresh token was added. This describes implemented behavior, not a public-production release.
 
 ## Planned, not implemented: gaze-adaptive assistance (2026-12-05)
@@ -51,11 +54,11 @@ Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **
 
 ## Build and use
 
-> **N/A until the rebuild re-scaffolds the repo** — there is no `package.json` at this baseline; the commands below describe the previous build only.
+> **FE-01 scaffold state (2026-12-07)**: `package.json` + dual-build pipeline are live again on `feat/fe01-scaffold`; commands below run today. Surfaces render scaffold placeholders only — behavior descriptions remain the previous build (backup branch) until ported.
 
-- `npm run build` → `dist-extension/` (load unpacked). *(previous build)*
-- `npm run build:web` → `dist-web/`; `npm run preview:web` → port 5174, `/portal/` and `/help/`. *(previous build)*
-- `npm run type-check`, `npm run lint`, `npm test`, `npm run test:extension`. *(previous build)*
-- Reports under `.test-reports/` are local verification artifacts. Consult the delivery message for final run results; interrupted runs are not passes.
+- `npm run build` → `dist-extension/` (load unpacked). *(FE-01 scaffold: verified; old build behavior pending port)*
+- `npm run build:web` → `dist-web/` (single SPA entry); `npm run dev:web` / `npm run preview:web` → port 5174. *(FE-01 scaffold: route skeletons per Spec v2)*
+- `npm run type-check`, `npm run lint`, `npm test`. *(FE-01 scaffold: verified green)*
+- `npm run test:extension` — not re-created yet (old Chromium smoke script lives on the backup branch; returns with FE-23/FE-32).
 
 See [installation and usage](../huong-dan-cai-dat-va-su-dung.md), [shared backend](shared-backend-and-onboarding.md), [backend contract](../api/extension-backend-contract.md).
