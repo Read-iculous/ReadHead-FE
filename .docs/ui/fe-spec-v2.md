@@ -161,6 +161,6 @@
 2. Cập nhật `development/tasks.md` (bảng mapping + task mới FE-33..FE-41) — ✅ đã hoàn thành 2026-12-07
 3. Cân nhắc ADR mới — ✅ ADR-19 (restructure) + ADR-20 (pretext spike) đã thêm vào `architecture/decisions.md`
 4. **BE changes required (quyết định owner 2026-12-07):**
-   - Thêm 2 field vào Settings schema + `/sync` payload: `presentation_mode` (`"bubble" | "side_panel"`, default `"bubble"`), `auto_quiz_enabled` (default `false`) — xem `knowledge/spec-gaps.md` GAP-08. BE hiện từ chối field lạ (`extra="forbid"`), nên đây là thay đổi bắt buộc để 2 setting sync đa thiết bị; trước khi field Live, FE lưu device-local.
+   - Thêm 2 field vào Settings schema + `/sync` payload: `presentation_mode` (`"bubble" | "side_panel"`, default `"bubble"`), `auto_quiz_enabled` (default `false`) — xem `knowledge/spec-gaps.md` GAP-08. BE hiện từ chối field lạ (`extra="forbid"`), nên đây là thay đổi bắt buộc để 2 setting sync đa thiết bị; trước khi field Live, FE lưu device-local. → **Đã có: Live since BE-36 (2026-12-07)** — FE bỏ fallback device-local, PATCH 2 field như settings thường.
    - Cấu hình OAuth: BE hiện chỉ có 1 `GOOGLE_CLIENT_ID` + 1 cặp GitHub credential — web portal cần client riêng (redirect origin khác extension); xem `api/extension-backend-contract.md` §4.
 5. Sweep docs technical cho khớp spec v2 — ✅ i18n/cws-listing/auth-flow/state-management/environment-variables đã cập nhật 2026-12-07

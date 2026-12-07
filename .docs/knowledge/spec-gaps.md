@@ -38,10 +38,10 @@
 - **Gap**: OpsCon §1.2.1.14 defines the Web User Dashboard, but the SRS assigns web-portal FRs only implicitly (`FR-CMP-06`, `FR-OPS-07`).
 - **Decision**: the component assignment documented in `architecture/overview.md` (web owns history/highlights review, exports, account & GDPR center, quiz progress; extension owns everything else) is **canonical for the MVP**. **Applied**: RTM §3 item 13 (2026-12-05); recommended to mirror into the SRS at its next revision.
 
-### GAP-08 — FE Spec v2 settings missing from the BE Settings schema (`OPEN 2026-12-07` — BE change required)
+### GAP-08 — FE Spec v2 settings missing from the BE Settings schema (`RESOLVED 2026-12-07` — BE-36 Live)
 - **Gap**: owner-approved [FE Spec v2](../ui/fe-spec-v2.md) introduces two user settings absent from the BE `Settings` schema (which rejects unknown fields, `extra="forbid"`): **presentation mode** (`bubble` | `side_panel`, default `bubble`) and **auto-gen quiz** (default `false`). As-is they cannot sync across devices via `/users/me/settings` + `/sync`.
-- **Decision (owner, 2026-12-07)**: the **BE adds two fields** to the Settings schema + `/sync` settings payload (proposed names `presentation_mode`, `auto_quiz_enabled`) with backend defaults (`bubble`, `false`). Until BE ships them, the FE stores both flags **device-local only** and must never PATCH unknown fields.
-- **Impact**: FE-34 (chat surface 2 mode) and FE-36 (auto-gen quiz) must treat the setting as device-local until the BE field is Live; tracked in `ui/web-dashboard.md` §4.3 and `ui/extension-surfaces.md` §3.6.
+- **Decision (owner, 2026-12-07)**: the **BE adds two fields** to the Settings schema + `/sync` settings payload (`presentation_mode`, `auto_quiz_enabled`) with backend defaults (`bubble`, `false`).
+- **Resolution (2026-12-07)**: **Live since BE-36** (ReadHead-BE PR #57, squash `475f14c`; migration `0015_spec_v2_settings_fields`). Both fields now round-trip `GET/PATCH /users/me/settings` and `/sync` push/pull with partial-update semantics (absent fields are never nulled); unknown enum values return `422 VALIDATION_ERROR` with `field="presentation_mode"`. The FE **must remove the device-local fallback** and treat both as ordinary synced settings fields — see `ui/web-dashboard.md` §4.3, `ui/extension-surfaces.md` §3.6 and `api/backend-contract.md` (`UserSettingsObject`).
 
 ---
 

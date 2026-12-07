@@ -86,7 +86,7 @@ Cùng một bộ component chat, hai cách gắn vào trang, chọn bằng setti
 | Nền tảng render | **Iframe `chrome-extension://`** (web_accessible_resources) — iframe là extension context đầy đủ (được giữ token, fetch SSE), cô lập style/JS với trang host | Side Panel API chuẩn |
 | Chat composer | Đầy đủ như §4 | Đầy đủ như §4 |
 
-Rules chung: cả hai giữ stream của tab nguồn khi user chuyển tab (ADR-15); header hiển thị domain badge + model selector; cả hai **thu nhỏ được** và nhớ trạng thái; `Ctrl+Shift+Y` mở side panel (manifest `commands`), context menu "Open ReadHead Side Panel" giữ nguyên; chế độ bong bóng KHÔNG chạy trong PDF viewer/iframe cross-origin (dùng side panel hoặc PDF path). **Sync setting:** field "Kiểu trình bày" chưa có trong BE Settings schema (`GAP-08` — BE sẽ thêm `presentation_mode`); trước khi field Live, giá trị device-local và mặc định lần đầu là **bong bóng chat** (quyết định owner).
+Rules chung: cả hai giữ stream của tab nguồn khi user chuyển tab (ADR-15); header hiển thị domain badge + model selector; cả hai **thu nhỏ được** và nhớ trạng thái; `Ctrl+Shift+Y` mở side panel (manifest `commands`), context menu "Open ReadHead Side Panel" giữ nguyên; chế độ bong bóng KHÔNG chạy trong PDF viewer/iframe cross-origin (dùng side panel hoặc PDF path). **Sync setting:** field "Kiểu trình bày" **Live since BE-36** (`presentation_mode`: `"bubble"` default / `"side_panel"`) — sync qua `/users/me/settings` + `/sync`, không còn device-local; mặc định lần đầu vẫn là **bong bóng chat** (quyết định owner).
 
 ---
 

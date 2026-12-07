@@ -61,8 +61,10 @@ ReadHead-FE connects directly to `ReadHead-BE` (FastAPI). All requests must pref
 > - `persona`: `"general" | "student" | "researcher" | "accessibility" | "language_learner"` — support-profile persona driving explanation tone/detail (**Live since BE-35**, default `"general"`).
 > - `dwell_tracking_enabled`: `boolean` — gates local dwell-time tracking used for proactive cues (**Live since BE-35**, default `true`).
 > - `gaze_assist_enabled`: `boolean` — placeholder toggle for the future gaze-adaptive assistance feature (GZ spec, not yet implemented client-side; accepted and stored by the BE) (**Live since BE-35**, default `false`).
+> - `presentation_mode`: `"bubble" | "side_panel"` — which surface hosts the extension chat: in-page floating bubble (default) or Chrome side panel (**Live since BE-36**, default `"bubble"`; unknown enum → `422 VALIDATION_ERROR` with `field="presentation_mode"`).
+> - `auto_quiz_enabled`: `boolean` — automatic quiz generation during reading; the product keeps it opt-in (**Live since BE-36**, default `false`).
 >
-> All six fields are part of the `/sync` settings payload and must be applied by the sync client (`technical/state-management.md`).
+> All eight fields are part of the `/sync` settings payload and must be applied by the sync client (`technical/state-management.md`); fields absent from a push payload are preserved server-side (partial-update semantics — old clients never null them).
 
 > [!NOTE]
 > **`default_provider` must be nullable**: the FE treats `default_provider` as nullable (`"gemini" | "openai" | "claude" | "custom" | null`). When the user deletes the active key of the provider currently set as default, the BE resets `default_provider` to `null` (see §2.3 delete-active-key note). The current BE response schema already accepts null. Settings PATCH rejects an explicit null: omit unchanged fields; null is a response state after key deletion. Switching `default_provider` to `"custom"` **requires sending `default_model`** in the same PATCH — omitting it returns `422 VALIDATION_ERROR` on the `default_model` field (custom has no built-in default model; **Live since BE-34**).
