@@ -5,7 +5,7 @@ import {
   handleAuthError,
   responseError,
 } from "./apiClient";
-import { streamUrlFor } from "./config";
+import { streamUrlFor, API_ORIGIN, tunnelHeaders } from "./config";
 import { readSession, subscribeSession } from "./session";
 import { activeRequest } from "./extensionPower";
 
@@ -73,6 +73,7 @@ export async function streamAI(
       method: "POST",
       credentials: "omit",
       headers: {
+        ...tunnelHeaders(session.apiOrigin || API_ORIGIN),
         "X-User-ID": session.userId,
         "Content-Type": "application/json",
         Accept: "text/event-stream",

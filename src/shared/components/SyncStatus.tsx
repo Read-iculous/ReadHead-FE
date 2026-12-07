@@ -1,109 +1,163 @@
-import { useEffect, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, RefreshCw } from "lucide-react";
-import { api, ApiError, currentIdentity } from "@/shared/services/apiClient";
-import type { Envelope, Settings } from "@/shared/types/api";
-import type { Conversation, Highlight } from "@/shared/types/api/library";
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
+import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, RefreshCw, WifiOff } from "lucide-react";
+import {
+  flushSync,
+  inspectQueued,
+  queueItems,
+  resolveQueued,
+  subscribeSync,
+  type QueueItem,
+} from "@/shared/services/syncEngine";
 import { Button } from "./ui/button";
 import { ErrorNotice } from "./ErrorNotice";
-interface SyncPage {
-  updated_conversations: Conversation[];
-  updated_highlights: Highlight[];
-  updated_settings: Settings | null;
-  next_cursor: string;
-  has_more: boolean;
-  total_items_in_page: number;
-}
-export function SyncStatus() {
-  const cursor = useRef<string | null>(null);
-  const abort = useRef<AbortController>();
-  const [processed, setProcessed] = useState(0);
+export function SyncStatus({ compact = false }: { compact?: boolean }) {
+  useInterfaceLanguage();
+  const [queue, setQueue] = useState<
+    Array<{
+      key: string;
+      value: QueueItem;
+    }>
+  >([]);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [time, setTime] = useState("");
   const client = useQueryClient();
-  useEffect(() => () => abort.current?.abort(), []);
-  const refresh = useMutation({
-    mutationFn: async () => {
-      const session = await currentIdentity();
-      const controller = new AbortController();
-      abort.current = controller;
-      let next = cursor.current;
-      let count = 0;
-      let reset = false;
-      setProcessed(0);
-      for (let page = 0; page < 500; page += 1) {
-        let result: Envelope<SyncPage>;
-        try {
-          result = await api<Envelope<SyncPage>>("/sync/pull", {
-            method: "POST",
-            json: { cursor: next, limit: 100 },
-            signal: controller.signal,
-            expectedIdentity: session.identity,
-          });
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 410 && !reset) {
-            next = null;
-            reset = true;
-            count = 0;
-            continue;
-          }
-          throw error;
-        }
-        count += result.data.total_items_in_page;
-        setProcessed(count);
-        next = result.data.next_cursor;
-        if (!result.data.has_more) {
-          cursor.current = next;
-          return {
-            count,
-            time: new Date().toLocaleTimeString("vi", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          };
-        }
-      }
-      throw new Error("Dữ liệu quá lớn cho một lượt làm mới. Hãy thử lại sau.");
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["resource"] }),
-        client.invalidateQueries({ queryKey: ["settings"] }),
-        client.invalidateQueries({ queryKey: ["keys"] }),
-      ]);
-    },
-  });
+  const load = useCallback(() => {
+    void queueItems().then(setQueue).catch(setError);
+  }, []);
+  const sync = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await flushSync();
+      setTime(
+        new Date().toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      );
+      await client.invalidateQueries();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+      load();
+    }
+  }, [client, load]);
+  useEffect(() => {
+    load();
+    const stop = subscribeSync(() => {
+      load();
+      void client.invalidateQueries({ queryKey: ["resource"] });
+      void client.invalidateQueries({ queryKey: ["settings"] });
+    });
+    const change = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) void sync();
+    };
+    window.addEventListener("online", change);
+    window.addEventListener("offline", change);
+    return () => {
+      stop();
+      window.removeEventListener("online", change);
+      window.removeEventListener("offline", change);
+    };
+  }, [load, sync, client]);
+  if (compact && online && queue.length === 0 && !error) return null;
   return (
-    <section className="settings-card">
+    <section
+      className={compact ? "notice sync-compact" : "settings-card"}
+      aria-label={t("Đồng bộ dữ liệu")}
+    >
       <div className="section-title">
-        <RefreshCw size={20} />
+        {online ? <RefreshCw size={18} /> : <WifiOff size={18} />}
         <div>
-          <h2>Luôn bắt nhịp với dữ liệu của bạn</h2>
-          <p>Lấy thay đổi hội thoại, ghi chú và thiết lập từ tài khoản.</p>
+          <h2>{online ? t("Đồng bộ dữ liệu") : t("Bạn đang ngoại tuyến")}</h2>
+          <p>
+            {queue.length
+              ? t("{{count}} thay đổi đang chờ", { count: queue.length })
+              : t("Bản nháp lưu trên máy. Yêu cầu AI cần kết nối.")}
+          </p>
         </div>
       </div>
-      <ErrorNotice error={refresh.error} />
-      {refresh.isSuccess && (
-        <p className="notice notice-success" role="status">
-          <CheckCircle2 size={16} />
-          Đã làm mới lúc {refresh.data.time} · {refresh.data.count} thay đổi.
+      <ErrorNotice error={error} />
+      {time && (
+        <p className="helper flex gap-1">
+          <CheckCircle2 size={13} />
+          {t("Đã kiểm tra lúc")} {time}
         </p>
       )}
+      {queue.map(({ key, value }) => (
+        <div className="sync-item" key={key}>
+          <strong>
+            {value.mutation.entity_type} · {value.mutation.action}
+          </strong>
+          <p className="helper">
+            {value.detail || t("Chờ kết nối để gửi thay đổi")}
+          </p>
+          {value.state === "conflict" && (
+            <>
+              <div className="sync-diff">
+                <div>
+                  <b>{t("Trên máy")}</b>
+                  <pre>{JSON.stringify(value.mutation.payload, null, 2)}</pre>
+                </div>
+                <div>
+                  <b>{t("Máy chủ")}</b>
+                  <pre>
+                    {value.server
+                      ? JSON.stringify(value.server, null, 2)
+                      : t(
+                          "Chưa xác định. Mở thư viện và kiểm tra bản máy chủ.",
+                        )}
+                  </pre>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  size="small"
+                  variant="outline"
+                  disabled={!online}
+                  onClick={() =>
+                    void inspectQueued(key).then(load).catch(setError)
+                  }
+                >
+                  Kiểm tra bản máy chủ
+                </Button>
+                <Button
+                  size="small"
+                  variant="outline"
+                  onClick={() =>
+                    void resolveQueued(key, false).then(load).catch(setError)
+                  }
+                >
+                  {t("Bỏ thay đổi trên máy")}
+                </Button>
+                <Button
+                  size="small"
+                  disabled={!value.server || Boolean(value.server.is_deleted)}
+                  onClick={() =>
+                    void resolveQueued(key, true).then(sync).catch(setError)
+                  }
+                >
+                  {t("Giữ bản trên máy")}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      ))}
       <Button
         variant="outline"
-        disabled={refresh.isPending}
-        onClick={() => refresh.mutate()}
+        disabled={busy || !online}
+        onClick={() => void sync()}
       >
-        <RefreshCw
-          size={15}
-          className={refresh.isPending ? "animate-spin" : ""}
-        />
-        {refresh.isPending
-          ? `Đang cập nhật · ${processed} mục`
-          : "Làm mới dữ liệu"}
+        <RefreshCw size={15} className={busy ? "animate-spin" : ""} />
+        {busy ? t("Đang đồng bộ…") : t("Làm mới dữ liệu")}
       </Button>
-      <p className="helper mt-3">
-        Cần kết nối để lưu thay đổi. Chỉnh sửa chưa lưu sẽ không tự gửi lại khi
-        có mạng.
-      </p>
     </section>
   );
 }

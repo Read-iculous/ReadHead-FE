@@ -1,3 +1,6 @@
+import { contentText } from "./labels";
+import { readingSeconds, consumeReadingSeconds } from "./readingTime";
+import { locateText } from "./textAnchor";
 import { Readability } from "@mozilla/readability";
 import {
   onReadingAvailabilityChange,
@@ -20,6 +23,8 @@ bubble.setAttribute("aria-label", "Thao tác đọc với ReadHead");
 bubble.hidden = true;
 onReadingAvailabilityChange(() => {
   if (!readingEnabled()) bubble.hidden = true;
+  for (const button of bubble.querySelectorAll("button"))
+    button.textContent = contentText(button.dataset.label || "");
 });
 shadow.append(style, bubble);
 document.documentElement.append(root);
@@ -35,7 +40,8 @@ for (const [task, label] of [
   ["highlight", "Lưu đoạn"],
 ] as const) {
   const button = document.createElement("button");
-  button.textContent = label;
+  button.dataset.label = label;
+  button.textContent = contentText(label);
   button.addEventListener("pointerdown", (event) => event.preventDefault());
   button.addEventListener("click", () => {
     if (!capturedText || capturedUrl !== location.href) return;
@@ -120,9 +126,58 @@ chrome.runtime.onMessage.addListener(
       !message ||
       typeof message !== "object" ||
       !("type" in message) ||
-      message.type !== "EXTRACT_PAGE_CONTENT"
+      ![
+        "EXTRACT_PAGE_CONTENT",
+        "REVEAL_CITATION",
+        "READING_TIME",
+        "CONSUME_READING_TIME",
+      ].includes(String(message.type))
     )
       return false;
+    if (!readingEnabled()) {
+      respond({ ok: false, error: "ReadHead đang tắt hoặc trang bị chặn." });
+      return false;
+    }
+    if (message.type === "CONSUME_READING_TIME") {
+      if (
+        "seconds" in message &&
+        Number.isInteger(message.seconds) &&
+        Number(message.seconds) >= 0 &&
+        "pageUrl" in message &&
+        message.pageUrl === location.href
+      )
+        consumeReadingSeconds(Number(message.seconds));
+      respond({ ok: true, value: null as unknown as PageContent });
+      return false;
+    }
+    if (message.type === "READING_TIME") {
+      respond({ ok: true, value: readingSeconds() as unknown as PageContent });
+      return false;
+    }
+    if (message.type === "REVEAL_CITATION") {
+      const value = message as { pageUrl?: string; text?: string };
+      const range =
+        value.pageUrl === location.href && typeof value.text === "string"
+          ? locateText(value.text)
+          : null;
+      if (!range) {
+        respond({
+          ok: false,
+          error:
+            "Không tìm được vị trí duy nhất của đoạn này trên trang hiện tại.",
+        });
+        return false;
+      }
+      range.startContainer.parentElement?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      respond({ ok: true, value: null as unknown as PageContent });
+      return false;
+    }
     try {
       const article = new Readability(
         document.cloneNode(true) as Document,

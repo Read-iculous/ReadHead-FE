@@ -1,3 +1,4 @@
+import { flushSync } from "@/shared/services/syncEngine";
 import type {
   PendingAction,
   Result,
@@ -35,7 +36,7 @@ async function contextFor(tabId: number): Promise<TabContext> {
   const cached = (await chrome.storage.session.get(key))[key] as
     | TabContext
     | undefined;
-  if (cached?.url === tab.url)
+  if (cached && (cached.topUrl || cached.url) === tab.url)
     return { ...cached, title: tab.title || cached.title };
   const value: TabContext = {
     tabId,
@@ -123,7 +124,7 @@ chrome.runtime.onMessage.addListener(
     if (
       message.type === "READHEAD_ACTION" &&
       sender.id === chrome.runtime.id &&
-      sender.frameId === 0 &&
+      Number.isInteger(sender.frameId) &&
       sender.tab?.id !== undefined &&
       sender.tab.windowId !== undefined &&
       "task" in message &&
@@ -137,6 +138,15 @@ chrome.runtime.onMessage.addListener(
       message.pageUrl === sender.url &&
       /^https?:\/\//.test(sender.url || "")
     ) {
+      const frameContext: TabContext = {
+        tabId: sender.tab.id,
+        windowId: sender.tab.windowId,
+        url: sender.url!,
+        topUrl: sender.tab.url,
+        frameId: sender.frameId,
+        title: sender.tab.title || sender.url!,
+        readingSessionId: crypto.randomUUID(),
+      };
       const action: PendingAction = {
         tabId: sender.tab.id,
         windowId: sender.tab.windowId,
@@ -152,7 +162,21 @@ chrome.runtime.onMessage.addListener(
       const opening = chrome.sidePanel.open({ tabId: sender.tab.id });
       void Promise.all([
         opening,
-        chrome.storage.session.set({ [`rh_action_${sender.tab.id}`]: action }),
+        (async () => {
+          const key = `rh_context_${sender.tab!.id}`;
+          const cached = (await chrome.storage.session.get(key))[key] as
+            | TabContext
+            | undefined;
+          if (
+            cached?.url === frameContext.url &&
+            (cached.frameId || 0) === (frameContext.frameId || 0)
+          )
+            frameContext.readingSessionId = cached.readingSessionId;
+          await chrome.storage.session.set({
+            [`rh_action_${sender.tab!.id}`]: action,
+            [key]: frameContext,
+          });
+        })(),
       ])
         .then(async () => {
           await chrome.runtime
@@ -172,3 +196,15 @@ chrome.runtime.onMessage.addListener(
     return false;
   },
 );
+
+const syncWhenEnabled = async () => {
+  if (await readExtensionEnabled()) await flushSync().catch(() => undefined);
+};
+chrome.alarms.create("readhead-sync", { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "readhead-sync") void syncWhenEnabled();
+});
+chrome.runtime.onStartup.addListener(() => {
+  void syncWhenEnabled();
+});
+void syncWhenEnabled();

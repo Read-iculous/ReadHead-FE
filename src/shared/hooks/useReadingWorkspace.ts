@@ -1,3 +1,4 @@
+import { restoreDraft, saveDraft } from "@/shared/services/draftRecovery";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/shared/services/apiClient";
 import { activeTabContext, extractPage } from "@/shared/services/extension";
@@ -27,6 +28,7 @@ export function useReadingWorkspace(settings: Settings | undefined) {
   const session = useAuthStore((state) => state.session);
   const [context, setContext] = useState<TabContext | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [recovery, setRecovery] = useState("");
   const [loading, setLoading] = useState(false);
   const [busyKeys, setBusyKeys] = useState<string[]>([]);
   const [blocked, setBlocked] = useState<{
@@ -37,6 +39,8 @@ export function useReadingWorkspace(settings: Settings | undefined) {
   const streams = useRef(new Map<string, AbortController>());
   const scanControllers = useRef(new Set<AbortController>());
   const generation = useRef(0);
+  const recoveredKeys = useRef(new Set<string>());
+  const draftTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const contextRef = useRef<TabContext | null>(null);
   const { ensure, update, reset } = useWorkspaceStore();
   const key = context
@@ -57,8 +61,79 @@ export function useReadingWorkspace(settings: Settings | undefined) {
     };
   }, [session?.identity, reset]);
   useEffect(() => {
-    if (key && context) ensure(key, context);
-  }, [key, context, ensure]);
+    if (!key || !context || !settings) return;
+    ensure(key, context);
+    setRecovery("");
+    if (
+      !recoveredKeys.current.has(key) &&
+      session &&
+      !settings.privacy_mode_enabled
+    ) {
+      let active = true;
+      const before = useWorkspaceStore.getState().spaces[key];
+      if (
+        before.draft ||
+        before.turns.length ||
+        before.selection ||
+        before.page
+      ) {
+        recoveredKeys.current.add(key);
+        return;
+      }
+      void restoreDraft(session, context.url)
+        .then((saved) => {
+          if (
+            !active ||
+            useWorkspaceStore.getState().owner !== session.identity
+          )
+            return;
+          recoveredKeys.current.add(key);
+          if (!saved) return;
+          // Never overwrite typing or an action received during asynchronous hydration.
+          if (useWorkspaceStore.getState().spaces[key] !== before) return;
+          update(key, (current) => ({
+            ...current,
+            ...saved,
+            conversationId: undefined,
+          }));
+          if (saved.draft || saved.turns.length)
+            setRecovery(
+              "Đã khôi phục bản nháp trên máy. Gửi khi bạn sẵn sàng; cuộc trò chuyện cũ không tự kết nối lại.",
+            );
+        })
+        .catch(() => setRecovery("Không đọc được bản nháp trên máy."));
+      return () => {
+        active = false;
+      };
+    }
+  }, [key, context, ensure, session, settings, update]);
+
+  useEffect(() => {
+    if (!session || !settings || settings.privacy_mode_enabled) return;
+    const timers = draftTimers.current;
+    const persist = (source: string, value: NonNullable<typeof space>) => {
+      if (source.endsWith(":private")) return;
+      clearTimeout(timers.get(source));
+      timers.set(
+        source,
+        setTimeout(() => {
+          void saveDraft(session, value).catch(() =>
+            setRecovery(
+              "Không lưu được bản nháp. Hãy sao chép nội dung trước khi đóng panel.",
+            ),
+          );
+        }, 300),
+      );
+    };
+    const unsubscribe = useWorkspaceStore.subscribe((state, previous) => {
+      if (state.owner !== session.identity) return;
+      for (const [source, value] of Object.entries(state.spaces))
+        if (value !== previous.spaces[source]) persist(source, value);
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [session, settings]);
 
   const refreshContext = useCallback(async () => {
     const request = ++generation.current;
@@ -106,7 +181,11 @@ export function useReadingWorkspace(settings: Settings | undefined) {
     if (!context || !key) return;
     if (
       !settings ||
-      domainBlocked(context.url, settings.blacklisted_domains || [])
+      domainBlocked(context.url, settings.blacklisted_domains || []) ||
+      Boolean(
+        context.topUrl &&
+          domainBlocked(context.topUrl, settings.blacklisted_domains || []),
+      )
     ) {
       setError(
         new Error(
@@ -157,14 +236,14 @@ export function useReadingWorkspace(settings: Settings | undefined) {
         "type" in message &&
         message.type === "ACTION_READY"
       )
-        void receive();
+        void refreshContext();
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => {
       active = false;
       chrome.runtime.onMessage.removeListener(listener);
     };
-  }, [context, key, update]);
+  }, [context, key, update, refreshContext]);
 
   useEffect(() => {
     if (!isExtension()) return;
@@ -284,7 +363,13 @@ export function useReadingWorkspace(settings: Settings | undefined) {
       return;
     setError(null);
     setBlocked(null);
-    if (domainBlocked(context.url, settings.blacklisted_domains || [])) {
+    if (
+      domainBlocked(context.url, settings.blacklisted_domains || []) ||
+      Boolean(
+        context.topUrl &&
+          domainBlocked(context.topUrl, settings.blacklisted_domains || []),
+      )
+    ) {
       setError(
         new Error(
           "Trang này nằm trong danh sách chặn. Bạn có thể điều chỉnh trong cài đặt riêng tư.",
@@ -386,6 +471,7 @@ export function useReadingWorkspace(settings: Settings | undefined) {
     }
   }
   return {
+    recovery,
     context,
     key,
     space,

@@ -26,6 +26,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "manifest.config.ts",
-    "tailwind.config.ts"
+    "tailwind.config.ts",
+    "vite.web.config.ts"
   ]
 }

@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Flag, ThumbsDown, ThumbsUp } from "lucide-react";
@@ -9,6 +10,7 @@ interface FeedbackProps {
   messageId: string;
 }
 export function Feedback({ messageId }: FeedbackProps) {
+  useInterfaceLanguage();
   const [rating, setRating] = useState<string>();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("inaccurate");
@@ -34,7 +36,7 @@ export function Feedback({ messageId }: FeedbackProps) {
       <Button
         variant="ghost"
         size="small"
-        aria-label="Phản hồi hữu ích"
+        aria-label={t("Phản hồi hữu ích")}
         aria-pressed={rating === "helpful"}
         disabled={mutation.isPending}
         onClick={() => mutation.mutate({ rating: "helpful" })}
@@ -44,7 +46,7 @@ export function Feedback({ messageId }: FeedbackProps) {
       <Button
         variant="ghost"
         size="small"
-        aria-label="Phản hồi chưa hữu ích"
+        aria-label={t("Phản hồi chưa hữu ích")}
         aria-pressed={rating === "unhelpful"}
         disabled={mutation.isPending}
         onClick={() => mutation.mutate({ rating: "unhelpful" })}
@@ -53,19 +55,21 @@ export function Feedback({ messageId }: FeedbackProps) {
       </Button>
       <Button variant="ghost" size="small" onClick={() => setOpen(true)}>
         <Flag size={12} />
-        Báo cáo
+        {t("Báo cáo")}
       </Button>
       {rating && (
         <span className="helper" role="status">
-          Đã ghi nhận
+          {t("Đã ghi nhận")}
         </span>
       )}
       <ErrorNotice error={mutation.error} />
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title="Giúp ReadHead cải thiện"
-        description="Báo cáo này được gửi tới quản trị viên. Tránh đưa thông tin cá nhân vào ghi chú."
+        title={t("Giúp ReadHead cải thiện")}
+        description={t(
+          "Báo cáo này được gửi tới quản trị viên. Tránh đưa thông tin cá nhân vào ghi chú.",
+        )}
       >
         <form
           className="form-stack mt-4"
@@ -78,20 +82,22 @@ export function Feedback({ messageId }: FeedbackProps) {
             });
           }}
         >
-          <label htmlFor="report-reason">Vấn đề gặp phải</label>
+          <label htmlFor="report-reason">{t("Vấn đề gặp phải")}</label>
           <select
             id="report-reason"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
           >
-            <option value="inaccurate">Thông tin chưa chính xác</option>
+            <option value="inaccurate">{t("Thông tin chưa chính xác")}</option>
             <option value="hallucination">
-              AI đưa ra nội dung không có căn cứ
+              {t("AI đưa ra nội dung không có căn cứ")}
             </option>
-            <option value="harmful">Nội dung có hại</option>
-            <option value="other">Vấn đề khác</option>
+            <option value="harmful">{t("Nội dung có hại")}</option>
+            <option value="other">{t("Vấn đề khác")}</option>
           </select>
-          <label htmlFor="report-comment">Ghi chú thêm (không bắt buộc)</label>
+          <label htmlFor="report-comment">
+            {t("Ghi chú thêm (không bắt buộc)")}
+          </label>
           <textarea
             id="report-comment"
             rows={3}
@@ -99,7 +105,7 @@ export function Feedback({ messageId }: FeedbackProps) {
             value={comment}
             onChange={(event) => setComment(event.target.value)}
           />
-          <Button disabled={mutation.isPending}>Gửi báo cáo</Button>
+          <Button disabled={mutation.isPending}>{t("Gửi báo cáo")}</Button>
         </form>
       </ConfirmDialog>
     </div>

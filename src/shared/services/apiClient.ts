@@ -1,5 +1,5 @@
 import type { ApiErrorBody } from "@/shared/types/api";
-import { API_ORIGIN, normalizeApiOrigin } from "./config";
+import { API_ORIGIN, normalizeApiOrigin, tunnelHeaders } from "./config";
 import { clearSession, readSession } from "./session";
 import { activeRequest } from "./extensionPower";
 
@@ -82,6 +82,8 @@ export async function api<T>(
   const origin = normalizeApiOrigin(
     session?.apiOrigin || apiOrigin || API_ORIGIN,
   );
+  for (const [key, value] of Object.entries(tunnelHeaders(origin)))
+    headers.set(key, value);
   const lifetime =
     path.startsWith("/ai/") ||
     (path.startsWith("/quiz/") && init.method === "POST")

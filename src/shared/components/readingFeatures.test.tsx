@@ -1,3 +1,5 @@
+import "fake-indexeddb/auto";
+import { writeSession } from "@/shared/services/session";
 import {
   act,
   cleanup,
@@ -56,7 +58,8 @@ const quizProps = {
   onRead: vi.fn(),
   loading: false,
 };
-beforeEach(() => {
+beforeEach(async () => {
+  await writeSession({ userId: "user-a", identity: "identity-a" });
   vi.clearAllMocks();
   useAuthStore.setState({
     ready: true,

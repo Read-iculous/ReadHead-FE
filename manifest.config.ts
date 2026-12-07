@@ -2,9 +2,9 @@ import { defineManifest } from "@crxjs/vite-plugin";
 
 export default defineManifest({
   manifest_version: 3,
-  name: "ReadHead — Trợ lý đọc",
-  description:
-    "Đọc sâu hơn với giải thích, tóm tắt và dịch ngay bên cạnh bài đọc. Dùng API key của bạn.",
+  name: "__MSG_extName__",
+  description: "__MSG_extDescription__",
+  default_locale: "vi",
   version: "0.1.0",
   minimum_chrome_version: "116",
   permissions: [
@@ -14,6 +14,7 @@ export default defineManifest({
     "storage",
     "scripting",
     "contextMenus",
+    "alarms",
   ],
   host_permissions: ["http://*/*", "https://*/*"],
   background: {
@@ -42,6 +43,7 @@ export default defineManifest({
       matches: ["http://*/*", "https://*/*"],
       js: ["src/extension/content/index.ts"],
       run_at: "document_idle",
+      all_frames: true,
     },
   ],
   commands: {

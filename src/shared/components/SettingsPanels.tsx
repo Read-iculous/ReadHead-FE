@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,6 +29,7 @@ interface PreferencesProps {
   onSave: (value: Omit<SettingsPatch, "version">) => void;
 }
 export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
+  useInterfaceLanguage();
   const [profile, setProfile] = useState(value.accessibility_profile);
   const [level, setLevel] = useState(value.explanation_level);
   const [proactive, setProactive] = useState(
@@ -46,8 +48,8 @@ export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
         <div className="section-title">
           <span className="item-icon">Aa</span>
           <div>
-            <h2>Một nhịp đọc dễ chịu hơn</h2>
-            <p>Điều chỉnh cách hiển thị nội dung trên bài viết.</p>
+            <h2>{t("Một nhịp đọc dễ chịu hơn")}</h2>
+            <p>{t("Điều chỉnh cách hiển thị nội dung trên bài viết.")}</p>
           </div>
         </div>
         <form
@@ -62,18 +64,20 @@ export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
             });
           }}
         >
-          <label htmlFor="explanation-level">Cách AI giải thích</label>
+          <label htmlFor="explanation-level">{t("Cách AI giải thích")}</label>
           <select
             id="explanation-level"
             value={level}
             onChange={(event) => setLevel(event.target.value as typeof level)}
           >
-            <option value="simple">Đơn giản · dễ tiếp cận</option>
-            <option value="standard">Cân bằng · đủ chi tiết</option>
-            <option value="expert">Chuyên sâu · thuật ngữ chuyên môn</option>
+            <option value="simple">{t("Đơn giản · dễ tiếp cận")}</option>
+            <option value="standard">{t("Cân bằng · đủ chi tiết")}</option>
+            <option value="expert">
+              {t("Chuyên sâu · thuật ngữ chuyên môn")}
+            </option>
           </select>
           <label htmlFor="font-size">
-            Cỡ chữ bài đọc: {profile.font_size_delta >= 0 ? "+" : ""}
+            {t("Cỡ chữ bài đọc:")} {profile.font_size_delta >= 0 ? "+" : ""}
             {profile.font_size_delta}px
           </label>
           <input
@@ -91,7 +95,7 @@ export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
             }
           />
           <label htmlFor="line-spacing">
-            Giãn dòng: {profile.line_spacing}
+            {t("Giãn dòng:")} {profile.line_spacing}
           </label>
           <input
             id="line-spacing"
@@ -108,24 +112,24 @@ export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
             }
           />
           <Toggle
-            label="Phông chữ hỗ trợ đọc"
-            description="Dùng phông hỗ trợ và khoảng cách chữ thoáng hơn."
+            label={t("Phông chữ hỗ trợ đọc")}
+            description={t("Dùng phông hỗ trợ và khoảng cách chữ thoáng hơn.")}
             checked={profile.dyslexia_font}
             onChange={(checked) =>
               setProfile({ ...profile, dyslexia_font: checked })
             }
           />
           <Toggle
-            label="Nhấn nét đầu từ"
-            description="Làm đậm một phần từ để dẫn mắt khi đọc (Bionic)."
+            label={t("Nhấn nét đầu từ")}
+            description={t("Làm đậm một phần từ để dẫn mắt khi đọc (Bionic).")}
             checked={profile.bionic_reading}
             onChange={(checked) =>
               setProfile({ ...profile, bionic_reading: checked })
             }
           />
           <Toggle
-            label="Tương phản cao"
-            description="Chữ đậm màu trên nền trắng trong vùng bài viết."
+            label={t("Tương phản cao")}
+            description={t("Chữ đậm màu trên nền trắng trong vùng bài viết.")}
             checked={profile.high_contrast}
             onChange={(checked) =>
               setProfile({ ...profile, high_contrast: checked })
@@ -142,25 +146,33 @@ export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
               color: profile.high_contrast ? "#000" : undefined,
             }}
           >
-            <span className="eyebrow">XEM TRƯỚC</span>
+            <span className="eyebrow">{t("XEM TRƯỚC")}</span>
             <p>
               {profile.bionic_reading ? (
                 <>
-                  <b>Đọc</b> <b>chậ</b>m một chút, <b>hiể</b>u sâu hơn một chút.
-                  Mỗi <b>tra</b>ng sách là một góc nhìn mới.
+                  <b>{t("Đọc")}</b> <b>{t("chậ")}</b>
+                  {t("m một chút,")}
+                  <b>{t("hiể")}</b>
+                  {t("u sâu hơn một chút. Mỗi")}
+                  <b>tra</b>
+                  {t("ng sách là một góc nhìn mới.")}
                 </>
               ) : (
-                "Đọc chậm một chút, hiểu sâu hơn một chút. Mỗi trang sách là một góc nhìn mới."
+                t(
+                  "Đọc chậm một chút, hiểu sâu hơn một chút. Mỗi trang sách là một góc nhìn mới.",
+                )
               )}
             </p>
           </div>
           <Toggle
-            label="Gợi ý khi đọc"
-            description="Cho phép kiểm tra đoạn bạn dừng đọc lâu trên trang. Đoạn văn được gửi tới AI khi đủ thời gian; có thể tắt bất cứ lúc nào."
+            label={t("Gợi ý khi đọc")}
+            description={t(
+              "Cho phép kiểm tra đoạn bạn dừng đọc lâu trên trang. Đoạn văn được gửi tới AI khi đủ thời gian; có thể tắt bất cứ lúc nào.",
+            )}
             checked={proactive}
             onChange={setProactive}
           />
-          <label htmlFor="proactive-sensitivity">Tần suất gợi ý</label>
+          <label htmlFor="proactive-sensitivity">{t("Tần suất gợi ý")}</label>
           <select
             id="proactive-sensitivity"
             disabled={!proactive}
@@ -169,21 +181,23 @@ export function ReadingPreferences({ value, busy, onSave }: PreferencesProps) {
               setSensitivity(event.target.value as typeof sensitivity)
             }
           >
-            <option value="low">Ít · dừng ít nhất 45 giây</option>
-            <option value="medium">Vừa · dừng ít nhất 25 giây</option>
-            <option value="high">Nhiều · dừng ít nhất 15 giây</option>
+            <option value="low">{t("Ít · dừng ít nhất 45 giây")}</option>
+            <option value="medium">{t("Vừa · dừng ít nhất 25 giây")}</option>
+            <option value="high">{t("Nhiều · dừng ít nhất 15 giây")}</option>
           </select>
           <p className="helper">
-            Nhấn lưu để kích hoạt gợi ý trên trình duyệt này. Gợi ý tự động tạm
-            dừng trong chế độ riêng tư.
+            {t(
+              "Nhấn lưu để kích hoạt gợi ý trên trình duyệt này. Gợi ý tự động tạm dừng trong chế độ riêng tư.",
+            )}
           </p>
-          <Button disabled={busy}>Lưu trải nghiệm đọc</Button>
+          <Button disabled={busy}>{t("Lưu trải nghiệm đọc")}</Button>
         </form>
       </section>
     </>
   );
 }
 export function PrivacyPreferences({ value, busy, onSave }: PreferencesProps) {
+  useInterfaceLanguage();
   const [domains, setDomains] = useState(value.blacklisted_domains.join("\n"));
   useEffect(
     () => setDomains(value.blacklisted_domains.join("\n")),
@@ -194,13 +208,15 @@ export function PrivacyPreferences({ value, busy, onSave }: PreferencesProps) {
       <div className="section-title">
         <ShieldCheck size={20} />
         <div>
-          <h2>Quyền kiểm soát thuộc về bạn</h2>
-          <p>Chọn dữ liệu nào được sử dụng để hỗ trợ việc đọc.</p>
+          <h2>{t("Quyền kiểm soát thuộc về bạn")}</h2>
+          <p>{t("Chọn dữ liệu nào được sử dụng để hỗ trợ việc đọc.")}</p>
         </div>
       </div>
       <Toggle
-        label="Cá nhân hóa nhận xét"
-        description="Cho phép phân tích kết quả quiz và tần suất hỏi AI theo nguồn đọc để nhận xét độ khó."
+        label={t("Cá nhân hóa nhận xét")}
+        description={t(
+          "Cho phép phân tích kết quả quiz và tần suất hỏi AI theo nguồn đọc để nhận xét độ khó.",
+        )}
         checked={value.personalization_consent}
         disabled={busy}
         onChange={(checked) => onSave({ personalization_consent: checked })}
@@ -220,7 +236,9 @@ export function PrivacyPreferences({ value, busy, onSave }: PreferencesProps) {
           onSave({ blacklisted_domains: values });
         }}
       >
-        <label htmlFor="blocked-domains">Không hỗ trợ trên các tên miền</label>
+        <label htmlFor="blocked-domains">
+          {t("Không hỗ trợ trên các tên miền")}
+        </label>
         <textarea
           id="blocked-domains"
           rows={5}
@@ -229,9 +247,11 @@ export function PrivacyPreferences({ value, busy, onSave }: PreferencesProps) {
           placeholder={"mail.google.com\n*.nganhang.vn"}
         />
         <p className="helper">
-          Mỗi dòng một tên miền, tối đa 100. Không nhập https:// hoặc đường dẫn.
+          {t(
+            "Mỗi dòng một tên miền, tối đa 100. Không nhập https:// hoặc đường dẫn.",
+          )}
         </p>
-        <Button disabled={busy}>Lưu danh sách chặn</Button>
+        <Button disabled={busy}>{t("Lưu danh sách chặn")}</Button>
       </form>
     </section>
   );
@@ -249,6 +269,7 @@ export function Toggle({
   disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
+  useInterfaceLanguage();
   return (
     <label className="toggle-row">
       <span>
@@ -266,6 +287,7 @@ export function Toggle({
   );
 }
 export function AccountPanel({ user }: { user: User }) {
+  useInterfaceLanguage();
   const server =
     useAuthStore((state) => state.session?.apiOrigin) || API_ORIGIN;
   const [name, setName] = useState(user.full_name || "");
@@ -280,7 +302,7 @@ export function AccountPanel({ user }: { user: User }) {
     mutationFn: () =>
       api("/users/me", { method: "PATCH", json: { full_name: name.trim() } }),
     onSuccess: () => {
-      setNotice("Đã lưu tên hiển thị.");
+      setNotice(t("Đã lưu tên hiển thị."));
       return client.invalidateQueries({ queryKey: ["user"] });
     },
   });
@@ -298,7 +320,7 @@ export function AccountPanel({ user }: { user: User }) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     },
-    onSuccess: () => setNotice("Đã tải bản sao dữ liệu dạng JSON."),
+    onSuccess: () => setNotice(t("Đã tải bản sao dữ liệu dạng JSON.")),
   });
   const changePassword = useMutation({
     mutationFn: () =>
@@ -309,7 +331,7 @@ export function AccountPanel({ user }: { user: User }) {
     onSuccess: () => {
       setCurrentPassword("");
       setNewPassword("");
-      setNotice("Đã đổi mật khẩu.");
+      setNotice(t("Đã đổi mật khẩu."));
     },
   });
   const remove = useMutation({
@@ -341,10 +363,10 @@ export function AccountPanel({ user }: { user: User }) {
         <div className="section-title">
           <UserRound size={20} />
           <div>
-            <h2>Hồ sơ của bạn</h2>
+            <h2>{t("Hồ sơ của bạn")}</h2>
             <p>
               {user.email.endsWith("@profiles.readhead.invalid")
-                ? "Hồ sơ theo tên · không cần email"
+                ? t("Hồ sơ theo tên · không cần email")
                 : user.email}
             </p>
           </div>
@@ -356,7 +378,7 @@ export function AccountPanel({ user }: { user: User }) {
             profile.mutate();
           }}
         >
-          <label htmlFor="display-name">Tên hiển thị</label>
+          <label htmlFor="display-name">{t("Tên hiển thị")}</label>
           <input
             id="display-name"
             value={name}
@@ -365,17 +387,19 @@ export function AccountPanel({ user }: { user: User }) {
             required
           />
           <Button disabled={profile.isPending || !name.trim()}>
-            Lưu hồ sơ
+            {t("Lưu hồ sơ")}
           </Button>
         </form>
         <p className="helper mt-4">
-          Máy chủ: <span className="break-all">{server}</span>
+          {t("Máy chủ:")}
+          <span className="break-all">{server}</span>
         </p>
         <details className="profile-recovery mt-3">
-          <summary>Mã khôi phục hồ sơ</summary>
+          <summary>{t("Mã khôi phục hồ sơ")}</summary>
           <p className="helper mt-2">
-            Lưu mã này nếu đổi trình duyệt hoặc máy tính. Giữ mã riêng: ai có mã
-            và địa chỉ máy chủ có thể mở hồ sơ trong chế độ hiện tại.
+            {t(
+              "Lưu mã này nếu đổi trình duyệt hoặc máy tính. Giữ mã riêng: ai có mã và địa chỉ máy chủ có thể mở hồ sơ trong chế độ hiện tại.",
+            )}
           </p>
           <code className="break-all text-xs block my-3">{user.id}</code>
           <Button
@@ -386,15 +410,17 @@ export function AccountPanel({ user }: { user: User }) {
                 .writeText(user.id)
                 .then(() =>
                   setNotice(
-                    "Đã sao chép mã hồ sơ. Lưu cùng địa chỉ máy chủ để khôi phục.",
+                    t(
+                      "Đã sao chép mã hồ sơ. Lưu cùng địa chỉ máy chủ để khôi phục.",
+                    ),
                   ),
                 )
                 .catch(() =>
-                  setNotice("Bạn có thể chọn và sao chép mã hồ sơ ở trên."),
+                  setNotice(t("Bạn có thể chọn và sao chép mã hồ sơ ở trên.")),
                 );
             }}
           >
-            Sao chép mã hồ sơ
+            {t("Sao chép mã hồ sơ")}
           </Button>
         </details>
         <Button
@@ -406,14 +432,15 @@ export function AccountPanel({ user }: { user: User }) {
           }}
         >
           <LogOut size={15} />
-          Đổi hồ sơ
+          {t("Đổi hồ sơ")}
         </Button>
       </section>
       <section className="settings-card">
-        <h2>Một bản sao, do bạn giữ</h2>
+        <h2>{t("Một bản sao, do bạn giữ")}</h2>
         <p className="muted text-sm mt-2 mb-4">
-          Xuất hồ sơ, thiết lập, lịch sử, ghi chú, hội thoại, quiz và đánh giá.
-          API key không nằm trong bản xuất.
+          {t(
+            "Xuất hồ sơ, thiết lập, lịch sử, ghi chú, hội thoại, quiz và đánh giá. API key không nằm trong bản xuất.",
+          )}
         </p>
         <Button
           variant="outline"
@@ -422,15 +449,16 @@ export function AccountPanel({ user }: { user: User }) {
         >
           <Download size={15} />
           {exportData.isPending
-            ? "Đang chuẩn bị dữ liệu…"
-            : "Tải dữ liệu của tôi"}
+            ? t("Đang chuẩn bị dữ liệu…")
+            : t("Tải dữ liệu của tôi")}
         </Button>
       </section>
       <details className="settings-card">
-        <summary>Thiết lập tài khoản nâng cao</summary>
+        <summary>{t("Thiết lập tài khoản nâng cao")}</summary>
         <p className="helper mt-3">
-          Dành cho tài khoản backend có mật khẩu. Kết nối extension hiện tại
-          dùng User ID.
+          {t(
+            "Dành cho tài khoản backend có mật khẩu. Kết nối extension hiện tại dùng User ID.",
+          )}
         </p>
         <form
           className="form-stack mt-3"
@@ -439,7 +467,7 @@ export function AccountPanel({ user }: { user: User }) {
             changePassword.mutate();
           }}
         >
-          <label htmlFor="current-password">Mật khẩu hiện tại</label>
+          <label htmlFor="current-password">{t("Mật khẩu hiện tại")}</label>
           <input
             id="current-password"
             type="password"
@@ -449,7 +477,7 @@ export function AccountPanel({ user }: { user: User }) {
             required
             maxLength={72}
           />
-          <label htmlFor="new-password">Mật khẩu mới</label>
+          <label htmlFor="new-password">{t("Mật khẩu mới")}</label>
           <input
             id="new-password"
             type="password"
@@ -461,34 +489,38 @@ export function AccountPanel({ user }: { user: User }) {
             onChange={(event) => setNewPassword(event.target.value)}
           />
           <Button variant="outline" disabled={changePassword.isPending}>
-            Đổi mật khẩu
+            {t("Đổi mật khẩu")}
           </Button>
         </form>
       </details>
       <section className="settings-card danger-card">
-        <h2>Xóa tài khoản</h2>
+        <h2>{t("Xóa tài khoản")}</h2>
         <p className="muted text-sm mt-2 mb-4">
-          Xóa tài khoản cùng dữ liệu cá nhân. Hành động này không thể hoàn tác.
+          {t(
+            "Xóa tài khoản cùng dữ liệu cá nhân. Hành động này không thể hoàn tác.",
+          )}
         </p>
         <Button variant="outline" onClick={() => setDeleteOpen(true)}>
           <Trash2 size={15} />
-          Yêu cầu xóa tài khoản
+          {t("Yêu cầu xóa tài khoản")}
         </Button>
       </section>
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title="Xóa vĩnh viễn tài khoản?"
-        description="Hãy tải bản sao dữ liệu trước khi tiếp tục. Nhập XÓA để xác nhận ý định của bạn."
+        title={t("Xóa vĩnh viễn tài khoản?")}
+        description={t(
+          "Hãy tải bản sao dữ liệu trước khi tiếp tục. Nhập XÓA để xác nhận ý định của bạn.",
+        )}
       >
         <form
           className="form-stack mt-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (confirmation === "XÓA") remove.mutate();
+            if (confirmation === t("XÓA")) remove.mutate();
           }}
         >
-          <label htmlFor="delete-confirmation">Nhập XÓA</label>
+          <label htmlFor="delete-confirmation">{t("Nhập XÓA")}</label>
           <input
             id="delete-confirmation"
             value={confirmation}
@@ -496,7 +528,7 @@ export function AccountPanel({ user }: { user: User }) {
             autoComplete="off"
           />
           <label htmlFor="delete-password">
-            Mật khẩu (nếu tài khoản có mật khẩu)
+            {t("Mật khẩu (nếu tài khoản có mật khẩu)")}
           </label>
           <input
             id="delete-password"
@@ -509,9 +541,9 @@ export function AccountPanel({ user }: { user: User }) {
           <ErrorNotice error={remove.error} />
           <Button
             variant="destructive"
-            disabled={confirmation !== "XÓA" || remove.isPending}
+            disabled={confirmation !== t("XÓA") || remove.isPending}
           >
-            Xóa vĩnh viễn
+            {t("Xóa vĩnh viễn")}
           </Button>
         </form>
       </ConfirmDialog>

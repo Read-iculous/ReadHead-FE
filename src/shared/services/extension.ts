@@ -20,7 +20,7 @@ export async function extractPage(context: TabContext): Promise<PageContent> {
     .sendMessage(
       context.tabId,
       { type: "EXTRACT_PAGE_CONTENT" },
-      { frameId: 0 },
+      { frameId: context.frameId || 0 },
     )
     .catch(() => {
       throw new Error(
@@ -35,4 +35,17 @@ export async function extractPage(context: TabContext): Promise<PageContent> {
 export function openOptions() {
   if (isExtension()) void chrome.runtime.openOptionsPage();
   else location.href = "../options/index.html";
+}
+
+export async function revealCitation(context: TabContext, text: string) {
+  if (!isExtension())
+    throw new Error("Cài extension để xem vị trí trên trang.");
+  const result = (await chrome.tabs.sendMessage(
+    context.tabId,
+    { type: "REVEAL_CITATION", pageUrl: context.url, text },
+    { frameId: context.frameId || 0 },
+  )) as Result<null>;
+  if (!result?.ok)
+    throw new Error(result?.error || "Đoạn tham chiếu không còn trên trang.");
+  await chrome.tabs.update(context.tabId, { active: true });
 }

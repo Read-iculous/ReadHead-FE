@@ -1,3 +1,4 @@
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Activity, Search } from "lucide-react";
@@ -40,6 +41,7 @@ interface AdminFeedback {
   created_at: string;
 }
 export function AdminPanel({ currentUserId }: { currentUserId: string }) {
+  useInterfaceLanguage();
   const [view, setView] = useState("telemetry");
   const [timeframe, setTimeframe] = useState("24h");
   const [page, setPage] = useState(1);
@@ -86,16 +88,16 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
       <div className="section-title">
         <Activity size={20} />
         <div>
-          <h2>Không gian quản trị</h2>
-          <p>Chỉ hiển thị với tài khoản có vai trò quản trị viên.</p>
+          <h2>{t("Không gian quản trị")}</h2>
+          <p>{t("Chỉ hiển thị với tài khoản có vai trò quản trị viên.")}</p>
         </div>
       </div>
-      <div className="segmented" aria-label="Mục quản trị">
+      <div className="segmented" aria-label={t("Mục quản trị")}>
         {[
-          ["telemetry", "Vận hành"],
-          ["users", "Người dùng"],
-          ["feedback", "Phản hồi"],
-          ["audit", "Nhật ký"],
+          ["telemetry", t("Vận hành")],
+          ["users", t("Người dùng")],
+          ["feedback", t("Phản hồi")],
+          ["audit", t("Nhật ký")],
         ].map(([value, label]) => (
           <button
             key={value}
@@ -118,13 +120,13 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
       {view === "telemetry" ? (
         <>
           <select
-            aria-label="Thời gian vận hành"
+            aria-label={t("Thời gian vận hành")}
             value={timeframe}
             onChange={(event) => setTimeframe(event.target.value)}
           >
-            <option value="24h">24 giờ</option>
-            <option value="7d">7 ngày</option>
-            <option value="30d">30 ngày</option>
+            <option value="24h">{t("24 giờ")}</option>
+            <option value="7d">{t("7 ngày")}</option>
+            <option value="30d">{t("30 ngày")}</option>
           </select>
           {telemetry.isPending ? (
             <LoadingState />
@@ -134,19 +136,19 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
                 <div className="metrics-grid mt-4">
                   <div className="metric-card">
                     <strong>{telemetry.data.total_requests}</strong>
-                    <span>Yêu cầu</span>
+                    <span>{t("Yêu cầu")}</span>
                   </div>
                   <div className="metric-card">
                     <strong>
                       {(telemetry.data.error_rate * 100).toFixed(1)}%
                     </strong>
-                    <span>Tỷ lệ lỗi</span>
+                    <span>{t("Tỷ lệ lỗi")}</span>
                   </div>
                   <div className="metric-card">
                     <strong>
                       {Math.round(telemetry.data.avg_latency_ms)} ms
                     </strong>
-                    <span>Độ trễ trung bình</span>
+                    <span>{t("Độ trễ trung bình")}</span>
                   </div>
                 </div>
                 {Object.entries(telemetry.data.provider_split).map(
@@ -162,9 +164,9 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
                     <div className="domain-row" key={kind}>
                       <span>
                         {{
-                          rate_limit: "Giới hạn lượt gọi",
-                          unauthorized: "Lỗi xác thực",
-                          upstream_timeout: "Nhà cung cấp hết thời gian",
+                          rate_limit: t("Giới hạn lượt gọi"),
+                          unauthorized: t("Lỗi xác thực"),
+                          upstream_timeout: t("Nhà cung cấp hết thời gian"),
                         }[kind] || kind}
                       </span>
                       <b>{(share * 100).toFixed(1)}%</b>
@@ -189,54 +191,56 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
               >
                 <Search size={15} />
                 <input
-                  aria-label="Tìm người dùng"
-                  placeholder="Tên hoặc email"
+                  aria-label={t("Tìm người dùng")}
+                  placeholder={t("Tên hoặc email")}
                   value={searchDraft}
                   maxLength={255}
                   onChange={(event) => setSearchDraft(event.target.value)}
                 />
                 <Button variant="ghost" size="small">
-                  Tìm
+                  {t("Tìm")}
                 </Button>
               </form>
               <select
-                aria-label="Trạng thái tài khoản"
+                aria-label={t("Trạng thái tài khoản")}
                 value={status}
                 onChange={(event) => {
                   setStatus(event.target.value);
                   setPage(1);
                 }}
               >
-                <option value="">Mọi trạng thái</option>
-                <option value="active">Đang hoạt động</option>
-                <option value="suspended">Tạm khóa</option>
-                <option value="banned">Bị cấm</option>
+                <option value="">{t("Mọi trạng thái")}</option>
+                <option value="active">{t("Đang hoạt động")}</option>
+                <option value="suspended">{t("Tạm khóa")}</option>
+                <option value="banned">{t("Bị cấm")}</option>
               </select>
             </>
           )}
           {view === "audit" && (
             <select
-              aria-label="Loại hoạt động"
+              aria-label={t("Loại hoạt động")}
               value={auditAction}
               onChange={(event) => {
                 setAuditAction(event.target.value);
                 setPage(1);
               }}
             >
-              <option value="">Mọi hoạt động</option>
-              <option value="user_status_changed">Đổi trạng thái</option>
+              <option value="">{t("Mọi hoạt động")}</option>
+              <option value="user_status_changed">{t("Đổi trạng thái")}</option>
               <option value="password_reset_link_sent">
-                Gửi liên kết đặt lại mật khẩu
+                {t("Gửi liên kết đặt lại mật khẩu")}
               </option>
-              <option value="role_promoted_cli">Đổi vai trò qua CLI</option>
+              <option value="role_promoted_cli">
+                {t("Đổi vai trò qua CLI")}
+              </option>
             </select>
           )}
           {active.isPending ? (
             <LoadingState />
           ) : !active.data?.items.length && !active.isError ? (
             <EmptyState
-              title="Chưa có dữ liệu"
-              description="Nội dung phù hợp sẽ xuất hiện ở đây."
+              title={t("Chưa có dữ liệu")}
+              description={t("Nội dung phù hợp sẽ xuất hiện ở đây.")}
             />
           ) : null}
           {view === "users" &&
@@ -248,16 +252,16 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
                   <span className="tag">{item.role}</span>
                 </div>
                 <select
-                  aria-label={`Trạng thái ${item.email}`}
+                  aria-label={t("Trạng thái {{email}}", { email: item.email })}
                   value={item.status}
                   disabled={item.id === currentUserId || mutation.isPending}
                   onChange={(event) =>
                     setChange({ user: item, status: event.target.value })
                   }
                 >
-                  <option value="active">Hoạt động</option>
-                  <option value="suspended">Tạm khóa</option>
-                  <option value="banned">Cấm</option>
+                  <option value="active">{t("Hoạt động")}</option>
+                  <option value="suspended">{t("Tạm khóa")}</option>
+                  <option value="banned">{t("Cấm")}</option>
                 </select>
               </article>
             ))}
@@ -265,9 +269,9 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
             feedback.data?.items.map((item) => (
               <article className="admin-log" key={item.id}>
                 <span className="tag">
-                  {item.rating === "helpful" ? "Hữu ích" : "Chưa hữu ích"}
+                  {item.rating === "helpful" ? t("Hữu ích") : t("Chưa hữu ích")}
                 </span>
-                <strong>{item.report_reason || "Đánh giá phản hồi"}</strong>
+                <strong>{item.report_reason || t("Đánh giá phản hồi")}</strong>
                 {item.comment && <p>{item.comment}</p>}
                 <small>{dateLabel(item.created_at)}</small>
               </article>
@@ -277,13 +281,19 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
               <article className="admin-log" key={item.id}>
                 <strong>
                   {{
-                    user_status_changed: "Thay đổi trạng thái người dùng",
-                    password_reset_link_sent: "Gửi liên kết đặt lại mật khẩu",
-                    role_promoted_cli: "Thay đổi vai trò qua CLI",
+                    user_status_changed: t("Thay đổi trạng thái người dùng"),
+                    password_reset_link_sent: t(
+                      "Gửi liên kết đặt lại mật khẩu",
+                    ),
+                    role_promoted_cli: t("Thay đổi vai trò qua CLI"),
                   }[item.action] || item.action}
                 </strong>
-                <p>Người thực hiện: {item.actor_user_id}</p>
-                <p>Đối tượng: {item.target_user_id || "—"}</p>
+                <p>
+                  {t("Người thực hiện:")} {item.actor_user_id}
+                </p>
+                <p>
+                  {t("Đối tượng:")} {item.target_user_id || "—"}
+                </p>
                 <small>
                   {dateLabel(item.created_at)} · {item.request_id}
                 </small>
@@ -304,19 +314,22 @@ export function AdminPanel({ currentUserId }: { currentUserId: string }) {
         onOpenChange={(open) => {
           if (!open) setChange(null);
         }}
-        title="Thay đổi quyền truy cập?"
-        description={`${change?.user.email || ""} sẽ chuyển sang trạng thái ${change?.status || ""}. Thay đổi có hiệu lực ngay.`}
+        title={t("Thay đổi quyền truy cập?")}
+        description={t(
+          "{{email}} sẽ chuyển sang trạng thái {{status}}. Thay đổi có hiệu lực ngay.",
+          { email: change?.user.email || "", status: change?.status || "" },
+        )}
       >
         <ErrorNotice error={mutation.error} />
         <div className="dialog-actions">
           <Button variant="outline" onClick={() => setChange(null)}>
-            Hủy
+            {t("Hủy")}
           </Button>
           <Button
             disabled={mutation.isPending}
             onClick={() => change && mutation.mutate(change)}
           >
-            Xác nhận thay đổi
+            {t("Xác nhận thay đổi")}
           </Button>
         </div>
       </ConfirmDialog>

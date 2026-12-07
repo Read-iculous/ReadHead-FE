@@ -44,6 +44,11 @@ const quizQuestions = [1, 2, 3].map((question_id) => ({
 }));
 const requests = [];
 const checks = [];
+const recordCheck = checks.push.bind(checks);
+checks.push = (...items) => {
+  console.log(items.join("\n"));
+  return recordCheck(...items);
+};
 const errors = [];
 let createdProfiles = 0;
 const article =
@@ -59,6 +64,13 @@ const server = createServer(async (req, res) => {
   );
   if (req.method === "OPTIONS") {
     res.writeHead(204).end();
+    return;
+  }
+  if (req.url === "/framed") {
+    res.setHeader("Content-Type", "text/html");
+    res.end(
+      `<html><head><title>Frame container</title></head><body style="margin:0"><h1>Embedded story</h1><iframe title="Reading frame" style="width:100%;height:700px;border:0" src="http://localhost:${server.address().port}/article-inner"></iframe></body></html>`,
+    );
     return;
   }
   if (req.url.startsWith("/article")) {
@@ -130,14 +142,43 @@ const server = createServer(async (req, res) => {
   if (route === "/sync/push") {
     const mutation = body.mutations[0];
     assert.equal(mutation.action, "update");
-    assert.equal(mutation.base_version, conversations[0].version);
-    assert.equal(mutation.entity_id, "fixture-conversation");
-    Object.assign(conversations[0], mutation.payload, {
-      version: conversations[0].version + 1,
+    const record =
+      mutation.entity_type === "settings"
+        ? settings
+        : mutation.entity_type === "highlight"
+          ? highlights.find((item) => item.id === mutation.entity_id)
+          : conversations.find((item) => item.id === mutation.entity_id);
+    assert.ok(record);
+    assert.equal(mutation.base_version, record.version);
+    Object.assign(record, mutation.payload, { version: record.version + 1 });
+    json({
+      data: { mutations: [{ entity_type: mutation.entity_type, record }] },
     });
+    return;
+  }
+  if (route === "/sync/pull") {
     json({
       data: {
-        mutations: [{ entity_type: "conversation", record: conversations[0] }],
+        updated_conversations: conversations,
+        updated_highlights: highlights,
+        updated_settings: settings,
+        next_cursor: "fixture-cursor",
+        has_more: false,
+        total_items_in_page: conversations.length + highlights.length + 1,
+      },
+    });
+    return;
+  }
+  if (route === "/quiz/quiz-fixture" && req.method === "GET") {
+    json({
+      data: {
+        id: "quiz-fixture",
+        page_url: "https://example.invalid/article",
+        page_title: "Photosynthesis",
+        is_submitted: quizSubmitted,
+        score: quizSubmitted ? 3 : null,
+        total: 3,
+        questions: quizQuestions,
       },
     });
     return;
@@ -422,7 +463,12 @@ try {
   await options
     .getByRole("button", { name: "Lưu tùy chọn", exact: true })
     .click();
-  await options.getByText("Đã lưu tùy chọn đọc.", { exact: true }).waitFor();
+  await options
+    .getByText(
+      "Đã ghi nhận thay đổi. Xem trạng thái đồng bộ để kiểm tra các mục đang chờ.",
+      { exact: true },
+    )
+    .waitFor();
   await options.screenshot({
     path: join(reportDir, "options.png"),
     fullPage: true,
@@ -488,6 +534,25 @@ try {
   checks.push(
     "Feedback, explicit reading history and conversation rename are saved and reflected in the library",
   );
+  await browser.setOffline(true);
+  await panel
+    .getByLabel("Đổi tên Photosynthesis notes", { exact: true })
+    .click();
+  await panel
+    .getByLabel("Tên hội thoại", { exact: true })
+    .fill("Offline reading notes");
+  await panel.getByRole("button", { name: "Lưu tên mới", exact: true }).click();
+  await panel.getByText("1 thay đổi đang chờ", { exact: true }).waitFor();
+  assert.equal(conversations[0].title, "Photosynthesis notes");
+  await browser.setOffline(false);
+  await panel
+    .getByText("1 thay đổi đang chờ", { exact: true })
+    .waitFor({ state: "hidden" });
+  assert.equal(conversations[0].title, "Offline reading notes");
+  checks.push(
+    "Offline edits are durable, clearly pending, and synchronize after reconnection without AI replay",
+  );
+
   await panel.getByRole("button", { name: "Đọc", exact: true }).click();
   await first.evaluate(() => {
     const p = document.querySelector("main p");
@@ -520,6 +585,26 @@ try {
   await panel
     .getByRole("group", { name: /What powers photosynthesis 1/ })
     .waitFor();
+  await panel
+    .getByRole("radio", { name: "Sunlight", exact: true })
+    .first()
+    .check();
+  await panel.waitForTimeout(400);
+  await panel.reload();
+  await panel.getByRole("button", { name: "Quiz", exact: true }).click();
+  await panel
+    .getByRole("group", { name: /What powers photosynthesis 1/ })
+    .waitFor();
+  assert.equal(
+    await panel
+      .getByRole("radio", { name: "Sunlight", exact: true })
+      .first()
+      .isChecked(),
+    true,
+  );
+  checks.push(
+    "An unfinished non-private quiz and its selected answer survive closing and reopening the panel",
+  );
   for (const answer of await panel
     .getByRole("radio", { name: "Sunlight", exact: true })
     .all())
@@ -546,7 +631,12 @@ try {
   await options
     .getByRole("button", { name: "Lưu trải nghiệm đọc", exact: true })
     .click();
-  await options.getByText("Đã lưu tùy chọn đọc.", { exact: true }).waitFor();
+  await options
+    .getByText(
+      "Đã ghi nhận thay đổi. Xem trạng thái đồng bộ để kiểm tra các mục đang chờ.",
+      { exact: true },
+    )
+    .waitFor();
   await first.waitForFunction(() =>
     Boolean(document.querySelector("[data-readhead-bionic] b")),
   );
@@ -555,6 +645,7 @@ try {
   );
   await first.bringToFront();
   await panel.getByRole("button", { name: "Đọc", exact: true }).click();
+  await panel.getByLabel("Đọc lại trang", { exact: true }).click();
   await panel.getByLabel("Câu hỏi về bài đọc").fill("Pause in flight");
   await panel.getByRole("button", { name: "Gửi yêu cầu", exact: true }).click();
   await panel
@@ -680,6 +771,95 @@ try {
   checks.push(
     "Profile, backend address and master power persist across a real browser restart; all API and SSE requests use the selected server",
   );
+  const restoredArticle = await browser.newPage();
+  await restoredArticle.goto(`${origin}/article-a`);
+  await restoredArticle.bringToFront();
+  const restoredPanel = await browser.newPage();
+  await restoredPanel.goto(`${base}/sidepanel/index.html`);
+  await restoredArticle.bringToFront();
+  await restoredPanel
+    .getByRole("heading", { name: "Reading A", exact: true })
+    .waitFor();
+  await restoredPanel
+    .getByText(
+      "Đã khôi phục bản nháp trên máy. Gửi khi bạn sẵn sàng; cuộc trò chuyện cũ không tự kết nối lại.",
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    await restoredPanel.getByLabel("Câu hỏi về bài đọc").inputValue(),
+    "Pause in flight",
+  );
+  const afterRestartCount = aiCount();
+  await restoredPanel.waitForTimeout(500);
+  assert.equal(aiCount(), afterRestartCount);
+  await restoredPanel
+    .getByLabel("Interface language / Ngôn ngữ giao diện")
+    .selectOption("en");
+  await restoredPanel
+    .getByRole("button", { name: "Read", exact: true })
+    .waitFor();
+  await restoredPanel.getByLabel("Question about the article").waitFor();
+  await restoredPanel.screenshot({
+    path: join(reportDir, "english-recovered.png"),
+    fullPage: true,
+  });
+  checks.push(
+    "Draft and partial response recover by article after browser restart and tab ID change; language switches reactively without sending AI",
+  );
+  await restoredArticle.evaluate(() => {
+    const paragraph = document.createElement("p");
+    paragraph.id = "spa-added";
+    paragraph.textContent =
+      "A dynamically inserted passage about a new scientific topic.";
+    document.querySelector("main").append(paragraph);
+  });
+  await restoredArticle.waitForFunction(() =>
+    Boolean(document.querySelector("#spa-added [data-readhead-bionic] b")),
+  );
+  checks.push(
+    "SPA content inserted after page load receives reading preferences without a page reload",
+  );
+  const framed = await browser.newPage();
+  await framed.goto(`${origin}/framed`);
+  await framed.bringToFront();
+  const inner = framed.frameLocator('iframe[title="Reading frame"]');
+  await inner.locator("[data-readhead-bionic] b").first().waitFor();
+  const passage = await inner
+    .locator("main p")
+    .first()
+    .evaluate((node) => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      const textNodes = [];
+      while (walker.nextNode()) textNodes.push(walker.currentNode);
+      const range = document.createRange();
+      range.setStart(textNodes[0], 0);
+      let total = 0;
+      for (const text of textNodes) {
+        if (total + text.textContent.length >= 60) {
+          range.setEnd(text, 60 - total);
+          break;
+        }
+        total += text.textContent.length;
+      }
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const rect = range.getBoundingClientRect();
+      document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      return { x: rect.left + 35, y: rect.bottom + 25 };
+    });
+  const box = await framed.locator("iframe").boundingBox();
+  await framed.mouse.click(box.x + passage.x, box.y + passage.y);
+  await restoredPanel
+    .locator(".source-card")
+    .getByText("localhost", { exact: true })
+    .waitFor();
+  await restoredPanel.getByLabel("Read page again", { exact: true }).click();
+  await restoredPanel.getByLabel("Question about the article").waitFor();
+  checks.push(
+    "Cross-origin iframe selection selects an isolated frame context and page extraction targets that frame",
+  );
   await writeFile(
     join(reportDir, "smoke.json"),
     JSON.stringify(
@@ -698,6 +878,7 @@ try {
     JSON.stringify({ passed: checks.length, checks, reportDir }, null, 2),
   );
 } catch (error) {
+  console.error(error);
   const pages = browser
     ? await Promise.all(
         browser.pages().map(async (page) => ({
@@ -718,6 +899,7 @@ try {
   throw error;
 } finally {
   await browser?.close();
+  server.closeAllConnections();
   await new Promise((resolveClose) => server.close(resolveClose));
   await rm(directory, { recursive: true, force: true });
 }

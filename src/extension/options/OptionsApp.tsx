@@ -1,3 +1,5 @@
+import { submitSyncedMutation } from "@/shared/services/syncEngine";
+import { translate as t, useInterfaceLanguage } from "@/shared/i18n";
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -33,11 +35,10 @@ import type {
   Envelope,
   Language,
   Provider,
-  Settings,
   SettingsPatch,
 } from "@/shared/types/api";
-
-function Options() {
+export function Options() {
+  useInterfaceLanguage();
   const account = useAccount();
   const server =
     useAuthStore((state) => state.session?.apiOrigin) || API_ORIGIN;
@@ -79,7 +80,9 @@ function Options() {
       });
       setSecret("");
       setNotice(
-        "Đã lưu key. Chọn model và lưu tùy chọn bên dưới để dùng provider này.",
+        t(
+          "Đã lưu key. Chọn model và lưu tùy chọn bên dưới để dùng provider này.",
+        ),
       );
     },
     onSuccess: refresh,
@@ -113,7 +116,7 @@ function Options() {
     mutationFn: (value: Provider) =>
       api(`/api-keys/${value}/validate`, { method: "POST" }),
     onSuccess: () => {
-      setNotice("Key vẫn hoạt động và đã được xác thực lại.");
+      setNotice(t("Key vẫn hoạt động và đã được xác thực lại."));
       return refresh();
     },
   });
@@ -131,15 +134,22 @@ function Options() {
   };
   const settings = useMutation({
     mutationFn: async (patch: Omit<SettingsPatch, "version">) => {
-      if (!account.settings.data) throw new Error("Chưa tải được tùy chọn.");
-      const result = await api<Envelope<Settings>>("/users/me/settings", {
-        method: "PATCH",
-        json: { version: account.settings.data.version, ...patch },
+      if (!account.settings.data) throw new Error(t("Chưa tải được tùy chọn."));
+      await submitSyncedMutation({
+        entity_type: "settings",
+        entity_id: account.settings.data.id,
+        action: "update",
+        base_version: account.settings.data.version,
+        payload: patch,
       });
-      return result.data;
+      return { ...account.settings.data, ...patch };
     },
     onSuccess: () => {
-      setNotice("Đã lưu tùy chọn đọc.");
+      setNotice(
+        t(
+          "Đã ghi nhận thay đổi. Xem trạng thái đồng bộ để kiểm tra các mục đang chờ.",
+        ),
+      );
       return refresh();
     },
     onError: () => {
@@ -160,27 +170,28 @@ function Options() {
   return (
     <main className="options-main">
       <div className="options-heading">
-        <p className="eyebrow">KHÔNG GIAN CỦA BẠN</p>
+        <p className="eyebrow">{t("KHÔNG GIAN CỦA BẠN")}</p>
         <h1>
-          Thiết lập một lần.
+          {t("Thiết lập một lần.")}
           <br />
-          <span>Đọc theo cách của bạn.</span>
+          <span>{t("Đọc theo cách của bạn.")}</span>
         </h1>
         <p className="muted">
-          Chọn nhà cung cấp AI và điều chỉnh trải nghiệm đọc.
+          {t("Chọn nhà cung cấp AI và điều chỉnh trải nghiệm đọc.")}
         </p>
         <p className="connected-server">
-          Máy chủ đang kết nối: <span>{server}</span>
+          {t("Máy chủ đang kết nối:")}
+          <span>{server}</span>
         </p>
       </div>
-      <nav className="settings-nav" aria-label="Danh mục cài đặt">
+      <nav className="settings-nav" aria-label={t("Danh mục cài đặt")}>
         {[
-          { id: "ai", label: "AI & ngôn ngữ", icon: KeyRound },
-          { id: "reading", label: "Trải nghiệm đọc", icon: BookOpen },
-          { id: "privacy", label: "Quyền riêng tư", icon: ShieldCheck },
-          { id: "account", label: "Hồ sơ & dữ liệu", icon: UserRound },
+          { id: "ai", label: t("AI & ngôn ngữ"), icon: KeyRound },
+          { id: "reading", label: t("Trải nghiệm đọc"), icon: BookOpen },
+          { id: "privacy", label: t("Quyền riêng tư"), icon: ShieldCheck },
+          { id: "account", label: t("Hồ sơ & dữ liệu"), icon: UserRound },
           ...(account.user.data?.role === "admin"
-            ? [{ id: "admin", label: "Quản trị", icon: Activity }]
+            ? [{ id: "admin", label: t("Quản trị"), icon: Activity }]
             : []),
         ].map((item) => (
           <button
@@ -219,14 +230,16 @@ function Options() {
           <div className="section-title">
             <KeyRound size={20} />
             <div>
-              <h2>API key của bạn</h2>
+              <h2>{t("API key của bạn")}</h2>
               <p className="muted text-sm">
-                Key được mã hóa trong kho backend, không lưu trong trình duyệt.
+                {t(
+                  "Key được mã hóa trong kho backend, không lưu trong trình duyệt.",
+                )}
               </p>
             </div>
           </div>
           <form onSubmit={submitKey} className="form-stack">
-            <label htmlFor="provider">Nhà cung cấp</label>
+            <label htmlFor="provider">{t("Nhà cung cấp")}</label>
             <select
               id="provider"
               value={provider}
@@ -269,19 +282,19 @@ function Options() {
               onChange={(event) => setSecret(event.target.value)}
               placeholder={
                 secret
-                  ? "Dán API key để lưu hoặc thay thế"
-                  : "Bỏ trống để thử kết nối với key đã lưu"
+                  ? t("Dán API key để lưu hoặc thay thế")
+                  : t("Bỏ trống để thử kết nối với key đã lưu")
               }
               autoComplete="off"
               minLength={8}
               maxLength={4096}
             />
-            <label htmlFor="key-model">Model kiểm tra</label>
+            <label htmlFor="key-model">{t("Model kiểm tra")}</label>
             <input
               id="key-model"
               value={model}
               onChange={(event) => setModel(event.target.value)}
-              placeholder="Tên model, ví dụ gpt-4o-mini"
+              placeholder={t("Tên model, ví dụ gpt-4o-mini")}
               list="key-model-suggestions"
               autoComplete="off"
               maxLength={200}
@@ -294,7 +307,9 @@ function Options() {
             <div className="flex gap-2">
               <Button type="submit" disabled={busy || !secret}>
                 <ShieldCheck size={15} />
-                {saveKey.isPending ? "Đang xác thực key…" : "Xác thực & lưu key"}
+                {saveKey.isPending
+                  ? t("Đang xác thực key…")
+                  : t("Xác thực & lưu key")}
               </Button>
               <Button
                 type="button"
@@ -306,14 +321,16 @@ function Options() {
                 }}
               >
                 <RefreshCw size={15} />
-                {testConnection.isPending ? "Đang thử kết nối…" : "Test connection"}
+                {testConnection.isPending
+                  ? t("Đang thử kết nối…")
+                  : t("Test connection")}
               </Button>
             </div>
           </form>
           <div className="key-list">
             {account.keys.data?.length === 0 && (
               <p className="helper">
-                Chưa có key nào. Thêm key để bắt đầu sử dụng AI.
+                {t("Chưa có key nào. Thêm key để bắt đầu sử dụng AI.")}
               </p>
             )}
             {account.keys.data?.map((item) => (
@@ -328,13 +345,15 @@ function Options() {
                       ? `${item.base_url} · `
                       : ""}
                     {item.key_hint} ·{" "}
-                    {item.is_active ? "Đang hoạt động" : "Chưa hoạt động"}
+                    {item.is_active ? t("Đang hoạt động") : t("Chưa hoạt động")}
                   </p>
                 </div>
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label={`Xác thực lại key ${item.provider}`}
+                  aria-label={t("Xác thực lại key {{provider}}", {
+                    provider: item.provider,
+                  })}
                   disabled={busy}
                   onClick={() => validateKey.mutate(item.provider)}
                 >
@@ -344,11 +363,16 @@ function Options() {
                   variant="ghost"
                   size="icon"
                   disabled={busy}
-                  aria-label={`Xóa key ${item.provider}`}
+                  aria-label={t("Xóa key {{provider}}", {
+                    provider: item.provider,
+                  })}
                   onClick={() => {
                     if (
                       window.confirm(
-                        `Xóa key ${item.provider}? Các lần gửi tiếp theo có thể cần chọn lại provider.`,
+                        t(
+                          "Xóa key {{provider}}? Các lần gửi tiếp theo có thể cần chọn lại provider.",
+                          { provider: item.provider },
+                        ),
                       )
                     )
                       removeKey.mutate(item.provider);
@@ -361,7 +385,7 @@ function Options() {
           </div>
         </section>
         <section className="settings-card">
-          <h2>Tùy chọn đọc</h2>
+          <h2>{t("Tùy chọn đọc")}</h2>
           <form
             className="form-stack"
             onSubmit={(event) => {
@@ -373,7 +397,9 @@ function Options() {
               });
             }}
           >
-            <label htmlFor="model">Model của {provider}</label>
+            <label htmlFor="model">
+              {t("Model của")} {provider}
+            </label>
             <input
               id="model"
               value={model}
@@ -390,24 +416,25 @@ function Options() {
               ))}
             </datalist>
             <p className="helper">
-              Backend chấp nhận mọi model của provider. Quyền dùng model phụ
-              thuộc tài khoản nhà cung cấp.
+              {t(
+                "Backend chấp nhận mọi model của provider. Quyền dùng model phụ thuộc tài khoản nhà cung cấp.",
+              )}
             </p>
-            <label htmlFor="target-language">Ngôn ngữ dịch</label>
+            <label htmlFor="target-language">{t("Ngôn ngữ dịch")}</label>
             <select
               id="target-language"
               value={language}
               onChange={(event) => setLanguage(event.target.value as Language)}
             >
               {Object.entries({
-                vi: "Tiếng Việt",
+                vi: t("Tiếng Việt"),
                 en: "English",
                 ja: "日本語",
                 zh: "中文",
                 ko: "한국어",
-                fr: "Français",
+                fr: t("Français"),
                 de: "Deutsch",
-                es: "Español",
+                es: t("Español"),
               }).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -415,7 +442,7 @@ function Options() {
               ))}
             </select>
             <Button disabled={busy || !account.settings.data}>
-              Lưu tùy chọn
+              {t("Lưu tùy chọn")}
             </Button>
           </form>
         </section>
@@ -424,12 +451,12 @@ function Options() {
         <section className="settings-card">
           <div className="section-title">
             <ShieldCheck size={20} />
-            <h2>Riêng tư</h2>
+            <h2>{t("Riêng tư")}</h2>
           </div>
           <label className="toggle-row">
             <span>
-              <strong>Chế độ riêng tư</strong>
-              <small>Không lưu nội dung chat vào lịch sử backend.</small>
+              <strong>{t("Chế độ riêng tư")}</strong>
+              <small>{t("Không lưu nội dung chat vào lịch sử backend.")}</small>
             </span>
             <input
               type="checkbox"
@@ -442,8 +469,8 @@ function Options() {
           </label>
           <label className="toggle-row">
             <span>
-              <strong>Kiểm tra dữ liệu nhạy cảm</strong>
-              <small>Chặn gửi khi phát hiện thông tin cần bảo vệ.</small>
+              <strong>{t("Kiểm tra dữ liệu nhạy cảm")}</strong>
+              <small>{t("Chặn gửi khi phát hiện thông tin cần bảo vệ.")}</small>
             </span>
             <input
               type="checkbox"
@@ -455,8 +482,9 @@ function Options() {
             />
           </label>
           <p className="helper">
-            Chế độ riêng tư vẫn có thống kê sử dụng tổng hợp. Không tự động gửi
-            lại yêu cầu AI.
+            {t(
+              "Chế độ riêng tư vẫn có thống kê sử dụng tổng hợp. Không tự động gửi lại yêu cầu AI.",
+            )}
           </p>
         </section>
         {account.settings.data && (
@@ -485,12 +513,13 @@ function Options() {
       )}
       <p className="settings-footer">
         <Settings2 size={13} />
-        Thay đổi được lưu vào tài khoản và dùng chung trên các thiết bị.
+        {t("Thay đổi được lưu vào tài khoản và dùng chung trên các thiết bị.")}
       </p>
     </main>
   );
 }
 export default function OptionsApp() {
+  useInterfaceLanguage();
   return (
     <AppProvider>
       <Options />
