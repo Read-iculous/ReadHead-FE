@@ -45,22 +45,66 @@ function Popup() {
   });
   const [error, setError] = useState<unknown>(null);
   const [displayMode, setMode] = useState<DisplayMode>("sidepanel");
+  const [bubbleStatus, setBubbleStatus] = useState<string | null>(null);
   useEffect(() => {
     void getDisplayMode().then(setMode);
   }, []);
   const switchMode = async (mode: DisplayMode) => {
     setMode(mode);
+    setBubbleStatus(null);
     await setDisplayMode(mode);
     // A popup click is a user gesture, so the side panel may be opened
     // immediately; the bubble appears on the page without any gesture need.
-    if (mode === "sidepanel" && isExtension()) {
+    if (mode === "sidepanel") {
       try {
-        const window = await chrome.windows.getCurrent();
-        if (window.id !== undefined)
-          await chrome.sidePanel.open({ windowId: window.id });
+        if (isExtension()) {
+          const window = await chrome.windows.getCurrent();
+          if (window.id !== undefined)
+            await chrome.sidePanel.open({ windowId: window.id });
+        } else location.href = "../sidepanel/index.html";
       } catch {
-        // The user can still open it via the button or the shortcut.
+        setError(
+          new Error(
+            t("Không mở được Side Panel. Thử phím Ctrl+Shift+Y trên bài đọc."),
+          ),
+        );
       }
+      return;
+    }
+    if (!isExtension()) return;
+    // FE-36 self-diagnosis: the FAB only appears on a page whose content
+    // script is alive (tabs opened before an extension reload keep the old
+    // script), reading is enabled and the domain is not blacklisted.
+    try {
+      const [tab] = await chrome.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      const res = await chrome.tabs
+        .sendMessage(tab.id as number, { type: "RH_BUBBLE_PING" })
+        .catch(() => null);
+      if (!res?.ok)
+        setBubbleStatus(
+          t(
+            "Tab này chưa chạy ReadHead. Tải lại trang bài viết (F5), nút tròn sẽ xuất hiện.",
+          ),
+        );
+      else if (res.value?.available)
+        setBubbleStatus(
+          t("Đã bật bong bóng chat trên tab này — nhìn góc phải dưới."),
+        );
+      else
+        setBubbleStatus(
+          t(
+            "ReadHead đang tắt hoặc trang bị chặn trên tab này — bật lại trong popup hoặc kiểm tra danh sách chặn.",
+          ),
+        );
+    } catch {
+      setBubbleStatus(
+        t(
+          "Không đọc được tab này. Hãy mở một bài viết (http/https) rồi bật lại.",
+        ),
+      );
     }
   };
   const health = useQuery({
@@ -149,6 +193,7 @@ function Popup() {
             {t("Bong bóng chat")}
           </Button>
         </div>
+        {bubbleStatus && <p className="helper mt-2">{bubbleStatus}</p>}
       </div>
       <Button className="w-full" onClick={() => void openPanel()}>
         {t("Mở Side Panel")}

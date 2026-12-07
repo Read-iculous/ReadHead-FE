@@ -331,4 +331,19 @@ export function initBubbleChat(): void {
     currentMode = value;
     syncVisibility();
   });
+  // Popup self-diagnosis: lets the switch report WHY the FAB is not visible
+  // on the active tab (stale content script after reload, blocked domain,
+  // power off) instead of the user staring at a missing button.
+  chrome.runtime.onMessage.addListener(
+    (message: unknown, _sender, respond: (value: unknown) => void) => {
+      if (
+        message &&
+        typeof message === "object" &&
+        (message as { type?: string }).type === "RH_BUBBLE_PING"
+      ) {
+        respond({ ok: true, value: { mode: currentMode, available } });
+      }
+      return false;
+    },
+  );
 }
