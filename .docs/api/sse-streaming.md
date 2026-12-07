@@ -1,9 +1,9 @@
 # SSE Streaming Protocol — ReadHead-FE
 
-> **Luồng hiện tại (2026-12-05): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 48 API hoạt động. Tài liệu 57 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
+> **Luồng hiện tại (2026-12-07): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 49 API hoạt động. Tài liệu 58 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
 
 
-> Checked against backend `450a457` on 2026-12-05. See the [extension integration contract](extension-backend-contract.md#6-request-ai-tab-binding-và-sse) for the complete request and event field shapes.
+> Checked against backend `0de3e85` (BE-35) on 2026-12-07. See the [extension integration contract](extension-backend-contract.md#6-request-ai-tab-binding-và-sse) for the complete request and event field shapes.
 
 ## 1. Overview
 ReadHead-FE receives AI completions via Server-Sent Events (SSE) from `POST /api/v1/ai/stream`.
@@ -76,7 +76,7 @@ data: {"code": "UPSTREAM_QUOTA_EXCEEDED", "detail": "Your Gemini API quota has b
 | `PERSISTENCE_FAILED` (HTTP `500`) | The backend failed to atomically commit the message. Label the turn **"Not saved"** and keep the full streamed text visible with a **Copy button** — the client must let the user rescue the content because the backend does not hold it. Offer a manual Retry that starts a fresh stream |
 | `409 CONVERSATION_BUSY` | Centered modal: *"This conversation is currently streaming in another tab. Please wait for it to finish or switch to that tab."* (single "Got it" action). No retry button — re-sending would hit the same lock |
 | `USER_SUSPENDED` (mid-stream) | Abort rendering, show a session-terminated state (*"Your session has ended. Please sign in again."*), purge local tokens and redirect to `/login` — identical to the standard 401 purge path (`technical/auth-flow.md`) |
-| `UNAUTHORIZED` (mid-stream session revocation) | The user's session was revoked while the stream was open (logout/rotation on another device → `revoked_sessions:{sid}` marker; BE terminates **that session's** stream with `UNAUTHORIZED`, distinct from `USER_SUSPENDED`, which terminates **all** streams of the account). Same handling: abort rendering, session-terminated state (*"Your session has ended. Please sign in again."*), purge local tokens, redirect to `/login` — never attempt a mid-stream refresh |
+| `UNAUTHORIZED` (mid-stream session revocation) | **Legacy JWT mode only** — in User-ID mode there are no sessions to revoke, so the FE only ever sees `USER_SUSPENDED` mid-stream. In JWT mode the user's session can be revoked while the stream is open (logout/rotation on another device → `revoked_sessions:{sid}` marker; BE terminates **that session's** stream with `UNAUTHORIZED`, distinct from `USER_SUSPENDED`, which terminates **all** streams of the account). Same handling: abort rendering, session-terminated state (*"Your session has ended. Please sign in again."*), purge local tokens, redirect to `/login` — never attempt a mid-stream refresh |
 
 ---
 
