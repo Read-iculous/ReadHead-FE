@@ -34,8 +34,16 @@ import {
   profilesEqual,
   subscribeAccessibilityPrefs,
 } from "@shared/services/accessibilityPrefs";
-import type { AccessibilityProfile } from "@/shared/types/settings";
+import type { AccessibilityProfile, Settings } from "@/shared/types/settings";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { api } from "@/shared/services/apiClient";
+import { currentIdentity } from "@/shared/services/identity";
+import type {
+  ProactiveSuggestRequest,
+  ProactiveSuggestResponse,
+} from "@/shared/types/proactive";
+import { DwellTracker, type DwellPersistence, type DwellTick } from "./DwellTracker";
+import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
@@ -102,6 +110,166 @@ function startAccessibility(): void {
 
   subscribeAccessibilityPrefs(() => void syncAccessibility(true));
   void syncAccessibility(true);
+}
+
+// ---------------------------------------------------------------------------
+// FE-10: dwell tracking + proactive hint chip (local-first, silent-fail)
+// ---------------------------------------------------------------------------
+
+let chip: ProactiveChipController | null = null;
+let tracker: DwellTracker | null = null;
+/** Live gate inputs — kept in sync via storage events + auth checks. */
+const proactiveGateState = {
+  online: true,
+  authed: false,
+  settings: null as Settings | null,
+};
+
+const PROACTIVE_STATE_KEY = "readhead_proactive_state";
+
+/** chrome.storage.session persistence (cleared with the browser session). */
+const proactivePersistence: DwellPersistence | null =
+  typeof chrome !== "undefined" && chrome.storage?.session
+    ? {
+        get: async () => {
+          const record = await chrome.storage.session.get(PROACTIVE_STATE_KEY);
+          return (record[PROACTIVE_STATE_KEY] as DwellTrackerStateFromStorage | undefined) ?? null;
+        },
+        set: async (state) => {
+          await chrome.storage.session.set({ [PROACTIVE_STATE_KEY]: state });
+        },
+      }
+    : null;
+type DwellTrackerStateFromStorage = Parameters<
+  NonNullable<DwellPersistence["set"]>
+>[0];
+
+/** Master gate — auth + settings toggles + privacy + blacklist + online. */
+function proactiveGate(): boolean {
+  const settings = proactiveGateState.settings;
+  return (
+    proactiveGateState.online &&
+    proactiveGateState.authed &&
+    !!settings &&
+    settings.proactive_assistance_enabled === true &&
+    settings.dwell_tracking_enabled !== false && // BE-35 default true
+    settings.privacy_mode_enabled !== true && // zero telemetry → zero chip
+    !isBlacklistedHost(
+      location.hostname,
+      settings.blacklisted_domains ?? [],
+    )
+  );
+}
+
+async function refreshProactiveGate(): Promise<void> {
+  proactiveGateState.online = navigator.onLine;
+  try {
+    proactiveGateState.authed = (await currentIdentity()) !== null;
+  } catch {
+    proactiveGateState.authed = false;
+  }
+  try {
+    proactiveGateState.settings = await getStorageAdapter().get<Settings>(
+      STORAGE_KEYS.settings,
+    );
+  } catch {
+    proactiveGateState.settings = null;
+  }
+
+  // Toggle-off / logout / blacklist AC: visible chips vanish immediately.
+  if (!proactiveGate()) chip?.dismiss();
+}
+
+/** POST /ai/proactive-suggest — every failure path is SILENT (FE-10 AC). */
+async function handleProactiveHint(tick: DwellTick): Promise<void> {
+  if (!proactiveGate()) return; // re-check at fire time
+  try {
+    const response = await api<ProactiveSuggestResponse>("/ai/proactive-suggest", {
+      method: "POST",
+      json: {
+        page_url: location.href,
+        // Contract: 1–20,000 chars, dwell integer 0–3600s, no paragraph_hash.
+        paragraph_text: tick.paragraph.slice(0, 20_000),
+        dwell_time_seconds: Math.min(3600, Math.max(0, Math.round(tick.dwellSeconds))),
+      } satisfies ProactiveSuggestRequest,
+    });
+    // BE 300s dedup cache hit = plain "no suggestion" — never an error.
+    if (!response.has_suggestion || !response.hint) return;
+    chip?.show({
+      hint: response.hint,
+      paragraph: tick.paragraph,
+      insight: response.insight ?? null,
+    });
+  } catch (error) {
+    console.warn("[ReadHead] proactive-suggest failed (silenced)", error);
+  }
+}
+
+/** Insight dismissal → one fire-and-forget POST; errors ignored silently. */
+function dismissInsightOnBackend(): void {
+  void api("/ai/proactive/dismiss", {
+    method: "POST",
+    json: { page_url: location.href },
+  }).catch(() => undefined);
+}
+
+function startDwellTracking(): void {
+  const { shadow } = attachOverlay();
+
+  chip = mountProactiveHintChip({
+    shadow,
+    onSimplify: (paragraph) => {
+      void dispatchAction("simplify", paragraph.slice(0, 20_000));
+      chip?.hide(); // action consumed the chip — no cooldown
+    },
+    onDismiss: () => tracker?.noteDismissed(),
+    onDismissInsight: dismissInsightOnBackend,
+  });
+
+  tracker = new DwellTracker({
+    persistence: proactivePersistence,
+    gate: proactiveGate,
+    onHint: (tick) => void handleProactiveHint(tick),
+  });
+  tracker.start(location.href);
+
+  // Active-paragraph resolver: highest visible ratio among prose paragraphs.
+  if (typeof IntersectionObserver !== "undefined") {
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>("article p, main p"),
+    );
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let best: { ratio: number; element: HTMLElement; text: string } | null = null;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          if (best && entry.intersectionRatio <= best.ratio) continue;
+          const element = entry.target as HTMLElement;
+          best = {
+            ratio: entry.intersectionRatio,
+            element,
+            text: element.textContent ?? "",
+          };
+        }
+        if (best) tracker?.setActiveParagraph(best.text, best.element);
+      },
+      { threshold: [0.25, 0.5, 0.75] },
+    );
+    for (const paragraph of candidates) observer.observe(paragraph);
+  }
+
+  // Toggle sources: settings cache + auth identity + connectivity.
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (changes[STORAGE_KEYS.settings] || changes["readhead_auth"]) {
+        void refreshProactiveGate();
+      }
+    });
+  }
+  window.addEventListener("online", () => void refreshProactiveGate());
+  window.addEventListener("offline", () => void refreshProactiveGate());
+  void refreshProactiveGate();
 }
 
 /** Ask the worker for this frame's tab id (content scripts can't read it). */
@@ -188,6 +356,10 @@ function init(): void {
       renderedProfile = null;
       clearTimeout(a11ySettleTimer);
       a11ySettleTimer = setTimeout(() => void syncAccessibility(true), 300);
+      // FE-10: new article — stale chip goes away without a cooldown;
+      // the per-article hint cap resets.
+      chip?.hide();
+      tracker?.resetForNavigation(url);
       void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url, title: document.title || null });
       void extractAndBroadcast();
     },
@@ -213,9 +385,12 @@ function init(): void {
   // FE-09: local-first accessibility rendering (self-heal + subscribe).
   startAccessibility();
 
+  // FE-10: dwell tracker + proactive hint chip (gated, silent-fail).
+  startDwellTracking();
+
   window.addEventListener("blur", () => menu?.dismiss(), true);
 
-  console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09)");
+  console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09/FE-10)");
 }
 
 /** Extract now (if possible) and broadcast the payload to the Side Panel. */

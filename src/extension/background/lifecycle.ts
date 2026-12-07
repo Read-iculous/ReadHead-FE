@@ -17,6 +17,27 @@ export function isInjectableUrl(url: string | undefined): boolean {
   return url.startsWith("http://") || url.startsWith("https://");
 }
 
+/**
+ * FE-10 prerequisite: content scripts are UNTRUSTED contexts — without this
+ * call their writes to `chrome.storage.session` fail silently. The dwell
+ * tracker's dismissal state (5-min cooldown + 3-paragraph fatigue) lives in
+ * session storage, so the access level is opened once at worker boot.
+ * Session storage is intentionally cleared when the browser session ends or
+ * the extension reloads — never persisted across restarts (FE-10 AC).
+ */
+export async function ensureSessionAccessLevel(): Promise<boolean> {
+  try {
+    await chrome.storage.session.setAccessLevel({
+      accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS",
+    });
+    return true;
+  } catch {
+    // Older Chrome or already-set → the tracker falls back to in-memory
+    // state for this session; never fatal.
+    return false;
+  }
+}
+
 const CONTENT_SCRIPT_FILES = ["src/extension/content/index.ts"];
 
 /**

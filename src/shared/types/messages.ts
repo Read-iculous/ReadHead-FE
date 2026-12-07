@@ -9,7 +9,12 @@
  */
 import type { UUID } from "./api";
 
-export type ReadHeadAction = "explain" | "summarize" | "translate" | "chat";
+/**
+ * In-page quick actions. `simplify` (FE-10 dwell chip → FE-33 toast) does
+ * NOT appear on the selection bubble (extension-surfaces.md §3.1: simplify
+ * only via the dwell chip); `explain`/`summarize`/`translate`/`chat` do.
+ */
+export type ReadHeadAction = "explain" | "summarize" | "translate" | "chat" | "simplify";
 
 export interface PageContent {
   url: string;

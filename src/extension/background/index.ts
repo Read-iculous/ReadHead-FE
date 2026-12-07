@@ -16,6 +16,7 @@
 import {
   backgroundMessageHandlers,
   ensureContextMenus,
+  ensureSessionAccessLevel,
   ensureSyncAlarm,
   injectIntoExistingTabs,
   registerAlarmHandler,
@@ -27,6 +28,10 @@ import { registerTabTracker } from "./tabTracker";
 // Message bus: discriminator router shared by content scripts, Side Panel
 // and the popup. Unknown types are dropped, never thrown.
 registerMessageBus(backgroundMessageHandlers());
+
+// FE-10: open storage.session writes to content scripts (dwell dismissal
+// state) — content scripts are untrusted contexts by default.
+void ensureSessionAccessLevel();
 
 // Tab context broadcasting (onActivated / onUpdated / onRemoved).
 registerTabTracker();
