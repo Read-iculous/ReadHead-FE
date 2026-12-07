@@ -1,4 +1,4 @@
-export type Provider = "openai" | "gemini" | "claude";
+export type Provider = "openai" | "gemini" | "claude" | "custom";
 export type Task = "explain" | "summarize" | "translate" | "simplify" | "chat";
 export type Language = "vi" | "en" | "ja" | "zh" | "ko" | "fr" | "de" | "es";
 export interface Envelope<T> {
@@ -33,6 +33,7 @@ export interface User {
 export interface ApiKeyMeta {
   id: string;
   provider: Provider;
+  base_url?: string | null;
   key_hint: string;
   is_active: boolean;
   last_validated_at: string | null;

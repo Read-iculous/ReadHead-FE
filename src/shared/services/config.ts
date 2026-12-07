@@ -1,18 +1,30 @@
+import type { Provider } from "@/shared/types/api";
+
 export const API_ORIGIN = (
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/$/, "");
 export const API_BASE = `${API_ORIGIN}/api/v1`;
 export const STREAM_URL = `${API_ORIGIN}${import.meta.env.VITE_AI_STREAM_ENDPOINT || "/api/v1/ai/stream"}`;
-export const MODEL_OPTIONS = {
-  openai: ["gpt-4o-mini", "gpt-4o"],
+/**
+ * BE-33: models are no longer whitelisted by the backend — these are only
+ * suggestions for the free-text model input. `custom` lists OpenRouter-style
+ * aggregator examples; any OpenAI-compatible endpoint works.
+ */
+export const MODEL_SUGGESTIONS: Record<Provider, string[]> = {
+  openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "o4-mini"],
   gemini: [
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite-preview",
+    "gemini-2.0-flash",
     "gemini-1.5-flash",
     "gemini-1.5-pro",
+    "gemini-2.5-flash-lite",
   ],
-  claude: ["claude-3-5-sonnet-latest", "claude-3-5-sonnet", "claude-3-haiku"],
-} as const;
+  claude: ["claude-3-5-sonnet-latest", "claude-3-5-haiku-latest", "claude-3-haiku"],
+  custom: [
+    "openai/gpt-4o-mini",
+    "anthropic/claude-3.5-sonnet",
+    "meta-llama/llama-3.3-70b-instruct",
+  ],
+};
 export const isExtension = () =>
   typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
 export function normalizeApiOrigin(value: string) {

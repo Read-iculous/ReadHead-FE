@@ -17,7 +17,7 @@ import { ErrorNotice } from "@/shared/components/ErrorNotice";
 import { useAccount } from "@/shared/hooks/useAccount";
 import { api } from "@/shared/services/apiClient";
 import {
-  MODEL_OPTIONS,
+  MODEL_SUGGESTIONS,
   isExtension,
   API_ORIGIN,
 } from "@/shared/services/config";
@@ -44,7 +44,8 @@ function Options() {
   const client = useQueryClient();
   const [provider, setProvider] = useState<Provider>("gemini");
   const [secret, setSecret] = useState("");
-  const [model, setModel] = useState<string>(MODEL_OPTIONS.gemini[0]);
+  const [model, setModel] = useState<string>(MODEL_SUGGESTIONS.gemini[0]);
+  const [baseUrl, setBaseUrl] = useState("");
   const [language, setLanguage] = useState<Language>("vi");
   const [notice, setNotice] = useState("");
   const [section, setSection] = useState("ai");
@@ -69,7 +70,12 @@ function Options() {
     mutationFn: async () => {
       await api("/api-keys", {
         method: "POST",
-        json: { provider, api_key: secret, set_active: true },
+        json: {
+          provider,
+          api_key: secret,
+          set_active: true,
+          ...(provider === "custom" ? { base_url: baseUrl, model } : {}),
+        },
       });
       setSecret("");
       setNotice(
@@ -77,6 +83,26 @@ function Options() {
       );
     },
     onSuccess: refresh,
+  });
+  const testConnection = useMutation({
+    mutationFn: async () => {
+      const result = await api<Envelope<{ valid: boolean; message: string }>>(
+        "/api-keys/test",
+        {
+          method: "POST",
+          json: {
+            provider,
+            ...(secret ? { api_key: secret } : {}),
+            ...(provider === "custom" && baseUrl ? { base_url: baseUrl } : {}),
+            ...(model ? { model } : {}),
+          },
+        },
+      );
+      return result.data;
+    },
+    onSuccess: (data) => {
+      setNotice(`Kết nối thành công. ${data.message}`);
+    },
   });
   const removeKey = useMutation({
     mutationFn: (value: Provider) =>
@@ -129,7 +155,8 @@ function Options() {
     saveKey.isPending ||
     removeKey.isPending ||
     settings.isPending ||
-    validateKey.isPending;
+    validateKey.isPending ||
+    testConnection.isPending;
   return (
     <main className="options-main">
       <div className="options-heading">
@@ -177,6 +204,7 @@ function Options() {
           saveKey.error ||
           removeKey.error ||
           validateKey.error ||
+          testConnection.error ||
           settings.error
         }
       />
@@ -205,30 +233,82 @@ function Options() {
               onChange={(event) => {
                 const value = event.target.value as Provider;
                 setProvider(value);
-                setModel(MODEL_OPTIONS[value][0]);
+                setModel(MODEL_SUGGESTIONS[value][0] ?? "");
+                setBaseUrl("");
                 setSecret("");
               }}
             >
               <option value="gemini">Google Gemini</option>
               <option value="openai">OpenAI</option>
               <option value="claude">Anthropic Claude</option>
+              <option value="custom">Custom (OpenAI-compatible)</option>
             </select>
+            {provider === "custom" && (
+              <>
+                <label htmlFor="base-url">Base URL</label>
+                <input
+                  id="base-url"
+                  type="url"
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                  placeholder="https://openrouter.ai/api/v1"
+                  autoComplete="off"
+                  required
+                />
+                <p className="helper">
+                  Mọi endpoint tương thích OpenAI: OpenRouter, Groq, Ollama,
+                  vLLM, LiteLLM…
+                </p>
+              </>
+            )}
             <label htmlFor="api-key">API key</label>
             <input
               id="api-key"
               type="password"
               value={secret}
               onChange={(event) => setSecret(event.target.value)}
-              placeholder="Dán API key để lưu hoặc thay thế"
+              placeholder={
+                secret
+                  ? "Dán API key để lưu hoặc thay thế"
+                  : "Bỏ trống để thử kết nối với key đã lưu"
+              }
               autoComplete="off"
               minLength={8}
               maxLength={4096}
-              required
             />
-            <Button type="submit" disabled={busy || !secret}>
-              <ShieldCheck size={15} />
-              {saveKey.isPending ? "Đang xác thực key…" : "Xác thực & lưu key"}
-            </Button>
+            <label htmlFor="key-model">Model kiểm tra</label>
+            <input
+              id="key-model"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+              placeholder="Tên model, ví dụ gpt-4o-mini"
+              list="key-model-suggestions"
+              autoComplete="off"
+              maxLength={200}
+            />
+            <datalist id="key-model-suggestions">
+              {MODEL_SUGGESTIONS[provider].map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={busy || !secret}>
+                <ShieldCheck size={15} />
+                {saveKey.isPending ? "Đang xác thực key…" : "Xác thực & lưu key"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy || (!secret && provider === "custom" && !baseUrl)}
+                onClick={() => {
+                  setNotice("");
+                  testConnection.mutate();
+                }}
+              >
+                <RefreshCw size={15} />
+                {testConnection.isPending ? "Đang thử kết nối…" : "Test connection"}
+              </Button>
+            </div>
           </form>
           <div className="key-list">
             {account.keys.data?.length === 0 && (
@@ -244,6 +324,9 @@ function Options() {
                 <div className="flex-1">
                   <strong>{item.provider}</strong>
                   <p className="muted text-xs">
+                    {item.provider === "custom" && item.base_url
+                      ? `${item.base_url} · `
+                      : ""}
                     {item.key_hint} ·{" "}
                     {item.is_active ? "Đang hoạt động" : "Chưa hoạt động"}
                   </p>
@@ -291,23 +374,24 @@ function Options() {
             }}
           >
             <label htmlFor="model">Model của {provider}</label>
-            <select
+            <input
               id="model"
               value={model}
               onChange={(event) => setModel(event.target.value)}
-            >
-              {!MODEL_OPTIONS[provider].some((value) => value === model) && (
-                <option value={model}>{model}</option>
-              )}
-              {MODEL_OPTIONS[provider].map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
+              placeholder="Nhập tên model bất kỳ"
+              list="model-suggestions"
+              autoComplete="off"
+              maxLength={200}
+              required
+            />
+            <datalist id="model-suggestions">
+              {MODEL_SUGGESTIONS[provider].map((value) => (
+                <option key={value} value={value} />
               ))}
-            </select>
+            </datalist>
             <p className="helper">
-              Danh sách theo backend hiện tại. Quyền dùng model phụ thuộc tài
-              khoản nhà cung cấp.
+              Backend chấp nhận mọi model của provider. Quyền dùng model phụ
+              thuộc tài khoản nhà cung cấp.
             </p>
             <label htmlFor="target-language">Ngôn ngữ dịch</label>
             <select
