@@ -1,12 +1,15 @@
 # Frontend implementation status
 
+> [!WARNING]
+> **REBUILD BASELINE (2026-12-07)**: the repository was reset — `src/` and `package.json` are **deleted**; the build described below exists only on branch `backup/e84a7e7-truoc-khi-dap`. Everything in the "Delivered" table is a **previous-build behavior description used as the porting checklist for the rebuild** — re-verify each item after porting, do not treat it as current state. Contracts are synced to backend `0de3e85` (BE-35).
+
 Updated: 2026-12-06. Chrome/Chromium Manifest V3 extension plus a separately built local Web Portal/help site. Light theme; Vietnamese/English interfaces. Identity follows the owner's X-User-ID decision; no JWT, OAuth or refresh token was added. This describes implemented behavior, not a public-production release.
 
 ## Planned, not implemented: gaze-adaptive assistance (2026-12-05)
 
 Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **specified only** — see the [feature spec](../features/gaze-adaptive-assistance.md) and [GZ-001..009 tasks](../features/gaze-adaptive-tasks.md). No gaze code exists in `src/`. The insight/reporting-to-backend extension of this feature is deferred and out of MVP scope.
 
-## Delivered
+## Delivered in previous build — re-verify after rebuild
 
 | Area | Behavior |
 |---|---|
@@ -22,7 +25,7 @@ Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **
 | Offline sync | Durable ordered IndexedDB queue for conversation/highlight update/delete and settings update; 500-item refusal limit, one unresolved edit/entity, Web Locks writer coordination, online/startup/minute alarm flush. AI, quiz generation/submission, explicit highlight creation and bulk deletes are never queued |
 | Conflicts | Queue stops on conflicts/ambiguous writes, showing local/cloud values. Inspect current cloud record, explicitly keep local with fresh version or discard local. Cloud tombstones cannot be overwritten or silently recreated |
 | Pull sync | Owner-bound durable opaque cursor, paged pulls, checkpoint after complete pull, one 410 reset/full resync preserving outbox |
-| Settings | Server BYOK vault, provider/model, independent interface and translation languages, accessibility, privacy, blacklist, personalization consent, **support profile (BE-35: persona + dwell/gaze assist toggles in the AI & language section)**, account/export/delete, conditional admin telemetry/moderation/feedback/audit |
+| Settings | Server BYOK vault, provider/model (**BE-34: `custom` provider with `base_url`, `POST /api-keys/test` probe, no model whitelist — any-model input**), independent interface and translation languages, accessibility, privacy, blacklist, personalization consent, **support profile (BE-35: persona + dwell/gaze assist toggles in the AI & language section)**, account/export/delete, conditional admin telemetry/moderation/feedback/audit |
 | Language/math | Bundled i18next vi/en resources; reactive runtime switch, localized manifest/content actions; local remark-math/KaTeX fonts, untrusted HTML disabled and KaTeX trust=false |
 | Web Portal | `/portal/`: overview, library, settings/account and role-gated admin using shared components; profile connection persists in this web origin. No web article extraction/chat or automatic binding. `/help/`: searchable vi/en installation/BYOK/privacy/offline/troubleshooting guides |
 | Tunnel compatibility | API/health/SSE add ngrok's documented browser-warning header only for ngrok subdomains; backend CORS accepts that header. No tunnel is opened automatically |
@@ -37,11 +40,22 @@ Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **
 - Public hosting, Chrome Web Store publication and ML were deferred by the owner. PDF/OCR is excluded. X-User-ID mode is development-only; knowing an ID permits acting as that profile, including using its vaulted provider key. A tunnel does not add identity verification.
 - A full WCAG/performance audit, public-production security acceptance and live-provider quality/load campaign have not been completed. Fixture tests do not establish model quality or production capacity.
 
+## Pending — never implemented (carry into rebuild)
+
+- **FE-24** Production bundle optimization, security/perf audit & web store packaging.
+- **FE-31** Client error telemetry (`VITE_ENABLE_ANALYTICS`) — no `errorTelemetry` module existed.
+- **FE-32** E2E Playwright smoke suite — no `e2e/` directory existed.
+- **GZ-001..009** Gaze-adaptive assistance — spec only (above).
+- **FE-02 residual**: dark-mode/high-contrast toggle from the design-system AC was not delivered (fixed light theme).
+- **FE-08 residual**: PDF text ingestion — excluded by owner decision (not "planned").
+
 ## Build and use
 
-- `npm run build` → `dist-extension/` (load unpacked).
-- `npm run build:web` → `dist-web/`; `npm run preview:web` → port 5174, `/portal/` and `/help/`.
-- `npm run type-check`, `npm run lint`, `npm test`, `npm run test:extension`.
+> **N/A until the rebuild re-scaffolds the repo** — there is no `package.json` at this baseline; the commands below describe the previous build only.
+
+- `npm run build` → `dist-extension/` (load unpacked). *(previous build)*
+- `npm run build:web` → `dist-web/`; `npm run preview:web` → port 5174, `/portal/` and `/help/`. *(previous build)*
+- `npm run type-check`, `npm run lint`, `npm test`, `npm run test:extension`. *(previous build)*
 - Reports under `.test-reports/` are local verification artifacts. Consult the delivery message for final run results; interrupted runs are not passes.
 
 See [installation and usage](../huong-dan-cai-dat-va-su-dung.md), [shared backend](shared-backend-and-onboarding.md), [backend contract](../api/extension-backend-contract.md).
