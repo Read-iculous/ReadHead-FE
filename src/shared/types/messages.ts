@@ -1,0 +1,64 @@
+/**
+ * Typed cross-context message contracts (FE-06 bus; FE-07 dispatches
+ * READHEAD_ACTION, FE-08 extraction, FE-15 popup panel opener).
+ *
+ * All traffic between Content Scripts ↔ Background ↔ Side Panel ↔ Popup
+ * flows through discriminated-union messages — every `type` has exactly one
+ * handler shape, and unknown types are dropped by the type guard instead of
+ * throwing at runtime (TechLead lens).
+ */
+import type { UUID } from "./api";
+
+export type ReadHeadAction = "explain" | "summarize" | "translate" | "chat";
+
+export interface PageContent {
+  url: string;
+  title: string;
+  text: string;
+  selection: string;
+  truncated: boolean;
+}
+
+/** Minimal tab identity broadcast on every context switch. */
+export interface TabContextInfo {
+  tabId: number;
+  url: string;
+  title: string | null;
+  readingSessionId?: UUID | null;
+}
+
+export type ExtensionMessage =
+  // Content script → background/Side Panel (FE-07 floating menu chips).
+  | {
+      type: "READHEAD_ACTION";
+      action: ReadHeadAction;
+      selectedText: string;
+      pageUrl: string;
+      tabId: number;
+    }
+  // Content script → background: SPA navigation changed the page identity.
+  | { type: "TAB_URL_CHANGED"; tabId: number; url: string; title: string | null }
+  // Content script → Side Panel: extraction payload (FE-08).
+  | { type: "PAGE_CONTENT_EXTRACTED"; tabId: number; content: PageContent }
+  // Popup → background: the "Open Side Panel" button (FE-15).
+  | { type: "OPEN_SIDE_PANEL"; tabId: number }
+  // Background → Side Panel: tab tracker switched the reading context.
+  | { type: "TAB_CONTEXT_SWITCHED"; context: TabContextInfo }
+  // Side Panel → background → content script: request page extraction.
+  | { type: "EXTRACT_PAGE_CONTENT" };
+
+export function isExtensionMessage(value: unknown): value is ExtensionMessage {
+  if (!value || typeof value !== "object" || !("type" in value)) return false;
+  const type = (value as { type: unknown }).type;
+  return (
+    type === "READHEAD_ACTION" ||
+    type === "TAB_URL_CHANGED" ||
+    type === "PAGE_CONTENT_EXTRACTED" ||
+    type === "OPEN_SIDE_PANEL" ||
+    type === "TAB_CONTEXT_SWITCHED" ||
+    type === "EXTRACT_PAGE_CONTENT"
+  );
+}
+
+/** Reply contract: handlers resolve with data or a plain-string failure. */
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string };

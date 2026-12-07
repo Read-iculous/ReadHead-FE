@@ -1,0 +1,119 @@
+/**
+ * Chrome lifecycle management (FE-06): install/update re-injection, the two
+ * auxiliary Side Panel openers (context menu + Ctrl+Shift+Y command), and
+ * the background-sync alarm placeholder.
+ *
+ * Toolbar clicks open the Action Popup via the manifest `default_popup` —
+ * the worker never binds `chrome.action.onClicked` (the popup is the default
+ * toolbar behavior; the Side Panel opens through exactly three paths: popup
+ * button, context menu, keyboard shortcut).
+ */
+import { sendToTab } from "./messageBus";
+import type { MessageHandlers } from "./messageBus";
+
+/** Schemes a content script can never be injected into. */
+export function isInjectableUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  return url.startsWith("http://") || url.startsWith("https://");
+}
+
+const CONTENT_SCRIPT_FILES = ["src/extension/content/index.ts"];
+
+/**
+ * Inject the content script into every existing http/https tab. Runs on
+ * install AND update — a fresh install is immediately usable and an update
+ * never asks the user to refresh (draft survives in chrome.storage.local).
+ */
+export async function injectIntoExistingTabs(): Promise<number> {
+  const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+  let injected = 0;
+  for (const tab of tabs) {
+    if (tab.id === undefined || !isInjectableUrl(tab.url)) continue;
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        files: CONTENT_SCRIPT_FILES,
+      });
+      injected += 1;
+    } catch (error) {
+      // Chrome Web Store pages, PDF viewer frames etc. reject injection —
+      // skip them, the declarative content_scripts handles normal navigations.
+      console.warn("[ReadHead] injection skipped for tab", tab.id, error);
+    }
+  }
+  return injected;
+}
+
+async function activeTabId(): Promise<number | undefined> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tab?.id;
+}
+
+/** Context menu + keyboard shortcut opener (worker-registered paths). */
+export async function openSidePanelForActiveTab(tabId?: number): Promise<void> {
+  const id = tabId ?? (await activeTabId());
+  if (id !== undefined) await chrome.sidePanel.open({ tabId: id });
+}
+
+export const CONTEXT_MENU_ID = "readhead-open-side-panel";
+
+/** Idempotent menu registration (Chrome throws on duplicate ids — caught). */
+export function ensureContextMenus(): void {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: CONTEXT_MENU_ID,
+      title: "Open ReadHead Side Panel",
+      contexts: ["page", "selection", "link"],
+    });
+  });
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== CONTEXT_MENU_ID) return;
+    void openSidePanelForActiveTab(tab?.id);
+  });
+}
+
+/** `commands` handler — only the declared open-side-panel command. */
+export function registerCommandHandler(): void {
+  chrome.commands.onCommand.addListener((command) => {
+    if (command !== "open-side-panel") return;
+    void openSidePanelForActiveTab();
+  });
+}
+
+export const BACKGROUND_ALARM = "readhead-background-sync";
+
+/**
+ * Background sync heartbeat (FE-31 wires the real pull/push; the alarm
+ * exists from FE-06 so the permission surface and scheduling are stable).
+ * One-shot per worker boot: onInstalled schedules, top-level registers.
+ */
+export async function ensureSyncAlarm(): Promise<void> {
+  const existing = await chrome.alarms.get(BACKGROUND_ALARM);
+  if (!existing) {
+    chrome.alarms.create(BACKGROUND_ALARM, { periodInMinutes: 15 });
+  }
+}
+
+export function registerAlarmHandler(): void {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name !== BACKGROUND_ALARM) return;
+    // FE-31: cloud sync pull/push from chrome.storage.local state.
+    console.info("[ReadHead] background sync tick");
+  });
+}
+
+/** Handlers the worker's message bus exposes to other contexts. */
+export function backgroundMessageHandlers(): Partial<MessageHandlers> {
+  return {
+    OPEN_SIDE_PANEL: async (message) => {
+      await chrome.sidePanel.open({ tabId: message.tabId });
+      return message.tabId;
+    },
+    /** Side Panel asks for extraction: route to the requesting tab's frames. */
+    EXTRACT_PAGE_CONTENT: async (_message, sender) => {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) throw new Error("EXTRACT_PAGE_CONTENT requires a tab sender");
+      return sendToTab(tabId, { type: "EXTRACT_PAGE_CONTENT" });
+    },
+  };
+}
