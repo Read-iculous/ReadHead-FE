@@ -31,7 +31,7 @@ async function flushTurn(): Promise<void> {
 
 beforeEach(() => {
   setIdentityStore(createLocalStorageIdentityStore(window.localStorage));
-  window.localStorage.setItem("rh.identity", JSON.stringify({ userId: USER_ID }));
+  window.localStorage.setItem("readhead_auth", JSON.stringify({ userId: USER_ID }));
 });
 
 afterEach(() => {

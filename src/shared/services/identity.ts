@@ -7,6 +7,7 @@
  * localStorage. ADR-01: this module never imports `chrome.*` itself.
  */
 import { normalizeApiOrigin } from "./config";
+import { getStorageAdapter, STORAGE_KEYS } from "./storageAdapter";
 
 export interface Identity {
   /** Backend user UUID — sent verbatim as the `X-User-ID` header. */
@@ -21,11 +22,11 @@ export interface IdentityStore {
   clear(): Promise<void>;
 }
 
-const IDENTITY_KEY = "rh.identity";
+/** Normalized storage key (AC: DevTools shows `readhead_auth`, `readhead_settings`). */
+export const IDENTITY_KEY = "readhead_auth";
 
 /** localStorage-backed default (web portal, vite preview, tests). */
-export function createLocalStorageIdentityStore(storage: Storage = window.localStorage): IdentityStore {
-  return {
+export function createLocalStorageIdentityStore(storage: Storage = window.localStorage): IdentityStore {  return {
     async read(): Promise<Identity | null> {
       try {
         const raw = storage.getItem(IDENTITY_KEY);
@@ -50,6 +51,20 @@ export function createLocalStorageIdentityStore(storage: Storage = window.localS
     async clear(): Promise<void> {
       storage.removeItem(IDENTITY_KEY);
     },
+  };
+}
+
+/**
+ * Adapter-backed store — unified with the FE-05 storage abstraction so the
+ * extension persists identity in `chrome.storage.local` (survives service
+ * worker restarts) while web uses the same normalized `readhead_auth` key.
+ */
+export function createAdapterIdentityStore(): IdentityStore {
+  const adapter = getStorageAdapter();
+  return {
+    read: () => adapter.get<Identity>(STORAGE_KEYS.auth),
+    write: (identity) => adapter.set(STORAGE_KEYS.auth, identity),
+    clear: () => adapter.remove(STORAGE_KEYS.auth),
   };
 }
 

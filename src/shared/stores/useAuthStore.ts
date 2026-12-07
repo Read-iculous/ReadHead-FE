@@ -1,0 +1,110 @@
+/**
+ * Authentication/session store (FE-05) — X-User-ID mode (owner decision
+ * 2026-12-05, still current): there is no JWT. `isAuthenticated` means a
+ * persistent `X-User-ID` identity exists and is hydrated from the FE-05
+ * storage adapter (`readhead_auth`), which the extension bootstrap swaps to
+ * `chrome.storage.local`.
+ *
+ * Auth Gate contract (no guest mode): every protected surface checks
+ * `useAuthStore((s) => s.isAuthenticated)` and renders a sign-in prompt
+ * instead of issuing calls when false.
+ */
+import { create } from "zustand";
+import type { User } from "@/shared/types/auth";
+import { api } from "@/shared/services/apiClient";
+import {
+  currentIdentity,
+  getIdentityStore,
+  resolveApiOrigin,
+  type Identity,
+} from "@/shared/services/identity";
+
+export interface AuthState {
+  identity: Identity | null;
+  user: User | null;
+  isAuthenticated: boolean;
+  /** True only during in-flight profile connect (button spinners). */
+  isLoading: boolean;
+  /**
+   * Instant boot hydration from persistent storage — no network. The user
+   * profile itself arrives via `refreshUser()` (server state, TanStack-able).
+   */
+  bootstrap: () => Promise<void>;
+  /** `POST /profiles` (development onboarding) → persists identity + user. */
+  connectProfile: (fullName: string, profileId?: string) => Promise<void>;
+  /** Re-fetch `GET /users/me` for the connected identity. */
+  refreshUser: () => Promise<void>;
+  setIdentity: (identity: Identity | null) => Promise<void>;
+  setUser: (user: User | null) => void;
+  /** Purges the persisted identity and resets state (401 / user action). */
+  logout: () => Promise<void>;
+}
+
+export const useAuthStore = create<AuthState>()((set, get) => ({
+  identity: null,
+  user: null,
+  isAuthenticated: false,
+  isLoading: false,
+
+  bootstrap: async () => {
+    const identity = await getIdentityStore().read();
+    set({ identity, isAuthenticated: identity !== null });
+  },
+
+  connectProfile: async (fullName, profileId) => {
+    set({ isLoading: true });
+    try {
+      const user = await api<User>("/profiles", {
+        method: "POST",
+        public: true,
+        json: profileId ? { full_name: fullName, profile_id: profileId } : { full_name: fullName },
+      });
+      const identity: Identity = {
+        userId: user.id,
+        apiOrigin: get().identity?.apiOrigin,
+      };
+      await getIdentityStore().write(identity);
+      set({ identity, user, isAuthenticated: true });
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
+  refreshUser: async () => {
+    if (!get().isAuthenticated) return;
+    const user = await api<User>("/users/me");
+    set({ user });
+  },
+
+  setIdentity: async (identity) => {
+    if (identity) await getIdentityStore().write(identity);
+    else await getIdentityStore().clear();
+    set({ identity, isAuthenticated: identity !== null });
+  },
+
+  setUser: (user) => set({ user }),
+
+  logout: async () => {
+    await getIdentityStore().clear();
+    set({ identity: null, user: null, isAuthenticated: false });
+  },
+}));
+
+/** Imperative read for non-React code (apiClient catch paths, bootstraps). */
+export async function isSignedIn(): Promise<boolean> {
+  return (await currentIdentity()) !== null;
+}
+
+/** Origin override setter used by the multi-backend profile UI. */
+export async function setApiOriginOverride(origin: string | null): Promise<void> {
+  const { identity, setIdentity } = useAuthStore.getState();
+  const next: Identity | null = identity
+    ? { userId: identity.userId, apiOrigin: origin ?? undefined }
+    : null;
+  await setIdentity(next);
+}
+
+/** Resolved backend origin for the current identity (override > default). */
+export function resolvedApiOrigin(): string {
+  return resolveApiOrigin(useAuthStore.getState().identity);
+}
