@@ -1,6 +1,6 @@
 # Authentication Flow — ReadHead-FE
 
-> **Luồng hiện tại (2026-12-05): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 48 API hoạt động. Tài liệu 57 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
+> **Luồng hiện tại (2026-12-07, BE-35): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 49 API hoạt động. Tài liệu 58 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
 
 
 > Integration baseline (2026-12-05): [extension backend contract](../api/extension-backend-contract.md) specifies current wire responses and deployment dependencies. Email verification/reset links still require `APP_BASE_URL` callback pages; the extension-only build does not create these automatically. Backend currently validates one Google audience and uses one GitHub client pair.
@@ -72,7 +72,7 @@ Stored in:
 - **Revoke-All Handling (client side)**: Any device of that user receives `401` on its next request → the standard interceptor path purges local state and redirects to `/login` (no special-case needed, but the login screen may show "Your password was changed — please sign in again").
 
 ### 3.4 Change Password Flow (Settings, `PATCH /users/me/password` — Live since BE-29)
-- **Trigger**: the Account settings surface (`/dashboard/settings` on Web, Options → Account in the extension). A **confirm dialog** collects `current_password` + `new_password` (+ confirm field) and submits `PATCH /api/v1/users/me/password` with `{ current_password, new_password }` (BE §3.9).
+- **Trigger**: the Account settings surface (Web Portal `/account` per [FE Spec v2](../ui/fe-spec-v2.md) §4.1 — per the 2026-12-07 restructure the extension no longer embeds an account surface; management is web-only). A **confirm dialog** collects `current_password` + `new_password` (+ confirm field) and submits `PATCH /api/v1/users/me/password` with `{ current_password, new_password }` (BE §3.9).
 - **States**:
   - *Inline `401 INVALID_CREDENTIALS`*: wrong current password → inline error under the current-password field (*"The current password is incorrect."*); the dialog stays open with all values except the current password preserved — no modal reset, the user corrects and resubmits.
   - *`400 NO_PASSWORD_SET`*: the account is OAuth-only (social sign-in, no password) → the change-password form is disabled with an explanation that the account signs in via a social provider, plus a link/guide to the **reset-link flow (§3.3 / BE §9.5)** to set a first password.

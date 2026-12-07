@@ -14,7 +14,7 @@
 | **Category** | Productivity → Tools (or Accessibility, per final listing decision) |
 | **Language** | English primary; Vietnamese (`vi`) and English (`en`) support copy per `BR-38` |
 
-The single-purpose statement is deliberately narrow: every surface (Side Panel chat, selection tooltip, in-page accessibility modifiers, quiz cards, proactive chips) exists to assist reading the current page. Listing copy must never imply features beyond that scope (no TTS, no role management UI, no generic browsing analytics for third parties).
+The single-purpose statement is deliberately narrow: every surface (chat surface — bubble or side panel mode —, selection toast/bubble, in-page accessibility modifiers, quiz cards, proactive chips) exists to assist reading the current page. Listing copy must never imply features beyond that scope (no TTS, no role management UI, no generic browsing analytics for third parties).
 
 ## 2. Permissions Justification
 
@@ -39,7 +39,7 @@ CWS requires a written justification for every broad permission. Draft answers:
 | `tabs` | The Background worker reads the **active tab's URL** (not content) for two user-facing features: the **domain blacklist gate** (suspend all extension activity on blacklisted domains, incl. the PDF-trigger check) and the **PDF extraction trigger** (FE-08 passes the tab URL to the Side Panel's pdfExtractor for http(s) PDFs). No browsing history is stored or transmitted |
 | `activeTab` | Per-tab reading-session isolation: detect active tab switches to re-key Side Panel context (FE-11) |
 | `scripting` | **Programmatic content-script injection** (FE-01/FE-06): `chrome.scripting.executeScript` injects the content scripts into already-open tabs on install/update, so users never need to manually refresh pages for ReadHead to work. Injection is limited to the extension's own bundled scripts on `http(s)` pages |
-| `sidePanel` | Primary chat UI surface (Manifest V3 Side Panel, FE-11) |
+| `sidePanel` | One of the two chat presentation modes (FE Spec v2 / FE-34 — the other is the in-page bubble iframe); also the PDF extractor host surface (FE-08) |
 | `contextMenus` | **PDF extraction trigger (FE-08)**: the context-menu entry **"ReadHead: extract PDF text"** on PDF pages opens the Side Panel and starts the pdfExtractor flow — the documented owner of the PDF ingestion trigger (see `ui/extension-surfaces.md` §2.1) — plus the **"Open ReadHead Side Panel"** entry (FE-06) |
 | `alarms` | Draft TTL cleanup and sync retry scheduling (FE-17/FE-18) — verify necessity at packaging |
 

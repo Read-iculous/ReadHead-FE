@@ -4,7 +4,7 @@
 >
 > **The conflict-avoidance mechanism is directory ownership**: each stream owns a disjoint set of directories and files. Everything shared is built **once, on `main`, before the split** (Phase 1 gate).
 >
-> **REBUILD ADDENDUM (2026-12-07)**: this split is reused for the rebuild. Corrections: (1) **FE-07** (Closed Shadow DOM Floating Action Menu) was missing from Stream A — inserted as task #2 below; (2) **FE-28** (CWS listing) is docs-only and **unassigned** — it touches no code and is excluded from both streams; (3) the Phase 1 gate now starts from **re-scaffolding** (no `package.json` exists at the rebuild baseline — the full dependency list in `technical/dependencies.md` is the source); (4) **FE-35** (support profile card, BE-35) joins Stream A after FE-15.
+> **REBUILD ADDENDUM (2026-12-07)**: this split is reused for the rebuild. Corrections: (1) **FE-07** (Closed Shadow DOM Floating Action Menu) was missing from Stream A — inserted as task #2 below; (2) **FE-28** (CWS listing) is docs-only and **unassigned** — it touches no code and is excluded from both streams; (3) the Phase 1 gate now starts from **re-scaffolding** (no `package.json` exists at the rebuild baseline — the full dependency list in `technical/dependencies.md` is the source); (4) **FE-42** (support profile card, BE-35 — renumbered from FE-35 on 2026-12-07 to free the ID for Spec v2's session-per-URL task; surface moved to Web Portal `/settings` per [FE Spec v2](../ui/fe-spec-v2.md)) joins Stream A after FE-15.
 
 ---
 
@@ -38,7 +38,7 @@
 | 8 | FE-13 Quiz Card Subsystem | FE-11 | `src/extension/sidepanel/` |
 | 9 | FE-14 Feedback Widget | FE-12 | `src/extension/sidepanel/` |
 | 10 | FE-15 Popup & Options (BYOK Vault) | FE-03, FE-05 | `src/extension/popup/`, `src/extension/options/` — **BE-34: custom provider, base_url, /api-keys/test, any-model input** |
-| 11 | FE-35 Support Profile Card (persona + assist toggles) | FE-15, FE-18 | **added 2026-12-07 (BE-35)** — Options settings |
+| 11 | FE-42 Support Profile Card (persona + assist toggles) | FE-15, FE-18 | **added 2026-12-07 (BE-35)** — was "FE-35"; per Spec v2 the surface is Web Portal `/settings`, not Options |
 | 12 | FE-16 Sensitive Content Inspector & Privacy Gate | FE-03 | **A-owned shared files** (below) |
 | 13 | FE-17 Draft Autosave, Offline Resilience & Purge | FE-05 | **A-owned shared files** |
 | 14 | FE-18 Sync Client, Conflict Resolution & Outbox | FE-03, FE-05 | **A-owned shared files** |
@@ -102,7 +102,7 @@ FE-23/24 are assigned to B for ownership but **expect idle time waiting on H1/H2
 
 ## 5. Load Balance
 
-- **Stream A**: 18 tasks — the bulk of user-facing extension work (Phases 2–4, incl. FE-07 + FE-35).
+- **Stream A**: 18 tasks — the bulk of user-facing extension work (Phases 2–4, incl. FE-07 + FE-42).
 - **Stream B**: 9 tasks — web portal (FE-20/21/22/26 are large), i18n, telemetry, QA/packaging/e2e.
 - **FE-28**: docs-only, unassigned — no stream owns it.
 - Roughly balanced by effort; A is wider, B is deeper. Re-check at the mid-point: if B finishes FE-20/21/22/26 early, pull FE-23 (or FE-15's Options page) over with A's sign-off.

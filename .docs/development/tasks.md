@@ -6,6 +6,8 @@ This document defines the complete frontend implementation roadmap derived from 
 
 > **REBUILD BASELINE (2026-12-07)**: the repository was reset for a full rebuild — `src/` and `package.json` are **deleted**; the previous build lives only on branch `backup/e84a7e7-truoc-khi-dap`. [implementation-status.md](implementation-status.md) describes that **previous build** and must be re-verified after porting, not treated as current state. Contracts are synced to backend `0de3e85` (**BE-35**, 2026-12-07 — supersedes the `450a457` snapshot referenced in older notes below).
 
+> ⚠️ **SPEC V2 RESTRUCTURE (2026-12-07)**: kiến trúc trang/bề mặt FE đã được owner định nghĩa lại — xem [FE Spec v2](../ui/fe-spec-v2.md) + `ui/extension-surfaces.md` + `ui/web-dashboard.md` (đã viết lại). Các task FE-01..FE-42 dưới đây giữ nguyên mô tả chi tiết làm **logic nền**, nhưng bề mặt đích của một số task đã đổi — xem bảng mapping và các task delta **FE-33..FE-41** ở cuối tài liệu (§ "Spec v2 delta") trước khi triển khai. Task mâu thuẫn trực tiếp với spec v2: FE-09 (thay bằng spike pretext FE-40, giữ làm fallback), FE-11 (thay bằng chat surface 2 mode FE-34), FE-15 (Popup đơn giản hóa FE-41 + bỏ Options page), FE-20/22/26 (tái cấu trúc web portal FE-38), FE-25 (Auth deep-link + token handoff FE-37), FE-35→FE-42 (đổi số, bề mặt chuyển web portal).
+
 > **Gaze-adaptive feature spec'd (2026-12-05, not implemented)**: camera-based difficult-paragraph detection with manual AI suggestion is fully specified — see [gaze-adaptive-assistance spec](../features/gaze-adaptive-assistance.md) and its [task breakdown GZ-001..009](../features/gaze-adaptive-tasks.md). ADR-18 records the client-side ONNX decision. These tasks use the `GZ` ID range and do not consume FE-33+ numbering; **all GZ tasks are deferred / pending go-no-go spike (GZ-001)**.
 
 > **Auth mode (supersedes JWT bodies below)**: the owner chose **User-ID-only local access** (`X-User-ID` header, no JWT/OAuth/refresh) for this build — see the banner in [extension-backend-contract.md](../api/extension-backend-contract.md). Task bodies FE-03 and FE-25 still describe the legacy JWT/OAuth design; annotations inside those tasks mark what applies now. Full-roadmap criteria remain the future target.
@@ -46,7 +48,7 @@ This document defines the complete frontend implementation roadmap derived from 
 | FE-30 | 6 | `port-from-backup` | |
 | FE-31 | 6 | `pending` | Never implemented: client error telemetry |
 | FE-32 | 6 | `pending` | Never implemented: E2E Playwright suite |
-| FE-35 | — | `port-from-backup` | **New task (BE-35)**: Support Profile card in AI & language settings — `persona` select (5 values), `dwell_tracking_enabled` + `gaze_assist_enabled` toggles; spec below |
+| FE-42 | — | `port-from-backup` | **New task (BE-35, renumbered from FE-35 to free the ID for Spec v2's FE-35 session-per-URL)**: Support Profile card — `persona` select (5 values), `dwell_tracking_enabled` + `gaze_assist_enabled` toggles; **surface moved to Web Portal `/settings` per Spec v2** (was Options page); spec below |
 | GZ-001..009 | — | `deferred` | Spec only; blocked on GZ-001 go-no-go spike |
 
 > **Legacy delivery notes (2026-12-05, kept for history — superseded by the REBUILD BASELINE above)**: read [Contract backend cho extension](../api/extension-backend-contract.md), verified against backend `450a457`, before FE-01/FE-03/FE-04. The linked acceptance checklist is pending implementation, not completed work.
@@ -1435,8 +1437,10 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 
 ---
 
-### [FE-35] Support Profile Card — Persona & Assist Toggles (BE-35)
-- **Task ID & Feature Reference**: `TASK-FE-508` (new, 2026-12-07) | BE-35 (`0de3e85`), `ui/extension-surfaces.md` settings section
+### [FE-42] Support Profile Card — Persona & Assist Toggles (BE-35)
+> ⚠️ **Spec v2 update (2026-12-07)**: Options page **đã bị bỏ** theo [FE Spec v2](../ui/fe-spec-v2.md) — bề mặt của task này chuyển sang **Web Portal `/settings`** (§4.3 web-dashboard.md, gộp vào FE-38) + nhóm **Permission checkboxes** (FE-39); extension chỉ đọc các field qua sync. Logic PATCH/sync bên dưới giữ nguyên.
+
+- **Task ID & Feature Reference**: `TASK-FE-508` (new, 2026-12-07) | BE-35 (`0de3e85`), `ui/web-dashboard.md` §4.3 settings section (trước đây: Options page — đã superseded theo spec v2)
 - **Dependencies**: FE-15 (Options page), FE-18 (settings sync)
 - **Description**: Add a **Support Profile** card to the "AI & language" section of the Options page (previously delivered in commit `e84a7e7` on the backup branch as "support profile card - persona + assist toggles"). It exposes the three BE-35 settings fields:
   - `persona`: select with the five BE values `general | student | researcher | accessibility | language_learner` (default `general`), labeled "Hồ sơ hỗ trợ / Support profile".
@@ -1446,3 +1450,105 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Scenarios & Edge Cases**: stale version on PATCH → `409 SETTINGS_VERSION_CONFLICT` with refetch-confirm flow (same as other settings); `gaze_assist_enabled` toggled on shows the placeholder note; persona change applies to the next AI request, no retroactive re-render.
 - **Acceptance Criteria**: card renders with the five persona options and two toggles reflecting server values; PATCH persists and survives reload; sync push/pull carries the fields; `dwell_tracking_enabled: false` disables dwell hints.
 - **Verification / Screenshot**: Options screenshot of the Support Profile card in vi/en; settings response showing the three fields.
+
+## Spec v2 delta — Mapping & Task mới (2026-12-07)
+
+> Nguồn chuẩn cấu trúc: [FE Spec v2](../ui/fe-spec-v2.md). Các task dưới đây dùng format chuẩn rút gọn; chi tiết hành vi đầy đủ nằm trong 2 docs UI đã viết lại.
+
+### Mapping task cũ → Spec v2
+
+| Task | Trạng thái theo spec v2 | Ghi chú |
+|---|---|---|
+| FE-01 Scaffolding | **Giữ — cập nhật manifest** | Thêm `externally_connectable` (origin Web Portal) cho token handoff; `web_accessible_resources` thêm trang handoff + bubble iframe surface |
+| FE-02 Design System | Giữ | — |
+| FE-03 API client JWT | Giữ | — |
+| FE-04 SSE engine | Giữ | — |
+| FE-05 State/Storage | Giữ | Auth gate đổi danh sách route public (`/` thay `/docs/*`, + `/connect-extension`) |
+| FE-06 Background SW | **Cập nhật** | Side Panel mở qua: context menu + `Ctrl+Shift+Y` + chọn mode trong chat surface (Popup KHÔNG còn nút "Open Side Panel") |
+| FE-07 Selection bubble | **Cập nhật** | 4 action AI giờ render **toast in-page** (FE-33), không dispatch sang panel; chỉ `Ask AI` mở chat surface |
+| FE-08 Extractor/SPA/PDF | Giữ | PDF trigger mở chat surface (side panel hoặc bubble tùy mode) |
+| FE-09 OpenDyslexic/Bionic inject | **Thay bằng FE-40 (pretext spike)** — giữ làm fallback | Đường inject span cũ là phương án B nếu spike fail |
+| FE-10 Dwell tracker | Giữ | Hint chip → kết quả render toast |
+| FE-11 Side Panel workspace | **Thay bằng FE-34 (chat surface 2 mode)** | — |
+| FE-12 Streaming chat/citations | Giữ | Render trong chat surface (FE-34) |
+| FE-13 Quiz card | **Cập nhật bởi FE-36** | Toast + inline card client-side + gen từ selection |
+| FE-14 Feedback widget | Giữ | — |
+| FE-15 Popup & Options | **THAY THẾ** | Popup chỉ còn bật/tắt + nút trang chủ (FE-41); Options page BỎ — BYOK/settings chuyển hết về Web Portal 5c/5d |
+| FE-16 Preflight/Privacy gate | Giữ | — |
+| FE-17 Draft autosave/Offline | Giữ | — |
+| FE-18 Sync client | Giữ | Settings đồng bộ cả field mới (kiểu trình bày, auto-gen quiz) |
+| FE-19 Highlights manager | Giữ | — |
+| FE-20 Web dashboard | **Tái cấu trúc bởi FE-38** | — |
+| FE-21 Admin portal | Giữ | Gộp vào `/admin` theo §5 web-dashboard.md mới |
+| FE-22 Help center | **Gộp vào Trang chủ (FE-38)** | — |
+| FE-23/24 Test/Build | Giữ | — |
+| FE-25 Onboarding wizard | **Cập nhật** | Bước Auth deep-link Web Portal `/login` + token handoff (FE-37), không còn login view nhúng |
+| FE-26 Quiz history views | Giữ | Trở thành sub-page `/quiz` (§4.7) |
+| FE-27 Conversation viewer/rebind | **Cập nhật** | Quản lý (rename/delete/bulk) chuyển về Web Portal 5f; extension giữ session-per-URL + auto rebind (FE-35) |
+| FE-28 CWS listing | Giữ | — |
+| FE-29 Reading history recorder | Giữ | — |
+| FE-30/31/32 i18n/Telemetry/E2E | Giữ | — |
+| FE-42 Support Profile card (BE-35) | **Giữ — bề mặt chuyển Web Portal /settings** | Đổi số từ FE-35 cũ (trùng FE-35 session-per-URL của spec v2); persona/dwell_tracking_enabled/gaze_assist_enabled là settings field Live BE-35 — đã có trong §4.3 web-dashboard.md + FE-39 permission checkboxes |
+
+### [FE-33] In-Page Toast Renderer — Quick-Action Results (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §3.3 (extension-surfaces.md)
+- **Dependencies**: FE-04 (SSE), FE-07 (bubble), FE-34 (chat surface cho link "Xem trong hội thoại")
+- **Description**: Toast Shadow DOM hiển thị kết quả `Explain`/`Summarize`/`Translate`/hint-chip trực tiếp trên trang — **1 lần duy nhất**, stream vào session chat đồng thời. Toast gồm: progress khi stream, nút đóng, nút "Xem trong hội thoại", feedback thumbs. Tối đa 1 toast; toast mới thay cũ; đóng toast không hủy stream; tự ẩn theo scroll-away.
+- **Scenarios**: user đóng toast giữa stream → turn vẫn hoàn tất vào session chat; `Ask AI` không dùng toast (mở chat surface); không toast khi offline (offline toast FE-17) hay domain blacklist.
+- **Acceptance**: kết quả nút nhanh hiển thị ≤ 1 toast duy nhất; nội dung luôn có trong session chat sau khi toast đóng; không toast trùng đôi.
+
+### [FE-34] Chat Surface 2 Chế Độ — Bong Bóng Chat & Side Panel (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §3.6 (extension-surfaces.md); quyết định owner: mặc định **bong bóng chat**
+- **Dependencies**: FE-01 (manifest `web_accessible_resources` cho iframe), FE-12 (chat components)
+- **Description**: Một bộ chat component, 2 mode gắn vào trang theo setting "Kiểu trình bày" (web 5c): (a) **Bong bóng chat** — iframe `chrome-extension://` overlay Shadow-hosted, ĐÈ nội dung, thu thành icon tròn, nhớ trạng thái; (b) **Side panel** — `chrome.sidePanel`, web render nhỏ lại, không đè, collapse dải mỏng. Cả hai full composer/stream/citation/quiz card; giữ stream khi đổi tab (ADR-15); `Ctrl+Shift+Y` mở side panel; mode bong bóng không chạy trong PDF viewer.
+- **Scenarios**: trang CSP khắt khe chặn iframe → verify externally; thu nhỏ giữa stream → stream tiếp tục; đổi mode giữa phiên → surface chuyển mode giữ conversation.
+- **Acceptance**: chuyển mode từ setting web phản ánh trên tab đang mở không cần reload; cả hai mode thu nhỏ/mở lại được và nhớ trạng thái; iframe bubble không rò rỉ DOM host hai chiều.
+
+### [FE-35] Session-per-URL Resumption & Auto-Rebind (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §4.1; quyết định owner: theo URL trang (kiểu Chrome history)
+- **Dependencies**: FE-27 (bind flow), FE-05 (local index storage)
+- **Description**: Local index `page_url → conversation_id` (chrome.storage.local, per profile). Vào lại URL đã có conversation → tự `POST /ai/conversations/{id}/bind` với `reading_session_id` mới + `page_url`; thành công → tiếp tục hội thoại cũ. SPA đổi URL → URL mới = ngữ cảnh mới (session cũ vẫn tra cứu được từ web 5f). 2 tab cùng URL = 2 ngữ cảnh độc lập.
+- **Scenarios**: `400 TAB_CONTEXT_MISMATCH` → bỏ qua auto-rebind, tạo session mới, KHÔNG force; `409 CONVERSATION_BUSY` → modal chờ; `503` → banner retry thủ công; URL chưa từng vào → session mới không bind.
+- **Acceptance**: thoát tab/trình duyệt rồi vào lại đúng URL → hội thoại cũ tiếp tục không mất turn; auto-rebind không bao giờ tự đổi `page_url` để ép khớp.
+
+### [FE-36] Quiz UX v2 — Toast, Selection-Gen, Auto-Gen (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §4.4; quyết định owner: card client-side
+- **Dependencies**: FE-13 (quiz engine), FE-33 (toast), FE-34 (chat surface)
+- **Description**: (1) Nút "Gen quiz" trong chat surface — gen từ context trang; (2) gen từ đoạn bôi đen — `page_text` = selection (BE yêu cầu ≥20 từ; ngắn hơn → disable + hint); (3) **Auto-gen theo dwell + tiến độ cuộn — setting mặc định TẮT** (web 5c), tối đa 1 lần tự gen/bài/phiên. Quiz pop-up dạng TOAST như nút nhanh; trong session chat quiz hiển thị **card client-side** tham chiếu `quiz_id` (KHÔNG phải message BE — BE không có API append message); dữ liệu thật ở `GET /quiz`.
+- **Scenarios**: submit 1 lần (`400 QUIZ_ALREADY_SUBMITTED` → review view); Privacy Mode quiz Redis TTL 30 phút → `404` → "This quiz is no longer available"; auto-gen bị tắt giữa phiên → không gen thêm bài mới, bài đã gen vẫn dùng được.
+- **Acceptance**: quiz xuất hiện dạng toast + card trong session; card hiển thị đúng dữ liệu quiz history sau reload; auto-gen không chạy khi setting tắt (mặc định).
+
+### [FE-37] Extension Token Handoff (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §2.6 (web-dashboard.md) + §5 Bước Auth (extension-surfaces.md); quyết định owner: deep-link Web Portal
+- **Dependencies**: FE-03 (auth client), FE-01 (`externally_connectable`)
+- **Description**: Onboarding bước Auth → mở tab Web Portal `/login`. Sau sign-in, portal phát `{type: 'READHEAD_TOKEN_HANDOFF', access_token, refresh_token, expires_in}` qua `chrome.runtime.sendMessage(EXTENSION_ID, …)` (manifest `externally_connectable.matches`: origin portal). Extension nhận → access in-memory, refresh vào `chrome.storage.local`, verify `GET /users/me`, tiếp tục wizard. Fallback: portal route `/connect-extension#…` + trang handoff `chrome-extension://<id>/handoff.html` đọc fragment, đóng tab. Nút "Kết nối với extension" trên Trang chủ cho case cài extension sau khi login.
+- **Scenarios**: extension chưa cài → portal ẩn handoff UI; message từ origin lạ → bỏ im lặng (validate sender); handoff lặp → idempotent (ghi đè state); logout web không thu hồi phiên extension (2 client độc lập).
+- **Acceptance**: đăng nhập trên web → extension có session không cần gõ lại mật khẩu; token không bao giờ log; `externally_connectable` không nhận origin ngoài portal.
+
+### [FE-38] Web Portal Restructure — Trang Chủ + 7 Sub-Pages (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §A (web-dashboard.md viết lại 2026-12-07)
+- **Dependencies**: FE-20 (analytics logic tái dùng), FE-22 (help content tái dùng), FE-26 (quiz views tái dùng), FE-21 (admin tái dùng)
+- **Description**: Tái cấu trúc portal: (1) **Trang chủ `/`** = Help Center (hướng dẫn tính năng + config, search + empty state, offline fallback, version-drift banner, nút "Kết nối extension" FE-37); (2) **Trang cá nhân 7 sub-page**: `/account` (profile + đổi email/password + badge verified + xóa tài khoản), `/dashboard` (số liệu + lịch sử web + AI usage + Domain Insights + Export notes/GDPR), `/settings` (BYOK + trình bày + persona + explanation level + dwell + gaze + auto-quiz + re-render + quyền truy cập + privacy 4 mục + Privacy Center), `/preferences` (theme + UI language), `/highlights`, `/conversations`, `/quiz`; (3) **Admin `/admin`**: users + telemetry + feedback (redirect sau login nếu role admin). Hydration gate settings giữ nguyên; skeleton/empty/error states theo §6.
+- **Scenarios**: settings `409 SETTINGS_VERSION_CONFLICT` → refetch + dialog chọn; đổi email grace USR-03 copy; export partial-failure → dừng + notice + retry; conversations list không có pagination counters (chỉ `items` + `total`) → không đọc counter.
+- **Acceptance**: mọi chức năng của cấu trúc 14-route cũ có chỗ tương ứng trong 7 sub-page + admin; redirect đúng sau login (admin → `/admin`); help search/offline/version-drift hoạt động.
+
+### [FE-39] Permission Access Panel — Checkbox Tổng Hợp (Spec v2 mới)
+- **Feature Reference**: FE Spec v2 §4.3 "Quyền truy cập" (phương án A — owner chốt)
+- **Dependencies**: FE-38 (settings sub-page)
+- **Description**: Nhóm checkbox trong `/settings`: ☑ đọc nội dung trang (disabled, luôn bật khi extension bật) · ☐ thời gian đọc/lịch sử → `dwell_tracking_enabled` · ☐ camera gaze → `gaze_assist_enabled` (bật lần đầu → consent card + hướng dẫn `getUserMedia`) · ☐ cá nhân hóa → `personalization_consent`. Mỗi checkbox ghi settings tương ứng qua PATCH + sync; trạng thái phản ánh giá trị hiện tại (hydration gate).
+- **Scenarios**: gaze bật khi Privacy Mode ON → engine pause (không mâu thuẫn, chỉ pause); consent tắt → prompt "Delete personalization-related data?" chỉ deep-link; checkbox disabled khi đang PATCH.
+- **Acceptance**: 4 checkbox map đúng 4 settings field; không có quyền nào mới ngoài 4 field đã có; UI hiển thị đúng trạng thái sau sync từ thiết bị khác.
+
+### [FE-40] Pretext Reader Overlay — Feasibility Spike (Spec v2 mới, EXPERIMENTAL)
+- **Feature Reference**: FE Spec v2 §4.3 "Re-render"; `https://github.com/chenglou/pretext`
+- **Dependencies**: FE-02 (design tokens); độc lập BE
+- **Description**: Spike xác định hướng re-render: Reader overlay (Shadow DOM) render lại bài đọc bằng `@chenglou/pretext` (text measurement canvas không reflow) với OpenDyslexic + bionic bolding. Tiêu chí go/no-go (bám pattern TASK-GZ-001): (1) line-break của overlay khớp browser ≤ 1px trên 5 bài test (Medium, Wikipedia, NYTimes, tiếng Việt dài, RTL); (2) CPU render < 50ms/1000 từ; (3) font-load sync (`document.fonts.load`) không gây flash sai đo. **Đạt** → xây Reader overlay đầy đủ (toggle ở 5c, chọn font/cỡ/line-spacing từ `AccessibilityProfile`). **Không đạt** → fallback: giữ FE-09 (inject span non-destructive) làm phương án chính.
+- **Scenarios**: trang thiếu `lang` → pretext đo sai font fallback (caveat README) → spike phải set lang từ article; zoom/DPI thay đổi → `clearCache()` + re-prepare; emoji/macOS DPR caveat.
+- **Acceptance**: ADR ghi kết quả spike + quyết định go/no-go; nếu go — overlay hoạt động không phá layout host, tắt được tức thì.
+
+### [FE-41] Popup Đơn Giản Hóa (Spec v2 — thay phần Popup của FE-15)
+- **Feature Reference**: FE Spec v2 §2 (extension-surfaces.md); quyết định owner chốt cứng
+- **Dependencies**: FE-05 (master switch storage), FE-01 (manifest)
+- **Description**: Popup chỉ có: (1) **Master switch Bật/Tắt extension** (device-local `chrome.storage.local`); (2) **Nút "Đi tới trang chủ"** mở Web Portal tab mới (`VITE_WEB_PORTAL_URL`). BỎ: 4 master toggles, sync status, usage badge, nút "Open Side Panel". TẮT → tháo toàn bộ in-page surfaces, hủy AI requests không replay, phục hồi typography host.
+- **Scenarios**: toggle giữa stream → stream hủy, partial text vẫn ghi vào session chat (best-effort BE normal mode); bật lại → surfaces gắn lại theo tab active; offline → toggle vẫn hoạt động (local).
+- **Acceptance**: popup chỉ render 2 thành phần; tắt extension để lại trang web nguyên trạng trong < 200ms; không còn nút/setting nào khác trong popup.
