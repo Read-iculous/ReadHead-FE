@@ -2,6 +2,10 @@
 
 Updated: 2026-12-05. The current deliverable is a working Chrome/Chromium Manifest V3 extension with a fixed light theme and Vietnamese UI. User-ID-only local access follows the owner's decision; JWT/OAuth/refresh are intentionally absent. This status describes implemented code, not the complete FE-01–FE-32 roadmap.
 
+## Planned, not implemented: gaze-adaptive assistance (2026-12-05)
+
+Camera-based difficult-paragraph detection (client-side ONNX gaze, ADR-18) is **specified only** — see the [feature spec](../features/gaze-adaptive-assistance.md) and [GZ-001..009 tasks](../features/gaze-adaptive-tasks.md). No gaze code exists in `src/`. The insight/reporting-to-backend extension of this feature is deferred and out of MVP scope.
+
 ## Named profiles and master power (2026-12-05)
 
 Delivered: name-based `POST /profiles` onboarding, per-profile backend URL for REST/SSE/worker/health, persistent trusted-local identity with session migration, explicit ID recovery, and a device-local popup power switch. Pausing cancels AI, suppresses page UI/typography/proactive and preserves same-owner chat memory. No automatic replay on resume. See [shared-backend guide](shared-backend-and-onboarding.md). Frontend validation now covers 42 tests and 10 real-Chromium fixture checks; backend focused suite has 27 passing tests plus a disposable two-profile real-PostgreSQL check. The currently running server remains bound to loopback; no public deployment is claimed.
