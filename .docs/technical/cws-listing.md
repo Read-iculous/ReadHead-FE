@@ -2,6 +2,8 @@
 
 > [!IMPORTANT]
 > **Docs-only status**: ReadHead-FE has no `src/` or `manifest.json` yet — this document is a **specification** prepared ahead of implementation (FE-28). Every claim here must be re-verified against the audited `manifest.json` produced by FE-24 before submission; any permission added or removed during packaging updates this file in the same change.
+>
+> **History note (2026-12-07)**: this "no src/ yet" statement was **temporarily false** while the previous build existed (it shipped `dist-extension/`); it is true again only because the repository was reset for the rebuild — not because the project was never built. The prior build's manifest is on branch `backup/e84a7e7-truoc-khi-dap` and can be used as a drafting reference for FE-24/FE-28.
 
 ## 1. Listing Copy
 

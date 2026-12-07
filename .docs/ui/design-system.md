@@ -1,5 +1,7 @@
 # Design System Specification — ReadHead-FE
 
+> Current theme decision (2026-12-05): the owner requested a fixed light interface. Popup, Side Panel, Options, native form controls and the in-page action menu use the light palette regardless of OS dark mode. Dark palette values below are design references only, not active runtime behavior.
+
 ## 1. Design Principles
 - **Unobtrusive & Clean**: Never distract from reading; clean lines, generous padding, subtle drop shadows.
 - **Accessible (WCAG 2.1 AA Compliant)**: High-contrast ratios, focus rings for keyboard navigation, screen-reader friendly ARIA landmarks.
@@ -42,3 +44,11 @@ All interactive elements are built using Shadcn/ui conventions:
 - **Badge**: Provider indicator (`Gemini`, `OpenAI`, `Claude`) and Grounding badges (`Verified Fact`, `External Knowledge`).
 - **Dialog & Drawer**: Used for sensitive data warning modals and key configuration drawers.
 - **Tooltip**: Hover explanations for UI controls.
+
+## Implemented extension UI (2026-12-05)
+
+- Fixed light palette; four sticky workspace navigation entries and separate settings categories.
+- Shared empty/loading/pagination states, accessible radio fieldsets, date/domain filters and focus-managed Radix dialogs.
+- Green/red quiz review states include text/icons as well as color. Native radio/range inputs are excluded from the full-width text-input rule.
+- OpenDyslexic WOFF2 and its SIL-OFL license are packaged under `public/fonts/`; no font CDN. The article renderer only changes article/main paragraphs, can restore applied typography, and leaves unmatched highlight anchors in the library.
+- Snapshot verification covers real Chromium extension surfaces with synthetic provider data; no blanket WCAG certification is implied.

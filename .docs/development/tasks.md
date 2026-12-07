@@ -4,6 +4,53 @@ This document defines the complete frontend implementation roadmap derived from 
 
 ---
 
+> **REBUILD BASELINE (2026-12-07)**: the repository was reset for a full rebuild — `src/` and `package.json` are **deleted**; the previous build lives only on branch `backup/e84a7e7-truoc-khi-dap`. [implementation-status.md](implementation-status.md) describes that **previous build** and must be re-verified after porting, not treated as current state. Contracts are synced to backend `0de3e85` (**BE-35**, 2026-12-07 — supersedes the `450a457` snapshot referenced in older notes below).
+
+> **Gaze-adaptive feature spec'd (2026-12-05, not implemented)**: camera-based difficult-paragraph detection with manual AI suggestion is fully specified — see [gaze-adaptive-assistance spec](../features/gaze-adaptive-assistance.md) and its [task breakdown GZ-001..009](../features/gaze-adaptive-tasks.md). ADR-18 records the client-side ONNX decision. These tasks use the `GZ` ID range and do not consume FE-33+ numbering; **all GZ tasks are deferred / pending go-no-go spike (GZ-001)**.
+
+> **Auth mode (supersedes JWT bodies below)**: the owner chose **User-ID-only local access** (`X-User-ID` header, no JWT/OAuth/refresh) for this build — see the banner in [extension-backend-contract.md](../api/extension-backend-contract.md). Task bodies FE-03 and FE-25 still describe the legacy JWT/OAuth design; annotations inside those tasks mark what applies now. Full-roadmap criteria remain the future target.
+
+### Rebuild status matrix (2026-12-07)
+
+| Task | Phase | Rebuild direction | Note |
+|---|---|---|---|
+| FE-01 | 1 | `port-from-backup` | Scaffold; re-run from `technical/dependencies.md` pins |
+| FE-02 | 1 | `port-from-backup` | Dark/high-contrast toggle from AC was **not** delivered previously — implement now |
+| FE-03 | 1 | `port-from-backup` + annotation | **X-User-ID only**; JWT lifecycle body is legacy |
+| FE-04 | 1 | `port-from-backup` | SSE engine unchanged by BE-34/35 |
+| FE-05 | 1 | `port-from-backup` | Auth gate = profile/User-ID form, not JWT session |
+| FE-06 | 2 | `port-from-backup` | |
+| FE-07 | 2 | `port-from-backup` | Missing from `parallel-work-split.md` stream A — assign before porting |
+| FE-08 | 2 | `port-from-backup` | **PDF ingestion excluded by owner** — skip the PDF slice, keep extractor+SPA |
+| FE-09 | 2 | `port-from-backup` | |
+| FE-10 | 2 | `port-from-backup` | Honors BE-35 `dwell_tracking_enabled` |
+| FE-25 | 2 | `re-implement` | Legacy Auth→BYOK wizard body superseded — onboarding = named profiles via `POST /profiles` |
+| FE-29 | 2 | `port-from-backup` | |
+| FE-11 | 3 | `port-from-backup` | |
+| FE-12 | 3 | `port-from-backup` | KaTeX was delivered previously (status note L9 below is stale) |
+| FE-13 | 3 | `port-from-backup` | |
+| FE-14 | 3 | `port-from-backup` | |
+| FE-15 | 3 | `port-from-backup` + BE-34 update | Options UI must add `custom` provider, `base_url`, `/api-keys/test`, any-model picker |
+| FE-16 | 4 | `port-from-backup` | |
+| FE-17 | 4 | `port-from-backup` | Delivered via IndexedDB snapshots, not the `chrome.storage.local` scheme in the body |
+| FE-18 | 4 | `port-from-backup` | Sync payload now includes BE-35 settings fields |
+| FE-19 | 4 | `port-from-backup` | |
+| FE-27 | 4 | `port-from-backup` | |
+| FE-20 | 5 | `port-from-backup` | Compact portal form previously delivered; full dashboard is target spec |
+| FE-21 | 5 | `port-from-backup` | Conditional admin |
+| FE-22 | 5 | `port-from-backup` | |
+| FE-26 | 5 | `re-implement` | Quiz progress views on web were never clearly delivered |
+| FE-28 | 5 | `docs-only` | Listing spec done; submission deferred by owner |
+| FE-23 | 6 | `port-from-backup` | Coverage ≥80% AC not previously evidenced — verify after port |
+| FE-24 | 6 | `pending` | Never implemented: bundle/security/perf audit + packaging |
+| FE-30 | 6 | `port-from-backup` | |
+| FE-31 | 6 | `pending` | Never implemented: client error telemetry |
+| FE-32 | 6 | `pending` | Never implemented: E2E Playwright suite |
+| FE-35 | — | `port-from-backup` | **New task (BE-35)**: Support Profile card in AI & language settings — `persona` select (5 values), `dwell_tracking_enabled` + `gaze_assist_enabled` toggles; spec below |
+| GZ-001..009 | — | `deferred` | Spec only; blocked on GZ-001 go-no-go spike |
+
+> **Legacy delivery notes (2026-12-05, kept for history — superseded by the REBUILD BASELINE above)**: read [Contract backend cho extension](../api/extension-backend-contract.md), verified against backend `450a457`, before FE-01/FE-03/FE-04. The linked acceptance checklist is pending implementation, not completed work.
+
 ## Roadmap Overview
 
 ```
@@ -123,6 +170,9 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 ---
 
 ### [FE-03] Domain TypeScript Contract & Typed Axios Client with JWT Lifecycle
+
+> [!WARNING]
+> **LEGACY AUTH BODY (annotation 2026-12-07)**: the current build mode is **`X-User-ID` only** — no JWT, no OAuth, no refresh token. See the banner in [extension-backend-contract.md](../api/extension-backend-contract.md). For the rebuild, implement the **typed contract + typed client** ( Axios/fetch, envelope types, error mapping) but **skip every JWT lifecycle requirement below** (Bearer attach, proactive refresh, `/auth/refresh`, OAuth, token purge). Identity is the persistent `X-User-ID` header + named profile from `POST /profiles`. The JWT design below applies only if `DEV_USER_ID_AUTH_ENABLED=false` is ever re-enabled.
 - **Task ID & Feature Reference**: `TASK-FE-104`, `TASK-FE-105` | Feature A (`FR-ACC-01~06`, `FR-SEC-01~03`), `FR-ERR-01~04`
 - **Dependencies**: FE-01 (blocker) | `/auth/*` (login, refresh, OAuth), `GET/PATCH /users/me`, `GET/PATCH /users/me/settings` (required)
 - **Description**: Define TypeScript data contracts matching ReadHead-BE Pydantic schemas. Implement a typed Axios HTTP client equipped with automatic JWT token management: clock-drift leeway, proactive refresh, concurrent request queuing on 401, and immediate multi-tab session purge upon revocation.
@@ -445,6 +495,9 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 ---
 
 ### [FE-25] First-Run Onboarding Wizard (Auth → Mandatory BYOK → Defaults)
+
+> [!WARNING]
+> **SUPERSEDED ONBOARDING DESIGN (annotation 2026-12-07)**: the delivered onboarding is **not** the Auth→mandatory-BYOK wizard below. Current flow (User-ID mode, see [shared-backend-and-onboarding.md](shared-backend-and-onboarding.md)): device power switch → **named profile** via `POST /profiles` (`full_name`, optional `profile_id`) → server address → Recovery ID display. No login, no email verification (`403 EMAIL_NOT_VERIFIED` does not apply), no mandatory-BYOK gate (BYOK is configured later in Options). Implement the wizard's Defaults step UX as reference only; the Auth and mandatory-BYOK steps are legacy for JWT mode.
 - **Task ID & Feature Reference**: `TASK-FE-210` | Feature B (`FR-CFG-01~07`), `SY-02`, Feature C (`FR-KEY-01~07`), `ADR-02`
 - **Dependencies**: FE-03, FE-11 (blockers) | `/auth/*` (login + OAuth), `POST /api-keys`, `GET /api-keys`, `GET /users/me` (required)
 - **Description**: Build the one-time First-Run Onboarding Wizard shown after installation. Flow: **Auth → BYOK key (mandatory, non-skippable per `FR-CFG-07`) → Default provider → Optional settings (proactive assistance, privacy mode) → Done**. Wizard progress persists locally (`chrome.storage.local`) so it survives MV3 service worker termination, and the `onboarding_completed` flag is **local-only** (never synced).
@@ -677,7 +730,7 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
   - `src/extension/options/OptionsApp.tsx`:
     - Full-page settings tabs: *API Keys (BYOK)*, *Reading Preferences*, *Privacy & Blacklist*, *Account*.
     - **Account tab** (the Dark Mode toggle also lives in this tab's appearance group, plus): **Change email** (current password + `email` field, inline `401 INVALID_CREDENTIALS` / `409 EMAIL_ALREADY_EXISTS` per `technical/auth-flow.md` §3.4 semantics), **Change password** (confirm dialog with current + new password, states per `technical/auth-flow.md` §3.4), **Logout**, **Delete my account** entry (opens the delete-account confirm: type "DELETE" + password challenge for password accounts, `401 INVALID_CREDENTIALS` inline handling — contract §2.2), and **Delete all conversations** (bulk-wipe entry point, §3.3.3).
-    - Key Vault Manager: Input boxes for Gemini, OpenAI, Anthropic keys with input masking (`••••••••••••sk-4aF9`), "Test Key" button firing `POST /api-keys/{provider}/validate`, and "Delete Key" trigger.
+    - Key Vault Manager: Input boxes for Gemini, OpenAI, Anthropic keys with input masking (`••••••••••••sk-4aF9`), "Test Key" button firing `POST /api-keys/{provider}/validate` (stored key) — plus **BE-34 additions**: a **`Custom` provider** option whose form adds a `base_url` field (required, OpenAI-compatible endpoint) and the **any-model text input** (no whitelist since BE-34; unknown models surface `502 UPSTREAM_AI_ERROR` at request time); an optional pre-save probe may call `POST /api-keys/test` which validates a key **without storing it**. "Delete Key" trigger unchanged.
     - **Key paste normalization**: pasted keys are trimmed and stripped of whitespace/newlines before validation or submission (clipboard copies frequently wrap long keys across lines) — the stored/validated value is always the compact key.
     - **Stale-key badge ("Key unchecked > 30 days")**: when a provider's `last_validated_at` (from `GET /api-keys`) is older than 30 days, the vault row shows an amber *"Key unchecked > 30 days"* badge with a **Re-validate** action (same `POST /api-keys/{provider}/validate` call); the badge clears on a successful validation. `last_validated_at: null` is treated as stale-unknown and also shows the badge until first validation.
     - **Overwrite Confirmation**: Pasting a key for a provider that already has a stored key opens a confirm dialog: *"A key for {provider} already exists. Replacing it will overwrite the stored key (last-write-wins)."* — *Replace* / *Cancel*.
@@ -1379,3 +1432,17 @@ Phase 6: Quality Assurance, End-to-End Testing & Extension Packaging
 - **Verification / Screenshot**:
   - Command: `pnpm run e2e` (mock) / `pnpm run e2e:staging`
   - Screenshot: Playwright HTML report showing the four green journeys with trace artifacts.
+
+---
+
+### [FE-35] Support Profile Card — Persona & Assist Toggles (BE-35)
+- **Task ID & Feature Reference**: `TASK-FE-508` (new, 2026-12-07) | BE-35 (`0de3e85`), `ui/extension-surfaces.md` settings section
+- **Dependencies**: FE-15 (Options page), FE-18 (settings sync)
+- **Description**: Add a **Support Profile** card to the "AI & language" section of the Options page (previously delivered in commit `e84a7e7` on the backup branch as "support profile card - persona + assist toggles"). It exposes the three BE-35 settings fields:
+  - `persona`: select with the five BE values `general | student | researcher | accessibility | language_learner` (default `general`), labeled "Hồ sơ hỗ trợ / Support profile".
+  - `dwell_tracking_enabled`: toggle, default `true`, gating local dwell-time tracking (FE-10 reads this flag).
+  - `gaze_assist_enabled`: toggle, default `false`, rendered as a **placeholder** ("Coming soon") wired to the settings field but with no functional effect until the gaze-adaptive feature (GZ) is implemented.
+- **Plan & Codebase**: settings service must include the three fields in `PATCH /users/me/settings` payloads and in `/sync` settings mutations (BE-35 fields are part of the sync payload). Follow the same optimistic-update + version-conflict pattern as other settings fields.
+- **Scenarios & Edge Cases**: stale version on PATCH → `409 SETTINGS_VERSION_CONFLICT` with refetch-confirm flow (same as other settings); `gaze_assist_enabled` toggled on shows the placeholder note; persona change applies to the next AI request, no retroactive re-render.
+- **Acceptance Criteria**: card renders with the five persona options and two toggles reflecting server values; PATCH persists and survives reload; sync push/pull carries the fields; `dwell_tracking_enabled: false` disables dwell hints.
+- **Verification / Screenshot**: Options screenshot of the Support Profile card in vi/en; settings response showing the three fields.
