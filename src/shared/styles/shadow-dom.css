@@ -1,0 +1,24 @@
+@import "./tokens.css";
+
+/*
+ * Shadow-DOM bundle (FE-02) — compiled separately and injected into
+ * attachShadow({ mode: "closed" }) roots by the content script (FE-07/FE-33).
+ * The closed boundary + :host isolation nullifies aggressive host CSS resets
+ * (e.g. Wikipedia/Medium `* { all: unset }`), while tokens re-declared on :host
+ * keep the component tree fully themed regardless of the host page.
+ */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :host {
+    /* Cut every host-page influence at the boundary; custom properties are
+       excluded from `all` by spec, so the :host tokens above survive. */
+    all: initial;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2;
+  }
+}

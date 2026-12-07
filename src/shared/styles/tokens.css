@@ -1,0 +1,81 @@
+/*
+ * ReadHead design tokens (FE-02) — single source of truth, per .docs/ui/design-system.md.
+ * Light palette = owner-approved values; dark palette = the doc's dark reference values,
+ * now active runtime behavior (rebuild matrix 2026-12-07: dark/high-contrast toggle
+ * is delivered with FE-02). High-contrast pushes text/border contrast for WCAG AA+.
+ *
+ * Values are HSL triplets consumed by Tailwind as `hsl(var(--rh-x) / alpha)`.
+ * The same file styles standard surfaces (:root = <html>) and closed shadow roots
+ * (:host tokens are re-asserted on the host element so they never depend on the
+ * host page's document tree).
+ */
+
+:root,
+:host {
+  --rh-background: 0 0% 100%;
+  --rh-foreground: 224 71% 4%;
+  --rh-card: 0 0% 100%;
+  --rh-card-foreground: 224 71% 4%;
+  --rh-popover: 0 0% 100%;
+  --rh-popover-foreground: 224 71% 4%;
+  --rh-primary: 221.2 83.2% 53.3%;
+  --rh-primary-foreground: 210 40% 98%;
+  --rh-secondary: 210 40% 96.1%;
+  --rh-secondary-foreground: 224 71% 4%;
+  --rh-muted: 210 40% 96.1%;
+  --rh-muted-foreground: 215.4 16.3% 46.9%;
+  --rh-accent: 258 90% 96%;
+  --rh-accent-foreground: 262 83% 30%;
+  --rh-destructive: 0 84.2% 60.2%;
+  --rh-destructive-foreground: 210 40% 98%;
+  --rh-success: 142.1 76.2% 36.3%;
+  --rh-success-foreground: 210 40% 98%;
+  --rh-border: 214.3 31.8% 91.4%;
+  --rh-input: 214.3 31.8% 91.4%;
+  --rh-ring: 221.2 83.2% 53.3%;
+  --rh-radius: 0.5rem;
+}
+
+:root[data-theme="dark"],
+:host([data-theme="dark"]) {
+  --rh-background: 224 71% 4%;
+  --rh-foreground: 210 40% 98%;
+  --rh-card: 222.2 47.4% 8%;
+  --rh-card-foreground: 210 40% 98%;
+  --rh-popover: 222.2 47.4% 8%;
+  --rh-popover-foreground: 210 40% 98%;
+  --rh-primary: 217.2 91.2% 59.8%;
+  --rh-primary-foreground: 222.2 47.4% 11.2%;
+  --rh-secondary: 217.2 32.6% 17.5%;
+  --rh-secondary-foreground: 210 40% 98%;
+  --rh-muted: 217.2 32.6% 17.5%;
+  --rh-muted-foreground: 215 20.2% 65.1%;
+  --rh-accent: 263 70% 22%;
+  --rh-accent-foreground: 258 90% 92%;
+  --rh-destructive: 0 62.8% 30.6%;
+  --rh-destructive-foreground: 210 40% 98%;
+  --rh-success: 142.1 70.6% 45.3%;
+  --rh-success-foreground: 222.2 47.4% 11.2%;
+  --rh-border: 217.2 32.6% 17.5%;
+  --rh-input: 217.2 32.6% 17.5%;
+  --rh-ring: 217.2 91.2% 59.8%;
+}
+
+/* High-contrast overlays — combine with either theme via data attributes. */
+:root[data-contrast="high"],
+:host([data-contrast="high"]) {
+  --rh-foreground: 224 71% 2%;
+  --rh-muted-foreground: 215 30% 30%;
+  --rh-border: 215 35% 45%;
+  --rh-input: 215 35% 40%;
+  --rh-ring: 221.2 83.2% 38%;
+}
+
+:root[data-theme="dark"][data-contrast="high"],
+:host([data-theme="dark"][data-contrast="high"]) {
+  --rh-foreground: 210 40% 100%;
+  --rh-muted-foreground: 215 30% 84%;
+  --rh-border: 217 40% 58%;
+  --rh-input: 217 40% 50%;
+  --rh-ring: 217.2 91.2% 70%;
+}

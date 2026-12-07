@@ -5,6 +5,8 @@
 
 > [!NOTE]
 > **FE-01 scaffold rebuilt (2026-12-07, branch `feat/fe01-scaffold`, commit `be97f5c`)**: `package.json` + dual-build pipeline + MV3 manifest are live again. Latest-stable toolchain: Vite 8.4.1, CRXJS 3.0.0, ESLint 10.16.0, TS-ESLint 8.74, TypeScript 5.9.3 (TS 7 blocked by typescript-eslint peer `<6.1`; React kept 18.3.1 per AGENTS.md stack). Spec v2 applied at scaffold level: **no Options page** in the manifest (settings live on the web portal), web portal is a **single SPA entry** (`/` = Help Center home, `/login`, `/register`, `/forgot-password`, `/me/*` 7 sub-pages, `/admin` — route skeletons only). `commands.md` command table reflects this scaffold. Everything else in the "Delivered" table below still describes the **previous build** and awaits porting.
+>
+> **FE-02 design system landed (2026-12-07)**: Tailwind 3.4.19 + `--rh-*` token sheet (light default / dark / high-contrast, bound to both `:root` and `:host`), 9 Radix/Shadcn primitives, Skeleton/EmptyState/ErrorBanner feedback set, ThemeProvider (instant dark/high-contrast re-binding — the residual the previous build never delivered), `shadow-dom.css` compiled `?inline` into the content bundle for FE-07/FE-33. E2E scaffold smoke re-verified 7/7 on Chromium with styled surfaces; CSS is 4.2 KB gzip (< 30 KB AC). The "Delivered" table below still describes the **previous build**.
 
 Updated: 2026-12-06. Chrome/Chromium Manifest V3 extension plus a separately built local Web Portal/help site. Light theme; Vietnamese/English interfaces. Identity follows the owner's X-User-ID decision; no JWT, OAuth or refresh token was added. This describes implemented behavior, not a public-production release.
 

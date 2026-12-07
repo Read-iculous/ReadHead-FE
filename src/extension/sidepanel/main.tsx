@@ -1,4 +1,5 @@
 import { AppProvider } from "@/shared/components/AppProvider";
+import "@/shared/styles/globals.css";
 import { SidePanelApp } from "./SidePanelApp";
 
 export default function main(): void {

@@ -1,0 +1,28 @@
+@import "./tokens.css";
+
+/* Standard-DOM surfaces: extension popup/sidepanel and the web portal. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    font-family: theme("fontFamily.sans");
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: inherit;
+    margin: 0;
+  }
+
+  /* Visible keyboard focus everywhere (WCAG 2.4.7) — components raise it further. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+}

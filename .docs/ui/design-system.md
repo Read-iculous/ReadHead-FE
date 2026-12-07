@@ -1,6 +1,6 @@
 # Design System Specification — ReadHead-FE
 
-> Current theme decision (2026-12-05): the owner requested a fixed light interface. Popup, Side Panel, Options, native form controls and the in-page action menu use the light palette regardless of OS dark mode. Dark palette values below are design references only, not active runtime behavior.
+> Current theme decision (superseded 2026-12-07 by the rebuild matrix): FE-02 now ships **instant dark and high-contrast toggles** via CSS variable re-binding (`data-theme` / `data-contrast` on `<html>` or the shadow host) — the 2026-12-05 "fixed light only" decision no longer applies. Light remains the default; the light values below are canonical, dark values are active runtime behavior, and a `data-contrast="high"` overlay pushes text/border contrast for WCAG AA+.
 
 ## 1. Design Principles
 - **Unobtrusive & Clean**: Never distract from reading; clean lines, generous padding, subtle drop shadows.

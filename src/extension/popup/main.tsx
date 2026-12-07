@@ -1,4 +1,5 @@
 import { AppProvider } from "@/shared/components/AppProvider";
+import "@/shared/styles/globals.css";
 import { PopupApp } from "./PopupApp";
 
 export default function main(): void {

@@ -17,7 +17,7 @@ This document defines the complete frontend implementation roadmap derived from 
 | Task | Phase | Rebuild direction | Note |
 |---|---|---|---|
 | FE-01 | 1 | ✅ **done 2026-12-07** | Scaffold rebuilt on `feat/fe01-scaffold` (`be97f5c`) with latest-stable pins (Vite 8.4.1, CRXJS 3.0.0, ESLint 10, TS 5.9.3, react-query 5.108, react-router 7.18); no Options page (Spec v2); web = single SPA entry. `technical/dependencies.md` pins superseded — see its banner |
-| FE-02 | 1 | `port-from-backup` | Dark/high-contrast toggle from AC was **not** delivered previously — implement now |
+| FE-02 | 1 | ✅ **done 2026-12-07** | Design system rebuilt fresh (backup had an empty tailwind config): `--rh-*` token sheet (light/dark/high-contrast, `:root` + `:host`), 9 Radix/Shadcn primitives, Skeleton/EmptyState/ErrorBanner, ThemeProvider with instant re-binding, shadow-dom.css compiled `?inline` into the content bundle; 16-test suite incl. keyboard AC + closed-shadow mount |
 | FE-03 | 1 | `port-from-backup` + annotation | **X-User-ID only**; JWT lifecycle body is legacy |
 | FE-04 | 1 | `port-from-backup` | SSE engine unchanged by BE-34/35 |
 | FE-05 | 1 | `port-from-backup` | Auth gate = profile/User-ID form, not JWT session |
