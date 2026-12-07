@@ -270,8 +270,13 @@ describe("lifecycle — Side Panel openers (exactly 3 paths)", () => {
   });
 });
 
-describe("lifecycle — background-sync alarm", () => {
-  it("creates the alarm once and handles its ticks", async () => {
+// ---------------------------------------------------------------------------
+// PDF ingestion trigger (FE-08) — EXCLUDED by owner decision (rebuild matrix
+// line: "PDF ingestion excluded by owner — skip the PDF slice"). The tests
+// below were removed with the slice; extractor + SPA remain in scope.
+// ---------------------------------------------------------------------------
+
+describe("lifecycle — background-sync alarm", () => {  it("creates the alarm once and handles its ticks", async () => {
     registerAlarmHandler();
     const logSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
 

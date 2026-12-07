@@ -1,21 +1,28 @@
 /**
- * ReadHead content script entry (FE-07).
+ * ReadHead content script entry (FE-07 + FE-08).
  *
  * Declared in the manifest for http(s) pages with `all_frames` + `document_idle`.
- * Wires the FE-07 stack:
+ * FE-07 stack:
  *  - closed Shadow DOM overlay (`<readhead-overlay-root>`, shadowRoot.ts)
  *  - SelectionWatcher (capture phase, editable/double-click/micro filters)
- *  - Floating action bubble (Explain/Summarize/Translate/Ask AI → Side Panel
- *    via READHEAD_ACTION; Highlight chip is FE-19's HighlightManager hook)
- *  - Hotkeys Alt+R / Ctrl+Shift+E invoke the bubble for the current selection
- *    (hotkey-conflict policy: we never preventDefault, host pages may win)
- *  - SPA URL changes dismiss the bubble (stale selection anchor); the full
- *    History-API interceptor + re-extraction lands with FE-08.
+ *  - Floating action bubble (chips dispatch READHEAD_ACTION; Highlight chip
+ *    is FE-19's HighlightManager hook)
+ *  - Hotkeys Alt+R / Ctrl+Shift+E (yield to host bindings), Escape dismiss
+ * FE-08 stack:
+ *  - DOMExtractor (readability + density fallback, 150-char protected gate)
+ *  - SPA interceptor (History hooks + title observer, 250ms debounce):
+ *    URL changes dismiss the bubble, notify the worker (TAB_URL_CHANGED)
+ *    and re-extract + broadcast PAGE_CONTENT_EXTRACTED automatically
+ *  - answers EXTRACT_PAGE_CONTENT requests from the Side Panel
+ *  - cross-origin/sandboxed frames skip auto-extraction (guidance path)
  */
+import { extractArticle, isCrossOriginFrame, type ExtractionOutcome } from "./DOMExtractor";
+import { installSpaInterceptor } from "./spaInterceptor";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
-import { sendMessage } from "@/extension/background/messageBus";
+import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
+import type { ExtractedArticle } from "./DOMExtractor";
 import type { ReadHeadAction } from "@/shared/types/messages";
 
 import shadowStyles from "@shared/styles/shadow-dom.css?inline";
@@ -25,6 +32,8 @@ export const SHADOW_DOM_STYLES: string = shadowStyles;
 
 let menu: FloatingMenuController | null = null;
 let cachedTabId: number | null = null;
+/** Last good extraction — re-broadcast on EXTRACT_PAGE_CONTENT requests. */
+let cachedExtraction: ExtractionOutcome | null = null;
 
 /** Ask the worker for this frame's tab id (content scripts can't read it). */
 async function resolveTabId(): Promise<number | null> {
@@ -97,15 +106,57 @@ function init(): void {
     true,
   );
 
-  // SPA navigation (popstate/hashchange now; full interceptor = FE-08):
-  // a URL change invalidates the selection anchor → dismiss immediately.
-  const dismissOnNavigation = (): void => menu?.dismiss();
-  window.addEventListener("popstate", dismissOnNavigation, true);
-  window.addEventListener("hashchange", dismissOnNavigation, true);
+  // FE-08: SPA navigation — dismiss stale bubble, notify the worker and
+  // re-extract within the 250ms debounce of the interceptor itself.
+  installSpaInterceptor({
+    onUrlChange: (url) => {
+      menu?.dismiss();
+      cachedExtraction = null;
+      void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url, title: document.title || null });
+      void extractAndBroadcast();
+    },
+  });
+
+  // Cross-origin/sandboxed frames: no auto-extraction (inaccessible DOM);
+  // selection detection still works, the panel shows selective guidance.
+  if (isCrossOriginFrame()) {
+    console.debug("[ReadHead] cross-origin frame — extraction skipped");
+    return;
+  }
+
+  // FE-08: answer Side Panel extraction requests + auto-extract on load.
+  registerMessageBus({
+    EXTRACT_PAGE_CONTENT: async () => {
+      const outcome = cachedExtraction ?? extractArticle(document);
+      cachedExtraction = outcome;
+      return outcome;
+    },
+  });
+  void extractAndBroadcast();
 
   window.addEventListener("blur", () => menu?.dismiss(), true);
 
-  console.debug("[ReadHead] floating action menu ready (FE-07)");
+  console.debug("[ReadHead] floating action menu + extractor ready (FE-07/FE-08)");
+}
+
+/** Extract now (if possible) and broadcast the payload to the Side Panel. */
+async function extractAndBroadcast(): Promise<void> {
+  if (isCrossOriginFrame()) return;
+  const outcome = extractArticle(document);
+  cachedExtraction = outcome;
+  if (!outcome.ok) return; // protected page: panel shows the guidance banner
+  const tabId = await resolveTabId();
+  await sendMessage({ type: "PAGE_CONTENT_EXTRACTED", tabId: tabId ?? -1, content: toPageContent(outcome.article) });
+}
+
+function toPageContent(article: ExtractedArticle) {
+  return {
+    url: article.url,
+    title: article.title,
+    text: article.textContent,
+    selection: document.getSelection()?.toString().trim() ?? "",
+    truncated: article.truncated,
+  };
 }
 
 if (document.readyState === "loading") {
