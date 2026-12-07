@@ -149,7 +149,7 @@ Navigation: sidebar/vertical tabs; URL dạng `/account`, `/dashboard`, `/settin
 - Màu highlight canonical: `yellow | green | blue | pink`.
 
 ### 4.6 Quản lý Conversations (`/conversations`)
-- Danh sách: `GET /conversations` (phân trang + `search`) — ⚠️ endpoint này hiện **chỉ trả `items` + `total`** (không có `page/page_size/total_pages` — FE KHÔNG đọc các counter đó; BE §7.1 planned). `ConversationSummary` không có `message_count`.
+- Danh sách: `GET /conversations` (phân trang + `search`) — trả **đủ `PageData` counters** (`items`, `total`, `page`, `page_size`, `total_pages` — BE code dùng `paginate()` chung, verify `0de3e85`; note cũ "chỉ `items` + `total`" đã obsolete). `ConversationSummary` không có `message_count`.
 - Xem lại: `GET /conversations/{id}/messages` (`page/page_size/order`) — infinite scroll lên trên fetch page cũ (`order=asc`, `keepPreviousData`); KHÔNG load full hội thoại dài một lần. Lưu ý: history KHÔNG trả citation array riêng — không giả định citation metadata như live SSE.
 - **Rename** (`PATCH /conversations/{id}` `{title}` 1–255): KHÔNG version — dùng sync push nếu cần version-aware offline edit.
 - **Delete** (`DELETE /conversations/{id}`): đang stream → `409 CONVERSATION_BUSY` → toast/modal chờ, KHÔNG auto-retry (`ADR-09`); tombstone qua sync.
