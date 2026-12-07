@@ -34,6 +34,7 @@ import { SyncStatus } from "@/shared/components/SyncStatus";
 import type {
   Envelope,
   Language,
+  Persona,
   Provider,
   SettingsPatch,
 } from "@/shared/types/api";
@@ -50,6 +51,15 @@ export function Options() {
   const [language, setLanguage] = useState<Language>("vi");
   const [notice, setNotice] = useState("");
   const [section, setSection] = useState("ai");
+  const personaHelp = t(
+    {
+      general: "AI trả lời cân bằng, phù hợp với mọi người.",
+      student: "Giải thích từng bước, định nghĩa thuật ngữ, ví dụ dễ hiểu.",
+      researcher: "Ngôn ngữ học thuật, giữ thuật ngữ gốc, đi sâu chi tiết.",
+      accessibility: "Câu ngắn, từ đơn giản, một ý mỗi câu.",
+      language_learner: "Diễn đạt tự nhiên, chú thích từ khó bên cạnh.",
+    }[account.settings.data?.persona ?? "general"],
+  );
   useEffect(() => {
     if (account.settings.data) {
       setProvider(account.settings.data.default_provider || "gemini");
@@ -445,6 +455,80 @@ export function Options() {
               {t("Lưu tùy chọn")}
             </Button>
           </form>
+        </section>
+        <section className="settings-card">
+          <h2>{t("Hồ sơ hỗ trợ")}</h2>
+          <div className="form-stack">
+            <label htmlFor="persona">{t("Nhóm người dùng")}</label>
+            <select
+              id="persona"
+              value={account.settings.data?.persona ?? "general"}
+              disabled={busy || !account.settings.data}
+              onChange={(event) =>
+                settings.mutate({
+                  persona: event.target.value as Persona,
+                })
+              }
+            >
+              {(
+                [
+                  ["general", "Người dùng chung"],
+                  ["student", "Học sinh / sinh viên"],
+                  ["researcher", "Nghiên cứu sinh"],
+                  ["accessibility", "Cần hỗ trợ trợ năng"],
+                  ["language_learner", "Người học ngoại ngữ"],
+                ] as const
+              ).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {t(label)}
+                </option>
+              ))}
+            </select>
+            <p className="helper">{personaHelp}</p>
+            <label className="toggle-row">
+              <span>
+                <strong>{t("Đo thời gian đọc")}</strong>
+                <small>
+                  {t(
+                    "Đo cục bộ thời gian bạn dừng ở đoạn văn để gợi ý hỗ trợ khi gặp khó.",
+                  )}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={account.settings.data?.dwell_tracking_enabled ?? true}
+                disabled={busy || !account.settings.data}
+                onChange={(event) =>
+                  settings.mutate({
+                    dwell_tracking_enabled: event.target.checked,
+                  })
+                }
+              />
+            </label>
+            <label className="toggle-row">
+              <span>
+                <strong>{t("Gaze tracking (sắp ra mắt)")}</strong>
+                <small>
+                  {t(
+                    "Theo dõi ánh nhìn qua webcam để phát hiện đoạn khó đọc. Tính năng đang được phát triển.",
+                  )}
+                </small>
+              </span>
+              <input
+                type="checkbox"
+                checked={account.settings.data?.gaze_assist_enabled ?? false}
+                disabled={busy || !account.settings.data}
+                onChange={(event) =>
+                  settings.mutate({ gaze_assist_enabled: event.target.checked })
+                }
+              />
+            </label>
+            <p className="helper">
+              {t(
+                "Mỗi tính năng hỗ trợ bật tắt riêng. Chế độ riêng tư và danh sách đen vẫn được tôn trọng.",
+              )}
+            </p>
+          </div>
         </section>
       </div>
       <div hidden={section !== "privacy"}>

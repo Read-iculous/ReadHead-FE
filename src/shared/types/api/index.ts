@@ -47,6 +47,13 @@ export interface AccessibilityProfile {
   bionic_reading: boolean;
   high_contrast: boolean;
 }
+/** BE-35: audience persona steering the AI system prompt. */
+export type Persona =
+  | "general"
+  | "student"
+  | "researcher"
+  | "accessibility"
+  | "language_learner";
 export interface Settings {
   id: string;
   default_provider: Provider | null;
@@ -60,6 +67,10 @@ export interface Settings {
   data_protection_mode: boolean;
   privacy_mode_enabled: boolean;
   personalization_consent: boolean;
+  /** BE-35: audience persona + per-feature assist toggles. */
+  persona: Persona;
+  dwell_tracking_enabled: boolean;
+  gaze_assist_enabled: boolean;
   blacklisted_domains: string[];
   version: number;
   updated_at: string;
