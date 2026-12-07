@@ -18,7 +18,7 @@ This document defines the complete frontend implementation roadmap derived from 
 |---|---|---|---|
 | FE-01 | 1 | ✅ **done 2026-12-07** | Scaffold rebuilt on `feat/fe01-scaffold` (`be97f5c`) with latest-stable pins (Vite 8.4.1, CRXJS 3.0.0, ESLint 10, TS 5.9.3, react-query 5.108, react-router 7.18); no Options page (Spec v2); web = single SPA entry. `technical/dependencies.md` pins superseded — see its banner |
 | FE-02 | 1 | ✅ **done 2026-12-07** | Design system rebuilt fresh (backup had an empty tailwind config): `--rh-*` token sheet (light/dark/high-contrast, `:root` + `:host`), 9 Radix/Shadcn primitives, Skeleton/EmptyState/ErrorBanner, ThemeProvider with instant re-binding, shadow-dom.css compiled `?inline` into the content bundle; 16-test suite incl. keyboard AC + closed-shadow mount |
-| FE-03 | 1 | `port-from-backup` + annotation | **X-User-ID only**; JWT lifecycle body is legacy |
+| FE-03 | 1 | ✅ **done 2026-12-07 (re-scoped)** | Typed contract + **fetch-based** client (task allowed Axios/fetch; backup-proven fetch chosen, axios dep skipped) — `types/{api,auth,settings}.ts` (envelopes, PageData, User, Settings BE-35, ApiKeyMeta BE-34), `api<T>()` unwrap, `apiEnvelope`/`apiRaw`, `ApiError` (code/field/Retry-After/X-Request-ID), §12 session-end purge, identity store abstraction (X-User-ID; chrome.storage backend lands with FE-06/FE-25), utf8 byte utils. **JWT lifecycle skipped per annotation** — legacy TokenPair kept as wire doc only |
 | FE-04 | 1 | `port-from-backup` | SSE engine unchanged by BE-34/35 |
 | FE-05 | 1 | `port-from-backup` | Auth gate = profile/User-ID form, not JWT session |
 | FE-06 | 2 | `port-from-backup` | |
