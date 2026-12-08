@@ -1,0 +1,335 @@
+/**
+ * `/dashboard` (§4.2, FE-20) — analytics overview. Metric → endpoint mapping
+ * is EXPLICIT (never derived from paginated lists):
+ *   articles/week + total reading time + top domains + recent documents
+ *     → GET /reading/history/stats
+ *   AI usage chart        → GET /users/me/usage?period=day (grouped client-side)
+ *   quiz accuracy + chart → GET /quiz/stats
+ *   Domain Insights       → GET /users/me/reading-insights
+ * Export → GET /users/me/export (GDPR bundle; 429 → disabled button with
+ * countdown). Clear-all-history requires a confirm click.
+ */
+import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip as ChartTooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Button } from "@/shared/components/ui/button";
+import { Skeleton } from "@/shared/components/feedback/skeleton";
+import { ErrorBanner } from "@/shared/components/feedback/error-banner";
+import { EmptyState } from "@/shared/components/feedback/empty-state";
+import { toast } from "@/shared/components/ui/use-toast";
+import {
+  clearAllHistory,
+  downloadGdprExport,
+  fetchDomainInsights,
+  fetchQuizStats,
+  fetchReadingStats,
+  fetchUsage,
+} from "@/web/services/webPortalService";
+import { toApiErrorView } from "@/web/lib/errorMessages";
+import type { UsageItem } from "@/shared/types/analytics";
+
+function formatDuration(totalSeconds: number): string {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.round((totalSeconds % 3600) / 60);
+  return hours > 0 ? `${hours}h ${minutes}p` : `${minutes}p`;
+}
+
+/** Group usage rows client-side: one bar per day (BE-20 rows are per day×provider×model). */
+export function groupUsageByDate(items: UsageItem[]): Array<{ date: string; requests: number }> {
+  const byDate = new Map<string, number>();
+  for (const item of items) {
+    byDate.set(item.date, (byDate.get(item.date) ?? 0) + item.request_count);
+  }
+  return [...byDate.entries()].map(([date, requests]) => ({ date, requests })).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function MetricCard({ label, value, hint }: { label: string; value: string; hint?: string }): ReactNode {
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-foreground">{value}</p>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+const EXPORT_RETRY_SECONDS = 60;
+
+export function OverviewPage(): ReactNode {
+  const stats = useQuery({ queryKey: ["web", "reading-stats"], queryFn: () => fetchReadingStats() });
+  const usage = useQuery({ queryKey: ["web", "usage"], queryFn: () => fetchUsage("day") });
+  const quiz = useQuery({ queryKey: ["web", "quiz-stats"], queryFn: () => fetchQuizStats() });
+  const insights = useQuery({ queryKey: ["web", "insights"], queryFn: () => fetchDomainInsights() });
+
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [exportCountdown, setExportCountdown] = useState(0);
+
+  const clearHistory = useMutation({
+    mutationFn: clearAllHistory,
+    onSuccess: () => {
+      setConfirmClear(false);
+      void stats.refetch();
+      void insights.refetch();
+      toast({ variant: "success", title: "Đã xóa toàn bộ lịch sử đọc." });
+    },
+    onError: (error: unknown) => {
+      toast({ variant: "destructive", title: toApiErrorView(error).detail });
+    },
+  });
+
+  async function onExport(): Promise<void> {
+    try {
+      await downloadGdprExport();
+      toast({ variant: "success", title: "Đã tải bản xuất dữ liệu (JSON)." });
+    } catch (error) {
+      const view = toApiErrorView(error);
+      if (view.code === "RATE_LIMIT_EXCEEDED") {
+        setExportCountdown(EXPORT_RETRY_SECONDS);
+        const timer = setInterval(() => {
+          setExportCountdown((n) => {
+            if (n <= 1) clearInterval(timer);
+            return Math.max(0, n - 1);
+          });
+        }, 1000);
+        toast({ variant: "destructive", title: "Quá nhiều yêu cầu xuất dữ liệu — thử lại sau 60s." });
+        return;
+      }
+      toast({ variant: "destructive", title: view.detail });
+    }
+  }
+
+  const usageChart = useMemo(() => groupUsageByDate(usage.data?.items ?? []), [usage.data]);
+  const quizChart = quiz.data?.days ?? [];
+  const topDomains = stats.data?.top_domains.slice(0, 5) ?? [];
+  const recent = stats.data?.recent.slice(0, 5) ?? [];
+  const insightRows = insights.data?.items.slice(0, 8) ?? [];
+
+  const loading = stats.isLoading || usage.isLoading || quiz.isLoading || insights.isLoading;
+
+  return (
+    <main className="mx-auto max-w-5xl px-6 py-10">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Tổng quan hoạt động đọc và AI của bạn.</p>
+        </div>
+        <nav className="flex gap-3 text-sm">
+          <Link to="/dashboard/history" className="text-primary underline">
+            Lịch sử đọc
+          </Link>
+          <Link to="/highlights" className="text-primary underline">
+            Highlights
+          </Link>
+          <Link to="/account" className="text-primary underline">
+            Tài khoản
+          </Link>
+        </nav>
+      </header>
+
+      {stats.isError ? (
+        <div className="mt-6">
+          <ErrorBanner
+            title="Không tải được số liệu"
+            description={toApiErrorView(stats.error).detail}
+            onDismiss={() => void stats.refetch()}
+          />
+        </div>
+      ) : null}
+
+      <section aria-label="Chỉ số tổng quan" className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {loading ? (
+          <>
+            <Skeleton className="h-24" />
+            <Skeleton className="h-24" />
+            <Skeleton className="h-24" />
+          </>
+        ) : (
+          <>
+            <MetricCard
+              label="Bài đọc 7 ngày"
+              value={String(stats.data?.articles_count ?? 0)}
+              hint="Số bài đã đọc trong tuần qua"
+            />
+            <MetricCard
+              label="Tổng thời gian đọc"
+              value={formatDuration(stats.data?.total_reading_time_seconds ?? 0)}
+              hint="Toàn bộ lịch sử"
+            />
+            <MetricCard
+              label="Điểm Quiz trung bình"
+              value={`${Math.round(quiz.data?.overall.avg_score ?? 0)}%`}
+              hint={`${quiz.data?.overall.total_submitted ?? 0} lượt làm bài`}
+            />
+          </>
+        )}
+      </section>
+
+      <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ AI usage">
+          <h2 className="text-sm font-semibold text-foreground">AI requests theo ngày</h2>
+          {usage.isLoading ? (
+            <Skeleton className="mt-3 h-40" />
+          ) : usageChart.length === 0 ? (
+            <p className="mt-6 text-sm text-muted-foreground">Chưa có request AI nào được ghi nhận.</p>
+          ) : (
+            <div className="mt-3 h-40">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={usageChart}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+                  <ChartTooltip />
+                  <Bar dataKey="requests" fill="var(--primary)" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ quiz">
+          <h2 className="text-sm font-semibold text-foreground">Quiz — điểm trung bình theo ngày</h2>
+          {quiz.isLoading ? (
+            <Skeleton className="mt-3 h-40" />
+          ) : quizChart.length === 0 ? (
+            <p className="mt-6 text-sm text-muted-foreground">Chưa có quiz nào được chấm điểm.</p>
+          ) : (
+            <div className="mt-3 h-40">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={quizChart}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
+                  <ChartTooltip />
+                  <Line type="monotone" dataKey="avg_score" stroke="var(--primary)" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-lg border border-border bg-card p-4">
+          <h2 className="text-sm font-semibold text-foreground">Top domains</h2>
+          {stats.isLoading ? (
+            <Skeleton className="mt-3 h-32" />
+          ) : topDomains.length === 0 ? (
+            <EmptyState title="Chưa có dữ liệu domain" description="Lịch sử đọc sẽ hiển thị ở đây." />
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {topDomains.map((domain) => (
+                <li key={domain.domain} className="flex items-center justify-between text-sm">
+                  <span className="truncate text-foreground">{domain.domain}</span>
+                  <span className="ml-3 shrink-0 text-muted-foreground">
+                    {domain.visits} lượt · {formatDuration(domain.reading_time_seconds)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-border bg-card p-4">
+          <h2 className="text-sm font-semibold text-foreground">Tài liệu gần đây</h2>
+          {stats.isLoading ? (
+            <Skeleton className="mt-3 h-32" />
+          ) : recent.length === 0 ? (
+            <EmptyState title="Chưa có tài liệu nào" description="Hãy bắt đầu đọc với extension ReadHead." />
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {recent.map((doc) => (
+                <li key={doc.id} className="text-sm">
+                  <a href={doc.page_url} target="_blank" rel="noreferrer" className="truncate font-medium text-foreground underline">
+                    {doc.page_title ?? doc.page_url}
+                  </a>
+                  <span className="ml-2 text-muted-foreground">{formatDuration(doc.reading_time_seconds)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <section className="mt-8 rounded-lg border border-border bg-card p-4">
+        <h2 className="text-sm font-semibold text-foreground">Domain Insights</h2>
+        {insights.isLoading ? (
+          <Skeleton className="mt-3 h-32" />
+        ) : insightRows.length === 0 ? (
+          <EmptyState title="Chưa có insight nào" description="Insight xuất hiện sau khi bạn đọc và làm quiz đủ nhiều." />
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="py-2 pr-4">Domain</th>
+                  <th className="py-2 pr-4">Điểm quiz TB</th>
+                  <th className="py-2 pr-4">Xu hướng</th>
+                  <th className="py-2 pr-4">Tần suất nhờ AI</th>
+                  <th className="py-2">Mẫu</th>
+                </tr>
+              </thead>
+              <tbody>
+                {insightRows.map((row) => (
+                  <tr key={row.domain} className="border-t border-border">
+                    <td className="py-2 pr-4 font-medium text-foreground">{row.domain}</td>
+                    <td className="py-2 pr-4">{row.avg_quiz_score === null ? "—" : `${Math.round(row.avg_quiz_score)}%`}</td>
+                    <td className="py-2 pr-4">
+                      {row.quiz_trend === "up" ? "↑" : row.quiz_trend === "down" ? "↓" : row.quiz_trend === "flat" ? "→" : "—"}
+                    </td>
+                    <td className="py-2 pr-4">
+                      {row.assist_request_rate === null ? "—" : `${Math.round(row.assist_request_rate * 100)}%`}
+                    </td>
+                    <td className="py-2">
+                      {row.has_sufficient_data ? row.sample_size : `${row.sample_size} (chưa đủ)`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label="Dữ liệu và quyền riêng tư">
+        <h2 className="text-sm font-semibold text-foreground">Dữ liệu của bạn</h2>
+        <div className="mt-3 flex flex-wrap gap-3">
+          <Button variant="outline" disabled={exportCountdown > 0} onClick={() => void onExport()}>
+            {exportCountdown > 0 ? `Xuất dữ liệu (${exportCountdown}s)` : "Xuất dữ liệu (JSON)"}
+          </Button>
+          {confirmClear ? (
+            <>
+              <Button
+                variant="destructive"
+                disabled={clearHistory.isPending}
+                onClick={() => clearHistory.mutate()}
+              >
+                Xác nhận xóa toàn bộ lịch sử
+              </Button>
+              <Button variant="ghost" onClick={() => setConfirmClear(false)}>
+                Hủy
+              </Button>
+            </>
+          ) : (
+            <Button variant="ghost" onClick={() => setConfirmClear(true)}>
+              Xóa toàn bộ lịch sử đọc
+            </Button>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          Bản xuất JSON tuân theo GDPR (giới hạn 5 lần/phút). Xóa lịch sử là vĩnh viễn.
+        </p>
+      </section>
+    </main>
+  );
+}

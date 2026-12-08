@@ -104,6 +104,12 @@ export interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   apiOrigin?: string;
   /** Query params; values are URL-encoded, undefined/null entries are skipped. */
   query?: Record<string, string | number | boolean | undefined | null>;
+  /**
+   * Bearer JWT access token (Web Portal, backend-contract auth). When set the
+   * X-User-ID identity lookup is skipped and `Authorization: Bearer` is sent —
+   * the extension keeps its X-User-ID path unchanged (ADR-01 dual delivery).
+   */
+  bearer?: string;
 }
 
 function buildUrl(origin: string, path: string, query?: ApiRequestOptions["query"]): string {
@@ -120,10 +126,10 @@ async function request(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<{ response: Response; identity: Identity | null }> {
-  const { json, public: isPublic, apiOrigin, query, ...init } = options;
+  const { json, public: isPublic, apiOrigin, query, bearer, ...init } = options;
 
-  const identity = isPublic ? null : await currentIdentity();
-  if (!isPublic && !identity) {
+  const identity = bearer || isPublic ? null : await currentIdentity();
+  if (!isPublic && !identity && !bearer) {
     throw new ApiError(401, {
       code: "UNAUTHORIZED",
       detail: "Tạo hoặc kết nối hồ sơ để bắt đầu.",
@@ -139,7 +145,8 @@ async function request(
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (json !== undefined) headers.set("Content-Type", "application/json");
-  if (identity) headers.set("X-User-ID", identity.userId);
+  if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+  else if (identity) headers.set("X-User-ID", identity.userId);
   for (const [key, value] of Object.entries(tunnelHeaders(origin))) headers.set(key, value);
 
   let response: Response;
