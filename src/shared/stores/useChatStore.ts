@@ -1,0 +1,292 @@
+/**
+ * Chat store (FE-12) — per-reading-session conversation turns (ADR-12).
+ *
+ * Keyed by `reading_session_id`: switching tabs swaps the whole conversation
+ * object (never merges), and the Side Panel re-keys on the same id. Turns
+ * persist to `chrome.storage.local` (`readhead.chat.<sessionId>`) so closing
+ * the panel never loses history — EXCEPT Privacy-Mode turns (ephemeral:
+ * in-memory only, never persisted, never synced — contract §2.4; the client
+ * owns `ephemeral_history` in Privacy Mode, max 10 messages / 16 KB, oldest
+ * trimmed first, see `buildEphemeralHistory`).
+ *
+ * The stream controller (streamRunner, ADR-15) is the only writer during
+ * streaming; components read via selectors and re-render memoized.
+ */
+import { create } from "zustand";
+import type { Citation, StreamDoneMeta, StreamErrorData } from "@/shared/types/ai";
+import type { UUID } from "@/shared/types/api";
+import { getStorageAdapter } from "@/shared/services/storageAdapter";
+
+export const MAX_PERSISTED_TURNS = 100;
+/** Contract §2.4: ephemeral_history ≤ 10 messages, ≤ 16 KB UTF-8 serialized. */
+export const EPHEMERAL_MAX_MESSAGES = 10;
+export const EPHEMERAL_MAX_BYTES = 16_384;
+
+export interface ChatTurn {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  createdAt: string;
+  /** True while tokens are still arriving. */
+  streaming: boolean;
+  /** Privacy-Mode turn — never persisted, per-turn badge in the UI. */
+  ephemeral?: boolean;
+  provider?: string | null;
+  model?: string | null;
+  citations: Citation[];
+  /** SSE `event: error` (handshake ApiError codes land here too). */
+  error?: { code: string; detail: string } | null;
+  /** Silent disconnect (EOF without terminal / 30s idle watchdog). */
+  interrupted?: boolean;
+  /** `PERSISTENCE_FAILED` — text stays copyable ("Not saved" label). */
+  notSaved?: boolean;
+  /** `finish_reason: "length"` — amber incomplete notice. */
+  incomplete?: boolean;
+  /** Inline `[UNCERTAIN]` marker present in the text (BR-13). */
+  uncertain?: boolean;
+  /** `done.uncertainty_flag` (distinct from the inline marker). */
+  uncertaintyFlag?: boolean;
+  /** Nullable per contract — chips render only for non-null values. */
+  tokens?: { total: number | null; input: number | null; output: number | null } | null;
+  finishReason?: "stop" | "length" | null;
+}
+
+export interface ChatConversation {
+  /** From the stream `start` event; sent on subsequent turns. */
+  conversationId: UUID | null;
+  turns: ChatTurn[];
+}
+
+export interface ChatState {
+  conversations: Record<string, ChatConversation>;
+  /** Session ids with an in-flight stream (ADR-15 background badge). */
+  runningStreams: Record<string, true>;
+  /** 409 CONVERSATION_BUSY modal payload (null = closed). */
+  busyModal: { sessionId: string; detail: string } | null;
+
+  getConversation: (sessionId: string) => ChatConversation;
+  addUserTurn: (sessionId: string, text: string, ephemeral: boolean) => ChatTurn;
+  addAssistantTurn: (sessionId: string, ephemeral: boolean) => ChatTurn;
+  appendTokens: (sessionId: string, turnId: string, chunk: string) => void;
+  addCitation: (sessionId: string, turnId: string, citation: Citation) => void;
+  finishTurn: (sessionId: string, turnId: string, meta: StreamDoneMeta) => void;
+  failTurn: (sessionId: string, turnId: string, error: StreamErrorData) => void;
+  markInterrupted: (sessionId: string, turnId: string) => void;
+  /** Silent-stop fallback for aborted turns — keeps the partial text. */
+  settleTurn: (sessionId: string, turnId: string) => void;
+  clearConversation: (sessionId: string) => void;
+  markStreamRunning: (sessionId: string, running: boolean) => void;
+  setBusyModal: (busy: ChatState["busyModal"]) => void;
+  /** Rehydrate persisted conversations (panel boot). */
+  hydrate: () => Promise<void>;
+}
+
+const INITIAL_CONVERSATION: ChatConversation = { conversationId: null, turns: [] };
+
+export const CHAT_KEY_PREFIX = "readhead.chat.";
+
+/** Session ids may contain characters fine for keys; prefix is fixed. */
+function chatKey(sessionId: string): string {
+  return `${CHAT_KEY_PREFIX}${sessionId}`;
+}
+
+function newTurnId(): string {
+  return crypto.randomUUID();
+}
+
+export const useChatStore = create<ChatState>()((set, get) => {
+  const persist = (sessionId: string): void => {
+    const conversation = get().conversations[sessionId];
+    if (!conversation) return;
+    // Ephemeral (Privacy-Mode) turns never touch disk; cap the tail.
+    const persistable = conversation.turns
+      .filter((turn) => !turn.ephemeral)
+      .slice(-MAX_PERSISTED_TURNS);
+    void getStorageAdapter()
+      .set(chatKey(sessionId), { conversationId: conversation.conversationId, turns: persistable })
+      .catch(() => undefined);
+  };
+
+  const mutateConversation = (
+    sessionId: string,
+    mutator: (conversation: ChatConversation) => ChatConversation,
+  ): void => {
+    set((state) => {
+      const conversation = state.conversations[sessionId] ?? INITIAL_CONVERSATION;
+      return {
+        conversations: {
+          ...state.conversations,
+          [sessionId]: mutator(conversation),
+        },
+      };
+    });
+    persist(sessionId);
+  };
+
+  const mutateTurn = (
+    sessionId: string,
+    turnId: string,
+    mutator: (turn: ChatTurn) => ChatTurn,
+  ): void => {
+    mutateConversation(sessionId, (conversation) => ({
+      ...conversation,
+      turns: conversation.turns.map((turn) => (turn.id === turnId ? mutator(turn) : turn)),
+    }));
+  };
+
+  return {
+    conversations: {},
+    runningStreams: {},
+    busyModal: null,
+
+    getConversation: (sessionId) => get().conversations[sessionId] ?? INITIAL_CONVERSATION,
+
+    addUserTurn: (sessionId, text, ephemeral) => {
+      const turn: ChatTurn = {
+        id: newTurnId(),
+        role: "user",
+        text,
+        createdAt: new Date().toISOString(),
+        streaming: false,
+        ephemeral,
+        citations: [],
+      };
+      mutateConversation(sessionId, (conversation) => ({
+        ...conversation,
+        turns: [...conversation.turns, turn],
+      }));
+      return turn;
+    },
+
+    addAssistantTurn: (sessionId, ephemeral) => {
+      const turn: ChatTurn = {
+        id: newTurnId(),
+        role: "assistant",
+        text: "",
+        createdAt: new Date().toISOString(),
+        streaming: true,
+        ephemeral,
+        citations: [],
+      };
+      mutateConversation(sessionId, (conversation) => ({
+        ...conversation,
+        turns: [...conversation.turns, turn],
+      }));
+      return turn;
+    },
+
+    appendTokens: (sessionId, turnId, chunk) => {
+      mutateTurn(sessionId, turnId, (turn) => ({ ...turn, text: turn.text + chunk }));
+    },
+
+    addCitation: (sessionId, turnId, citation) => {
+      mutateTurn(sessionId, turnId, (turn) => {
+        // BE may re-emit a citation already attached — keep pills unique.
+        if (turn.citations.some((existing) => existing.source_id === citation.source_id)) {
+          return turn;
+        }
+        return { ...turn, citations: [...turn.citations, citation] };
+      });
+    },
+
+    finishTurn: (sessionId, turnId, meta) => {
+      mutateTurn(sessionId, turnId, (turn) => ({
+        ...turn,
+        streaming: false,
+        finishReason: meta.finish_reason,
+        incomplete: meta.finish_reason === "length",
+        uncertaintyFlag: meta.uncertainty_flag === true,
+        uncertain: turn.uncertain || /\[UNCERTAIN\]/.test(turn.text),
+        provider: meta.provider,
+        model: meta.model,
+        tokens: {
+          total: meta.total_tokens,
+          input: meta.input_tokens,
+          output: meta.output_tokens,
+        },
+      }));
+    },
+
+    failTurn: (sessionId, turnId, error) => {
+      mutateTurn(sessionId, turnId, (turn) => ({
+        ...turn,
+        streaming: false,
+        // Already-streamed text is NEVER discarded on errors (contract §8).
+        error: { code: error.code, detail: error.detail },
+        notSaved: error.code === "PERSISTENCE_FAILED" ? true : turn.notSaved,
+      }));
+    },
+
+    markInterrupted: (sessionId, turnId) => {
+      mutateTurn(sessionId, turnId, (turn) => ({
+        ...turn,
+        streaming: false,
+        interrupted: true,
+      }));
+    },
+
+    settleTurn: (sessionId, turnId) => {
+      mutateTurn(sessionId, turnId, (turn) => ({ ...turn, streaming: false }));
+    },
+
+    clearConversation: (sessionId) => {
+      mutateConversation(sessionId, () => ({ ...INITIAL_CONVERSATION }));
+      void getStorageAdapter().remove(chatKey(sessionId)).catch(() => undefined);
+    },
+
+    markStreamRunning: (sessionId, running) => {
+      set((state) => {
+        const next = { ...state.runningStreams };
+        if (running) next[sessionId] = true;
+        else delete next[sessionId];
+        return { runningStreams: next };
+      });
+    },
+
+    setBusyModal: (busy) => set({ busyModal: busy }),
+
+    hydrate: async () => {
+      try {
+        const keys = await getStorageAdapter().keys();
+        const chatKeys = keys.filter((key) => key.startsWith(CHAT_KEY_PREFIX));
+        const loaded: Record<string, ChatConversation> = {};
+        for (const key of chatKeys) {
+          const record = await getStorageAdapter().get<{
+            conversationId: UUID | null;
+            turns: ChatTurn[];
+          }>(key);
+          if (!record) continue;
+          loaded[key.slice(CHAT_KEY_PREFIX.length)] = {
+            conversationId: record.conversationId ?? null,
+            turns: Array.isArray(record.turns) ? record.turns : [],
+          };
+        }
+        if (Object.keys(loaded).length > 0) {
+          set((state) => ({ conversations: { ...loaded, ...state.conversations } }));
+        }
+      } catch {
+        // Storage hiccup → start with empty conversations; never block boot.
+      }
+    },
+  };
+});
+
+/**
+ * Privacy-Mode multi-turn context (contract §2.4): the CLIENT owns
+ * `ephemeral_history`. Max 10 messages, ≤ 16 KB UTF-8 serialized; the
+ * oldest turns trim first. Never persisted, never synced.
+ */
+export function buildEphemeralHistory(turns: ChatTurn[]): Array<{ role: "user" | "assistant"; content: string }> {
+  const candidates = turns
+    .filter((turn) => !turn.error && turn.text.trim().length > 0)
+    .map((turn) => ({ role: turn.role, content: turn.text }));
+
+  const trimmed = candidates.slice(-EPHEMERAL_MAX_MESSAGES);
+  while (
+    trimmed.length > 0 &&
+    new TextEncoder().encode(JSON.stringify(trimmed)).length > EPHEMERAL_MAX_BYTES
+  ) {
+    trimmed.shift();
+  }
+  return trimmed;
+}

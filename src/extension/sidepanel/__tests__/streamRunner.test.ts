@@ -1,0 +1,272 @@
+/**
+ * Stream controller tests (FE-12) — event routing into the chat store,
+ * error-policy mapping (busy modal / interrupted / abort settle), payload
+ * byte budgets and the Privacy-Mode ephemeral_history ownership.
+ * streamAI is mocked; the FE-04 parser itself has its own suite.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  buildStreamPayload,
+  errorPolicyFor,
+  resolveCitation,
+  runTurn,
+  stopStream,
+} from "@/extension/sidepanel/streamRunner";
+import {
+  useChatStore,
+  buildEphemeralHistory,
+  EPHEMERAL_MAX_BYTES,
+  EPHEMERAL_MAX_MESSAGES,
+} from "@/shared/stores/useChatStore";
+import { StreamInterruptedError } from "@/shared/services/sseStreamReader";
+import type { StreamEvent } from "@/shared/types/ai";
+
+const streamAIMock = vi.fn<(payload: unknown, signal: AbortSignal, onEvent: (e: StreamEvent) => void) => Promise<void>>();
+
+vi.mock("@/shared/services/sseStreamReader", async (importOriginal) => {
+  const actual = await importOriginal<object>();
+  return {
+    ...actual,
+    streamAI: (payload: unknown, signal: AbortSignal, onEvent: (e: StreamEvent) => void) =>
+      streamAIMock(payload, signal, onEvent),
+  };
+});
+
+const PARAMS = {
+  sessionId: "session-1",
+  tabId: 7,
+  prompt: "Giải thích đoạn này",
+  pageUrl: "https://a.example/post",
+  pageTitle: "Post",
+  pageContent: "Nội dung bài viết…",
+  provider: "gemini",
+  model: "gemini-1.5-flash",
+  privacyMode: false,
+};
+
+function resetChat(): void {
+  useChatStore.setState({ conversations: {}, runningStreams: {}, busyModal: null });
+  streamAIMock.mockReset();
+}
+
+beforeEach(resetChat);
+
+describe("buildStreamPayload (FE-12)", () => {
+  it("respects the wire budgets: prompt ≤2000 chars, title ≤500, url ≤8192", () => {
+    const payload = buildStreamPayload({
+      prompt: "x".repeat(3000),
+      readingSessionId: "s-1",
+      tabId: 1,
+      pageUrl: `https://a.example/${"y".repeat(9000)}`,
+      pageTitle: "t".repeat(900),
+      pageContent: "content",
+      conversationId: null,
+      provider: "gemini",
+      model: "gemini-1.5-flash",
+      ephemeralHistory: [],
+    });
+    expect(payload.user_prompt).toHaveLength(2000);
+    expect(payload.page_title).toHaveLength(500);
+    expect(payload.page_url).toHaveLength(8192);
+    expect(payload.ephemeral_history).toBeUndefined(); // empty → omitted
+  });
+
+  it("carries conversation_id, session/tab identity and page content", () => {
+    const payload = buildStreamPayload({
+      prompt: "hỏi",
+      readingSessionId: "s-9",
+      tabId: 3,
+      pageUrl: "https://a.example/p",
+      pageTitle: "P",
+      pageContent: "ARTICLE",
+      conversationId: "conv-1",
+      provider: "openai",
+      model: "gpt-4o-mini",
+      ephemeralHistory: [{ role: "user", content: "cũ" }],
+    });
+    expect(payload.conversation_id).toBe("conv-1");
+    expect(payload.reading_session_id).toBe("s-9");
+    expect(payload.tab_id).toBe(3);
+    expect(payload.page_content).toBe("ARTICLE");
+    expect(payload.ephemeral_history).toEqual([{ role: "user", content: "cũ" }]);
+  });
+});
+
+describe("error policy mapping (FE-12 AC)", () => {
+  it("maps every documented code; unknown codes fall to catch-all", () => {
+    expect(errorPolicyFor("UPSTREAM_KEY_INVALID")).toBe("key-invalid");
+    expect(errorPolicyFor("UPSTREAM_QUOTA_EXCEEDED")).toBe("quota");
+    expect(errorPolicyFor("NO_ACTIVE_API_KEY")).toBe("no-key");
+    expect(errorPolicyFor("UPSTREAM_AI_ERROR")).toBe("upstream");
+    expect(errorPolicyFor("UPSTREAM_AI_TIMEOUT")).toBe("upstream");
+    expect(errorPolicyFor("PERSISTENCE_FAILED")).toBe("not-saved");
+    expect(errorPolicyFor("CONVERSATION_BUSY")).toBe("busy");
+    expect(errorPolicyFor("USER_SUSPENDED")).toBe("session-purge");
+    expect(errorPolicyFor("FUTURE_BE_CODE")).toBe("catch-all");
+  });
+});
+
+describe("runTurn — event routing (ADR-15 panel-level controller)", () => {
+  it("streams tokens, dedups citations and finishes with nullable tokens", async () => {
+    streamAIMock.mockImplementation(async (_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "conv-77", message_id: "m-1" } });
+      onEvent({ type: "token", data: { content: "Xin chào ", index: 0 } });
+      onEvent({ type: "token", data: { content: "thế giới", index: 1 } });
+      onEvent({
+        type: "citation",
+        data: { source_id: "p-1", text_snippet: "s", is_grounded: true, confidence: null },
+      });
+      onEvent({
+        type: "citation",
+        data: { source_id: "p-1", text_snippet: "s", is_grounded: true, confidence: null }, // dup
+      });
+      onEvent({
+        type: "done",
+        data: {
+          message_id: "m-1",
+          finish_reason: "stop",
+          provider: "gemini",
+          model: "gemini-1.5-flash",
+          total_tokens: 12,
+          input_tokens: 8,
+          output_tokens: 4,
+          is_grounded: true,
+          uncertainty_flag: false,
+          grounding_notes: null,
+        },
+      });
+    });
+
+    await runTurn(PARAMS);
+    const conversation = useChatStore.getState().conversations["session-1"];
+    expect(conversation.conversationId).toBe("conv-77");
+    const [user, assistant] = conversation.turns;
+    expect(user.role).toBe("user");
+    expect(assistant.text).toBe("Xin chào thế giới");
+    expect(assistant.streaming).toBe(false);
+    expect(assistant.citations).toHaveLength(1); // deduped
+    expect(assistant.tokens?.total).toBe(12);
+    expect(useChatStore.getState().runningStreams["session-1"]).toBeUndefined(); // cleared
+  });
+
+  it("finish_reason 'length' marks the incomplete notice", async () => {
+    streamAIMock.mockImplementation(async (_p, _s, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c", message_id: "m" } });
+      onEvent({ type: "token", data: { content: "bị cắt", index: 0 } });
+      onEvent({
+        type: "done",
+        data: {
+          message_id: "m",
+          finish_reason: "length",
+          provider: "gemini",
+          model: "gemini-1.5-flash",
+          total_tokens: null,
+          input_tokens: null,
+          output_tokens: null,
+          is_grounded: false,
+          uncertainty_flag: true,
+          grounding_notes: "truncated",
+        },
+      });
+    });
+
+    await runTurn(PARAMS);
+    const assistant = useChatStore.getState().conversations["session-1"].turns[1];
+    expect(assistant.incomplete).toBe(true);
+    expect(assistant.uncertaintyFlag).toBe(true);
+    expect(assistant.text).toBe("bị cắt"); // kept
+  });
+
+  it("event:error → failTurn keeps the partial text; 409 busy opens the modal", async () => {
+    streamAIMock.mockImplementation(async (_p, _s, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c", message_id: "m" } });
+      onEvent({ type: "token", data: { content: "một phần", index: 0 } });
+      onEvent({ type: "error", data: { code: "CONVERSATION_BUSY", detail: "streaming elsewhere" } });
+    });
+
+    await runTurn(PARAMS);
+    const state = useChatStore.getState();
+    const assistant = state.conversations["session-1"].turns[1];
+    expect(assistant.text).toBe("một phần"); // NEVER discarded
+    expect(assistant.error?.code).toBe("CONVERSATION_BUSY");
+    expect(state.busyModal?.sessionId).toBe("session-1");
+  });
+
+  it("silent disconnect → interrupted badge + Retry (partial kept)", async () => {
+    streamAIMock.mockRejectedValue(new StreamInterruptedError("eof"));
+    await runTurn(PARAMS);
+    const assistant = useChatStore.getState().conversations["session-1"].turns[1];
+    expect(assistant.interrupted).toBe(true);
+    expect(assistant.streaming).toBe(false);
+  });
+
+  it("explicit Stop settles the turn quietly (partial kept, no badge)", async () => {
+    let capturedSignal: AbortSignal | null = null;
+    streamAIMock.mockImplementation(async (_p, signal) => {
+      capturedSignal = signal;
+      // Simulate the user pressing Stop while the stream is in-flight.
+      stopStream("session-1");
+      throw new DOMException("Aborted", "AbortError");
+    });
+    await runTurn(PARAMS);
+    expect((capturedSignal as AbortSignal | null)?.aborted).toBe(true);
+    const assistant = useChatStore.getState().conversations["session-1"].turns[1];
+    expect(assistant.interrupted).toBeUndefined();
+    expect(assistant.error).toBeUndefined();
+    expect(assistant.streaming).toBe(false);
+  });
+
+  it("Privacy Mode attaches the client-owned ephemeral_history (≤10/16KB)", async () => {
+    // Seed 12 prior turns — the oldest 2 must trim away.
+    const seeded = Array.from({ length: 12 }, (_, i) => ({
+      id: `t${i}`,
+      role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
+      text: `turn ${i}`,
+      createdAt: "2026-12-08T00:00:00Z",
+      streaming: false,
+      citations: [],
+    }));
+    useChatStore.setState({
+      conversations: { "session-1": { conversationId: null, turns: seeded } },
+    });
+
+    streamAIMock.mockImplementation(async () => undefined);
+    await runTurn({ ...PARAMS, privacyMode: true });
+
+    const payload = streamAIMock.mock.calls[0][0] as { ephemeral_history?: unknown[] };
+    expect(payload.ephemeral_history).toHaveLength(EPHEMERAL_MAX_MESSAGES);
+    expect(payload.ephemeral_history?.[0]).toEqual({ role: "user", content: "turn 2" });
+    // The NEW user+assistant turns are ephemeral — never persisted.
+    const turns = useChatStore.getState().conversations["session-1"].turns;
+    expect(turns[turns.length - 1].ephemeral).toBe(true);
+    expect(turns[turns.length - 2].ephemeral).toBe(true);
+  });
+});
+
+describe("ephemeral_history budget (contract §2.4)", () => {
+  it("trims oldest-first past 16 KB serialized", () => {
+    const big = "x".repeat(4000); // ~4 KB each → 10 messages ≈ 40 KB
+    const turns = Array.from({ length: 5 }, (_, i) => ({
+      id: `t${i}`,
+      role: "user" as const,
+      text: big,
+      createdAt: "2026-12-08T00:00:00Z",
+      streaming: false,
+      citations: [],
+    }));
+    const history = buildEphemeralHistory(turns);
+    expect(history.length).toBeLessThan(5);
+    expect(
+      new TextEncoder().encode(JSON.stringify(history)).length,
+    ).toBeLessThanOrEqual(EPHEMERAL_MAX_BYTES);
+    // Newest turn survives the trim.
+    expect(history[history.length - 1].content).toBe(big);
+  });
+});
+
+describe("resolveCitation (FE-12 fallback AC)", () => {
+  it("resolves found:false when the tab is dead (sendToTab throws)", async () => {
+    const result = await resolveCitation(999, "p-1", "snippet");
+    expect(result.found).toBe(false);
+  });
+});

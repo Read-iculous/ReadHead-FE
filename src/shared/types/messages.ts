@@ -51,6 +51,10 @@ export type ExtensionMessage =
   | { type: "TAB_CONTEXT_SWITCHED"; context: TabContextInfo }
   // Side Panel → background → content script: request page extraction.
   | { type: "EXTRACT_PAGE_CONTENT" }
+  // Side Panel → content script (FE-12): highlight + smooth-scroll the host
+  // page to the paragraph a citation pill points at. `snippet` is the BE
+  // citation's text_snippet — matched against the live DOM, never by index.
+  | { type: "SCROLL_TO_CITATION"; sourceId: string; snippet: string }
   // Any content script → background: asks for its own tab id (content
   // scripts cannot read it directly; the reply comes from sender.tab.id).
   | { type: "GET_TAB_INFO" };
@@ -65,6 +69,7 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "OPEN_SIDE_PANEL" ||
     type === "TAB_CONTEXT_SWITCHED" ||
     type === "EXTRACT_PAGE_CONTENT" ||
+    type === "SCROLL_TO_CITATION" ||
     type === "GET_TAB_INFO"
   );
 }

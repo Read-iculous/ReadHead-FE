@@ -45,6 +45,7 @@ import type {
 import { DwellTracker, type DwellPersistence, type DwellTick } from "./DwellTracker";
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
+import { scrollToCitation } from "./citationScroll";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
@@ -378,6 +379,10 @@ function init(): void {
       const outcome = cachedExtraction ?? extractArticle(document);
       cachedExtraction = outcome;
       return outcome;
+    },
+    // FE-12: citation pill → highlight + smooth-scroll the cited paragraph.
+    SCROLL_TO_CITATION: async (message) => {
+      return scrollToCitation(message.sourceId, message.snippet);
     },
   });
   void extractAndBroadcast();

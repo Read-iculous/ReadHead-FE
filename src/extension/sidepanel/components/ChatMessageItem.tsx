@@ -1,0 +1,224 @@
+/**
+ * ChatMessageItem (FE-12) — one conversation bubble: role, markdown body,
+ * badges (ephemeral/Privacy-Mode, model, nullable token chip, amber
+ * uncertainty notices), per-state notices (incomplete, interrupted + Retry,
+ * "Not saved" + Copy), per-turn error banners, and citation pills.
+ *
+ * Every notice is DISTINCT (spec): `finish_reason:"length"` → incomplete
+ * notice; `done.uncertainty_flag` → confidence chip; inline `[UNCERTAIN]`
+ * in text → verify-against-source chip; silent disconnect → interrupted
+ * badge + Retry; PERSISTENCE_FAILED → "Not saved" + Copy. Partial text is
+ * NEVER discarded on any error path.
+ */
+import { memo, useCallback, useState } from "react";
+import { AlertTriangle, Check, Clock, Copy, Eye, PauseCircle, RefreshCw, ShieldOff } from "lucide-react";
+import { ErrorBanner } from "@/shared/components/feedback/error-banner";
+import { WEB_PORTAL_URL } from "@/shared/services/config";
+import { useChatStore, type ChatTurn } from "@/shared/stores/useChatStore";
+import type { ErrorPolicyKind } from "@/extension/sidepanel/streamRunner";
+import { errorPolicyFor, retryTurn, copyTurnText, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
+import { MarkdownViewer } from "./MarkdownViewer";
+import { CitationPill } from "./CitationPill";
+
+function openPortalSettings(): void {
+  window.open(`${WEB_PORTAL_URL}/settings`, "_blank", "noopener");
+}
+
+/** Error banner row per ERROR_POLICY — text kept, action varies. */
+function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: () => void }) {
+  const policy: ErrorPolicyKind | null = turn.error ? errorPolicyFor(turn.error.code) : null;
+  if (!turn.error || !policy) return null;
+
+  switch (policy) {
+    case "key-invalid":
+      return (
+        <ErrorBanner title={`API key không hợp lệ cho ${turn.provider ?? "provider hiện tại"}.`}>
+          <button type="button" onClick={openPortalSettings} className="underline">
+            Mở Cài đặt
+          </button>
+        </ErrorBanner>
+      );
+    case "quota":
+      return (
+        <ErrorBanner title="Đã vượt hạn mức của key.">
+          <button type="button" onClick={openPortalSettings} className="underline">
+            Mở Cài đặt
+          </button>
+        </ErrorBanner>
+      );
+    case "not-saved":
+      return (
+        <div data-rh-notice="not-saved" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px]">
+          <span className="inline-flex items-center gap-1 font-medium">
+            <ShieldOff size={12} aria-hidden /> Không lưu được — nội dung chưa được lưu trên máy chủ.
+          </span>
+          <div className="mt-1 flex gap-2">
+            <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+          </div>
+        </div>
+      );
+    case "busy":
+      return null; // busy renders as a MODAL from the store, not in-turn
+    case "session-purge":
+      return null; // panel already navigated to the sign-in view
+    case "upstream":
+    case "no-key":
+    case "catch-all":
+    default:
+      return (
+        <ErrorBanner title={turn.error.detail || "Đã xảy ra lỗi."} description={`Mã: ${turn.error.code}`}>
+          <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+        </ErrorBanner>
+      );
+  }
+}
+
+function NoticeButton({ onClick, icon, children }: { onClick: () => void; icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[11px] hover:bg-accent"
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+function ChatMessageItemImpl(props: {
+  turn: ChatTurn;
+  sessionId: string;
+  tabId: number;
+  /** For Retry — rebuilds the exact same request (BE has no resume API). */
+  retryParams: Omit<RunTurnParams, "prompt">;
+}) {
+  const { turn, sessionId, tabId, retryParams } = props;
+  const [copied, setCopied] = useState(false);
+  const isUser = turn.role === "user";
+  // Inline [UNCERTAIN] (BR-13) is derived at display time — distinct from
+  // the done event's uncertainty_flag metadata (both get amber badges).
+  const inlineUncertain = turn.uncertain || /\[UNCERTAIN\]/.test(turn.text);
+
+  const handleCopy = useCallback(() => {
+    void copyTurnText(turn.text).then((ok) => {
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    });
+  }, [turn.text]);
+
+  // Retry re-streams from the START with the same prompt — the preceding
+  // user turn's text (BE creates a NEW message; the old partial stays).
+  const retry = useCallback(() => {
+    const turns = useChatStore.getState().getConversation(sessionId).turns;
+    let prompt = "";
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i].role === "user") {
+        prompt = turns[i].text;
+        break;
+      }
+    }
+    void retryTurn({ ...retryParams, prompt });
+  }, [retryParams, sessionId]);
+
+  return (
+    <article
+      data-rh-message=""
+      data-role={turn.role}
+      data-ephemeral={turn.ephemeral || undefined}
+      className={"flex flex-col gap-1 " + (isUser ? "items-end" : "items-start")}
+    >
+      {/* Bubble */}
+      <div
+        className={
+          "max-w-full rounded-2xl px-3 py-2 text-[13px] " +
+          (isUser
+            ? "rounded-br-sm bg-primary text-primary-foreground"
+            : "rounded-bl-sm border border-border bg-card text-foreground")
+        }
+      >
+        {/* Badges row — always visible so state is never color-only (WCAG). */}
+        <div className="mb-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+          {turn.ephemeral && (
+            <span data-rh-badge="ephemeral" className="inline-flex items-center gap-0.5 rounded-full border border-border px-1.5 py-px">
+              <Eye size={10} aria-hidden /> Không lưu (Privacy)
+            </span>
+          )}
+          {!isUser && turn.model && (
+            <span data-rh-badge="model" className="rounded-full border border-border px-1.5 py-px">
+              {turn.model}
+            </span>
+          )}
+          {inlineUncertain && (
+            <span data-rh-badge="uncertain" className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 py-px text-amber-600">
+              <AlertTriangle size={10} aria-hidden /> Có điểm chưa chắc chắn — hãy đối chiếu nguồn
+            </span>
+          )}
+          {turn.uncertaintyFlag && !inlineUncertain && (
+            <span data-rh-badge="uncertainty-flag" className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 py-px text-amber-600">
+              <AlertTriangle size={10} aria-hidden /> Mô hình tự đánh dấu thiếu chắc chắn
+            </span>
+          )}
+        </div>
+
+        {isUser ? (
+          <p className="whitespace-pre-wrap break-words">{turn.text}</p>
+        ) : (
+          <MarkdownViewer text={turn.text} streaming={turn.streaming} />
+        )}
+
+        {/* Nullable token chip — renders ONLY with values (contract §2.6). */}
+        {!isUser && !turn.streaming && turn.tokens && turn.tokens.total !== null && (
+          <div data-rh-token-chip="" className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+            <Clock size={10} aria-hidden />
+            {turn.tokens.total} tokens
+            {turn.tokens.input !== null && turn.tokens.output !== null
+              ? ` (vào ${turn.tokens.input} / ra ${turn.tokens.output})`
+              : ""}
+          </div>
+        )}
+      </div>
+
+      {/* State notices (assistant turns only). */}
+      {!isUser && (
+        <>
+          {turn.incomplete && (
+            <div data-rh-notice="incomplete" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
+              <AlertTriangle size={11} aria-hidden />
+              Phản hồi bị cắt trước khi hoàn thành. Không tự động thử lại — bấm Thử lại để tạo lại từ đầu.
+            </div>
+          )}
+          {turn.interrupted && (
+            <div data-rh-notice="interrupted" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
+              <PauseCircle size={11} aria-hidden />
+              Mất kết nối trước khi phản hồi hoàn tất.
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            </div>
+          )}
+          {turn.notSaved && (
+            <div data-rh-notice="not-saved" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
+              <ShieldOff size={11} aria-hidden /> Không lưu được — hãy copy để giữ nội dung.
+              <NoticeButton onClick={handleCopy} icon={copied ? <Check size={11} aria-hidden /> : <Copy size={11} aria-hidden />}>
+                {copied ? "Đã copy" : "Copy"}
+              </NoticeButton>
+            </div>
+          )}
+          <TurnErrorRow turn={turn} retry={retry} />
+
+          {/* Citation pills (BE stream events; unique by source_id). */}
+          {turn.citations.length > 0 && (
+            <div data-rh-citations="" className="flex max-w-full flex-wrap gap-1">
+              {turn.citations.map((citation) => (
+                <CitationPill key={citation.source_id} citation={citation} tabId={tabId} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </article>
+  );
+}
+
+export const ChatMessageItem = memo(ChatMessageItemImpl);

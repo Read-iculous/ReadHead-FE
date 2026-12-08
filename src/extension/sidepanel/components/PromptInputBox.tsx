@@ -1,0 +1,101 @@
+/**
+ * PromptInputBox (FE-12) — auto-resizing composer with character count
+ * (≤2000 per contract §2.4), "Ask about page" pill, submit button, and the
+ * Privacy-Mode badge while `privacy_mode_enabled` is ON (extension-surfaces
+ * §3.5). The draft persists through the tab-context store (FE-05 draft
+ * survival) so panel close/update never loses typed text.
+ */
+import { useCallback, useEffect, useRef } from "react";
+import { Eye, Send } from "lucide-react";
+import { useTabContextStore } from "@/shared/stores/useTabContextStore";
+import { MAX_USER_PROMPT_CHARS } from "@/extension/sidepanel/streamRunner";
+
+export const ASK_ABOUT_PAGE_PROMPT = "Giải thích nội dung trang này";
+
+export function PromptInputBox(props: {
+  disabled?: boolean;
+  privacyMode: boolean;
+  onSubmit: (prompt: string) => void;
+}) {
+  const { disabled, privacyMode, onSubmit } = props;
+  const draft = useTabContextStore((state) => state.draft);
+  const setDraft = useTabContextStore((state) => state.setDraft);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-resize (jsdom reports 0 — real Chrome drives the growth).
+  useEffect(() => {
+    const node = textareaRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${Math.min(120, Math.max(38, node.scrollHeight))}px`;
+  }, [draft]);
+
+  const submit = useCallback(() => {
+    const text = draft.trim();
+    if (!text || disabled) return;
+    onSubmit(text);
+    void setDraft("");
+  }, [draft, disabled, onSubmit, setDraft]);
+
+  return (
+    <div
+      data-rh-composer=""
+      className="border-t border-border bg-card px-3 py-2"
+    >
+      {privacyMode && (
+        <div
+          data-rh-privacy-badge=""
+          className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground"
+        >
+          <Eye size={10} aria-hidden /> Privacy Mode — hội thoại không được lưu
+        </div>
+      )}
+      <div className="flex items-end gap-2">
+        <div className="flex-1">
+          <textarea
+            ref={textareaRef}
+            data-rh-composer-input=""
+            aria-label="Nhập câu hỏi"
+            rows={1}
+            value={draft}
+            disabled={disabled}
+            maxLength={MAX_USER_PROMPT_CHARS}
+            placeholder="Hỏi về bài đọc…"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            className="max-h-[120px] w-full resize-none rounded-lg border border-border bg-background px-2.5 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <div className="mt-0.5 flex items-center justify-between text-[10px] text-muted-foreground">
+            <button
+              type="button"
+              data-rh-pill="ask-page"
+              onClick={() => setDraft(ASK_ABOUT_PAGE_PROMPT)}
+              disabled={disabled}
+              className="rounded-full border border-border px-2 py-0.5 hover:bg-accent disabled:opacity-50"
+            >
+              Hỏi về trang
+            </button>
+            <span data-rh-char-count="" data-over={draft.length > MAX_USER_PROMPT_CHARS || undefined}>
+              {draft.length}/{MAX_USER_PROMPT_CHARS}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-rh-composer-send=""
+          aria-label="Gửi"
+          onClick={submit}
+          disabled={disabled || draft.trim().length === 0}
+          className="mb-5 inline-flex items-center justify-center rounded-full bg-primary p-2 text-primary-foreground disabled:opacity-40"
+        >
+          <Send size={14} aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}

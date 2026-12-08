@@ -1,5 +1,5 @@
 /**
- * Side Panel workspace (FE-11) — ADR-12 tab-isolated chat container.
+ * Side Panel workspace (FE-11 + FE-12) — ADR-12 tab-isolated chat container.
  *
  * Boot contract (AC): a skeleton boot state renders while the stored
  * identity + `GET /users/me` resolve — the panel NEVER flashes a sign-in
@@ -9,23 +9,28 @@
  * Tab isolation: the coordinator re-keys the timeline on
  * `reading_session_id` (React key teardown — no cross-tab ghosting).
  * Background broadcasts (`TAB_CONTEXT_SWITCHED`, FE-06 tab tracker) drive
- * switching so SPA URL changes re-key too. Per ADR-15, streams live in a
- * panel-level controller (FE-12) OUTSIDE this re-key — switching tabs never
- * aborts a running generation.
+ * switching so SPA URL changes re-key too. Per ADR-15, streams live in the
+ * panel-level streamRunner OUTSIDE this re-key — switching tabs never
+ * aborts a running generation; the header shows the background-stream
+ * badge and Stop is the only client-side abort.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  onExtensionMessage,
-} from "@/extension/background/messageBus";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { onExtensionMessage } from "@/extension/background/messageBus";
 import {
   TabIsolationCoordinator,
   type TabView,
 } from "@/extension/sidepanel/tabIsolation";
 import { HeaderBar } from "@/extension/sidepanel/components/HeaderBar";
 import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
+import { MessageList } from "@/extension/sidepanel/components/MessageList";
+import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
+import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
+import { runTurn, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
+import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
+import { useChatStore } from "@/shared/stores/useChatStore";
 
 export function SidePanelApp() {
   const [booting, setBooting] = useState(true);
@@ -40,8 +45,7 @@ export function SidePanelApp() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const auth = useAuthStore.getState();
-      await auth.bootstrap();
+      await useAuthStore.getState().bootstrap();
       const authed = useAuthStore.getState().isAuthenticated;
       if (cancelled) return;
       setNeedsConnection(!authed);
@@ -50,6 +54,7 @@ export function SidePanelApp() {
         // Server truth lands after paint; failure degrades, never blocks.
         void useAuthStore.getState().refreshUser().catch(() => undefined);
         void useSettingsStore.getState().hydrate().catch(() => undefined);
+        void useChatStore.getState().hydrate(); // persisted per-session turns
       }
     })();
     return () => {
@@ -102,19 +107,71 @@ export function SidePanelApp() {
   }, []);
 
   const authed = useAuthStore((state) => state.isAuthenticated);
-  const setDraft = useTabContextStore((state) => state.setDraft);
+  const settings = useSettingsStore((state) => state.settings);
+  const privacyMode = settings?.privacy_mode_enabled === true;
+  const activeModelProvider = useActiveModelStore((state) => state.provider);
+  const activeModelModel = useActiveModelStore((state) => state.model);
+  const article = useTabContextStore((state) => state.article);
+  const runningStreams = useChatStore((state) => state.runningStreams);
 
-  const handlePick = useCallback(
-    (prompt: string) => {
-      // Prefills the persisted composer draft; FE-12's composer sends it.
-      void setDraft(prompt);
-    },
-    [setDraft],
-  );
+  // ADR-15 badge: a stream runs for a session that is NOT on screen.
+  const streamingInBackground = useMemo(() => {
+    const currentSessionId = view?.readingSessionId;
+    return (
+      Object.keys(runningStreams).length > 0 &&
+      Object.keys(runningStreams).some((sessionId) => sessionId !== currentSessionId)
+    );
+  }, [runningStreams, view?.readingSessionId]);
+
+  const activeStreamForView =
+    view?.readingSessionId !== undefined && runningStreams[view.readingSessionId] === true;
+
+  const handlePick = useCallback((prompt: string) => {
+    // Prefills the persisted composer draft; the composer submits it.
+    void useTabContextStore.getState().setDraft(prompt);
+  }, []);
 
   const handleClear = useCallback(() => {
+    const sessionId = coordinatorRef.current?.view?.readingSessionId;
+    if (sessionId) {
+      stopStream(sessionId); // clear also stops an in-flight generation
+      useChatStore.getState().clearConversation(sessionId);
+    }
     void coordinatorRef.current?.clearConversation();
   }, []);
+
+  const handleSubmit = useCallback(
+    (prompt: string) => {
+      const current = coordinatorRef.current?.view;
+      if (!current) return;
+      void runTurn({
+        sessionId: current.readingSessionId,
+        tabId: current.tabId,
+        prompt,
+        pageUrl: current.pageUrl,
+        pageTitle: current.pageTitle,
+        pageContent: article?.textContent ?? null,
+        provider: activeModelProvider,
+        model: activeModelModel,
+        privacyMode,
+      });
+    },
+    [article?.textContent, activeModelProvider, activeModelModel, privacyMode],
+  );
+
+  const retryParams = useMemo(
+    () => ({
+      sessionId: view?.readingSessionId ?? "",
+      tabId: view?.tabId ?? 0,
+      pageUrl: view?.pageUrl ?? "",
+      pageTitle: view?.pageTitle ?? null,
+      pageContent: article?.textContent ?? null,
+      provider: activeModelProvider,
+      model: activeModelModel,
+      privacyMode,
+    }),
+    [view?.readingSessionId, view?.tabId, view?.pageUrl, view?.pageTitle, article?.textContent, activeModelProvider, activeModelModel, privacyMode],
+  );
 
   if (booting) return <BootSkeleton />;
 
@@ -145,23 +202,53 @@ export function SidePanelApp() {
   return (
     <div
       data-rh-panel=""
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        flexDirection: "column",
-        backgroundColor: "hsl(var(--rh-background))",
-      }}
+      className="flex h-screen flex-col bg-background"
     >
-      <HeaderBar view={view} online={online} authed={authed} onClear={handleClear} />
+      <HeaderBar
+        view={view}
+        online={online}
+        authed={authed}
+        onClear={handleClear}
+        streamingInBackground={streamingInBackground}
+        onStop={activeStreamForView ? () => stopStream(view!.readingSessionId) : undefined}
+      />
 
       {/*
         ADR-12 re-key: the React key tears down the whole per-tab view on
         session change — no state can leak between tabs.
       */}
-      <main key={view?.readingSessionId ?? "none"} data-reading-session={view?.readingSessionId} style={{ flex: 1 }}>
-        {view && !view.hasHistory && <WelcomeView onPick={handlePick} />}
+      <main key={view?.readingSessionId ?? "none"} data-reading-session={view?.readingSessionId} className="flex min-h-0 flex-1 flex-col">
+        {view && (
+          <>
+            <ChatTimeline
+              sessionId={view.readingSessionId}
+              tabId={view.tabId}
+              retryParams={retryParams}
+              onPick={handlePick}
+            />
+            <PromptInputBox privacyMode={privacyMode} onSubmit={handleSubmit} />
+          </>
+        )}
       </main>
+
+      <ConversationBusyModal />
     </div>
+  );
+}
+
+/** Per-session timeline: empty → welcome pills (FE-11), else MessageList. */
+function ChatTimeline(props: {
+  sessionId: string;
+  tabId: number;
+  retryParams: Omit<RunTurnParams, "prompt">;
+  onPick: (prompt: string) => void;
+}) {
+  const turnCount = useChatStore((state) => state.conversations[props.sessionId]?.turns.length ?? 0);
+  if (turnCount === 0) {
+    return <WelcomeView onPick={props.onPick} />;
+  }
+  return (
+    <MessageList sessionId={props.sessionId} tabId={props.tabId} retryParams={props.retryParams} />
   );
 }
 
