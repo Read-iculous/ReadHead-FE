@@ -112,13 +112,15 @@ export function WebRouter() {
       />
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
-      {/* Admin (§5) — RequireAdmin + shared layout (FE-21 pages) */}
+      {/* Admin (§5) — RequireAuth (boot splash) THEN RequireAdmin + shared layout (FE-21 pages) */}
       <Route
         path="/admin"
         element={
-          <RequireAdmin>
-            <AdminLayout />
-          </RequireAdmin>
+          <RequireAuth>
+            <RequireAdmin>
+              <AdminLayout />
+            </RequireAdmin>
+          </RequireAuth>
         }
       >
         <Route index element={<Navigate to="/admin/telemetry" replace />} />

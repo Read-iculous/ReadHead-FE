@@ -22,6 +22,15 @@ export interface TokenPairResponse {
 }
 
 let accessToken: string | null = null;
+/**
+ * Single-flight refresh guard: React StrictMode (dev) double-invokes the
+ * boot effect, and a full page load can otherwise produce two concurrent
+ * `POST /auth/refresh` calls with the SAME refresh token. The first rotates
+ * it, the second fails as reuse → its catch purges the session that the
+ * first call had just restored (observed live: every full page load bounced
+ * an authed user back to /login). All callers share one in-flight promise.
+ */
+let refreshInFlight: Promise<string> | null = null;
 
 export function getAccessToken(): string | null {
   return accessToken;
@@ -71,17 +80,27 @@ export async function loginTokens(email: string, password: string): Promise<numb
 /**
  * `POST /auth/refresh` — silent boot / bfcache re-check (§6). Returns the
  * fresh access token; throws on missing/expired refresh (caller → /login).
+ * Single-flight: concurrent callers share one request so the rotating
+ * refresh token is never used twice.
  */
-export async function refreshAccessToken(): Promise<string> {
-  const refresh = getRefreshToken();
-  if (!refresh) throw new Error("no-refresh-token");
-  const data = await api<TokenPairResponse>("/auth/refresh", {
-    method: "POST",
-    public: true,
-    json: { refresh_token: refresh },
-  });
-  setTokens(data.access_token, data.refresh_token); // rotated refresh
-  return data.access_token;
+export function refreshAccessToken(): Promise<string> {
+  if (!refreshInFlight) {
+    const refresh = getRefreshToken();
+    if (!refresh) return Promise.reject(new Error("no-refresh-token"));
+    refreshInFlight = api<TokenPairResponse>("/auth/refresh", {
+      method: "POST",
+      public: true,
+      json: { refresh_token: refresh },
+    })
+      .then((data) => {
+        setTokens(data.access_token, data.refresh_token); // rotated refresh
+        return data.access_token;
+      })
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
 }
 
 /** `GET /users/me` with the Bearer access token — fills role into the guard. */
