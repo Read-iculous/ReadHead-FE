@@ -22,7 +22,13 @@
     "toast": {
       "streamingLabel": "Answering…",
       "close": "Close",
-      "viewInConversation": "View in conversation"
+      "viewInConversation": "View in conversation",
+      "error": "Something went wrong",
+      "offlineNotice": "You are offline — AI features need an Internet connection.",
+      "sensitiveBlocked": "Sensitive content detected — the request was blocked.",
+      "scanUnavailable": "Security scan is temporarily unavailable — nothing was sent.",
+      "extractionUnavailable": "Could not extract this page’s content.",
+      "interrupted": "Connection interrupted — the part already received was saved."
     },
     "highlight": {
       "privacyModeTag": "Privacy Mode",

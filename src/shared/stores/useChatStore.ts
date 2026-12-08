@@ -85,6 +85,8 @@ export interface ChatState {
   setBusyModal: (busy: ChatState["busyModal"]) => void;
   /** Rehydrate persisted conversations (panel boot). */
   hydrate: () => Promise<void>;
+  /** FE-33: adopt an external write for ONE session (toast quick actions). */
+  hydrateOne: (sessionId: string) => Promise<void>;
   /** FE-17 session purge: clear every conversation + persisted chat key. */
   purgeAll: () => void;
 }
@@ -290,6 +292,35 @@ export const useChatStore = create<ChatState>()((set, get) => {
         }
       } catch {
         // Storage hiccup → start with empty conversations; never block boot.
+      }
+    },
+
+    /**
+     * FE-33: adopt an EXTERNAL write for one session (the in-page toast
+     * records quick-action turns through chatTurnRecorder read-modify-write
+     * merges on the SAME persisted key). Wired in the panel via
+     * `chrome.storage.onChanged`; skipped while THIS context streams the
+     * session (its finish-write is the authority, re-read on next boot).
+     */
+    hydrateOne: async (sessionId) => {
+      if (get().runningStreams[sessionId]) return;
+      try {
+        const record = await getStorageAdapter().get<{
+          conversationId: UUID | null;
+          turns: ChatTurn[];
+        }>(`${CHAT_KEY_PREFIX}${sessionId}`);
+        if (!record || !Array.isArray(record.turns)) return;
+        set((state) => ({
+          conversations: {
+            ...state.conversations,
+            [sessionId]: {
+              conversationId: record.conversationId ?? null,
+              turns: record.turns,
+            },
+          },
+        }));
+      } catch {
+        // Storage hiccup → keep the in-memory view; never break the panel.
       }
     },
   };

@@ -21,9 +21,9 @@
 import type { UUID } from "@/shared/types/api";
 import {
   getStorageAdapter,
-  STORAGE_KEYS,
   type KvStorage,
 } from "@/shared/services/storageAdapter";
+import { getOrCreateTabSessionId, tabSessionKey } from "@/shared/services/tabSession";
 
 export interface TabView {
   tabId: number;
@@ -38,10 +38,6 @@ export interface TabView {
    * the core coordinator always starts with an empty timeline.
    */
   hasHistory: boolean;
-}
-
-interface SessionRecord {
-  sessionId: UUID;
 }
 
 export interface TabIsolationOptions {
@@ -69,7 +65,7 @@ export class TabIsolationCoordinator {
   }
 
   private sessionKey(tabId: number): string {
-    return `${STORAGE_KEYS.tabSessionPrefix}${tabId}`;
+    return tabSessionKey(tabId);
   }
 
   /**
@@ -120,19 +116,8 @@ export class TabIsolationCoordinator {
   }
 
   private async getOrCreateSessionId(tabId: number): Promise<UUID> {
-    const key = this.sessionKey(tabId);
-    try {
-      const existing = await this.storage.get<SessionRecord>(key);
-      if (existing?.sessionId) return existing.sessionId;
-    } catch {
-      // Storage hiccup → fall through and mint a fresh id (never crash).
-    }
-    const sessionId = this.uuid();
-    try {
-      await this.storage.set<SessionRecord>(key, { sessionId });
-    } catch {
-      // Same: in-memory-only session this generation, still functional.
-    }
-    return sessionId;
+    // Shared registry (FE-33): the content-script quick-action runner
+    // resolves the SAME id through `getOrCreateTabSessionId`.
+    return getOrCreateTabSessionId(this.storage, tabId, this.uuid);
   }
 }

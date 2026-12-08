@@ -1,0 +1,293 @@
+/**
+ * Quick-action runner (FE-33) — streams Explain/Summarize/Translate/Simplify
+ * results IN-PAGE from the content script.
+ *
+ * Architecture (Spec v2 §3.3 + ADR-02):
+ *  - Quick actions NO LONGER dispatch to the Side Panel — the result renders
+ *    as a single in-page toast (QuickActionToast) while the SAME turn is
+ *    always recorded into the page's chat session (`readhead.chat.<sessionId>`
+ *    via chatTurnRecorder read-modify-write merges; the panel adopts external
+ *    writes for its active session).
+ *  - SSE stays in a UI document context (ADR-02): the content script IS a
+ *    document context; the background worker never streams.
+ *  - The reading session id resolves through the SHARED per-tab registry
+ *    (`tabSession.ts`) so toast turns land in the panel's conversation.
+ *  - Gates: master switch (FE-41), domain blacklist (FE-16), online (offline
+ *    → the FE-17 offline notice, NO quick-action toast), signed-in (unauth →
+ *    the panel owns the login view, mirroring FE-07), pre-flight sensitive
+ *    scan (FE-16, fail-closed D3) — every blocked gate shows a reason,
+ *    NEVER a blank toast.
+ *  - `chat` ("Hỏi AI") is NOT routed here: it opens the chat surface with
+ *    the selection staged as the page draft (Spec v2 §3.3).
+ *  - Closing/replacing the toast NEVER cancels the stream (background-tab
+ *    rule); the runner keeps recording through generation-guarded updates.
+ */
+import { ApiError } from "@/shared/services/apiClient";
+import {
+  StreamInterruptedError,
+  streamAI,
+} from "@/shared/services/sseStreamReader";
+import { buildStreamPayload, errorPolicyFor } from "@/shared/services/aiStreamPolicy";
+import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { currentIdentity } from "@/shared/services/identity";
+import { getMasterEnabled } from "@/shared/services/masterSwitch";
+import { isBlacklistedUrl } from "@/shared/services/domainBlacklist";
+import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
+import {
+  loadConversationId,
+  recordConversationId,
+  recordTurnEnd,
+  recordTurnStart,
+} from "@/shared/services/chatTurnRecorder";
+import { preFlightScan } from "@/shared/services/preflight";
+import { translate } from "@/shared/i18n";
+import type { Citation, StreamEvent } from "@/shared/types/ai";
+import type { Settings } from "@/shared/types/settings";
+import type { ReadHeadAction } from "@/shared/types/messages";
+import type {
+  QuickActionToastController,
+  QuickActionToastState,
+} from "./QuickActionToast";
+
+/** Chat timeline text for the recorded user turn. */
+function userTurnLabel(action: ReadHeadAction, selected: string): string {
+  const label = translate(`extension.bubble.${action}`, { defaultValue: action });
+  if (action === "summarize") return `${label} toàn bài`;
+  if (!selected) return label;
+  const snippet = selected.length > 200 ? `${selected.slice(0, 200)}…` : selected;
+  return `${label}: "${snippet}"`;
+}
+
+async function readSettings(): Promise<Settings | null> {
+  try {
+    return await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
+  } catch {
+    return null;
+  }
+}
+
+async function readActiveModel(settings: Settings | null): Promise<{
+  provider: string | null;
+  model: string | null;
+}> {
+  try {
+    const persisted = await getStorageAdapter().get<{ provider: string; model: string }>(
+      STORAGE_KEYS.activeModel,
+    );
+    if (persisted?.provider && persisted?.model) return persisted;
+  } catch {
+    // fall through to BE defaults
+  }
+  return {
+    provider: settings?.default_provider ?? null,
+    model: settings?.default_model ?? null,
+  };
+}
+
+export interface QuickActionRunnerDeps {
+  resolveTabId: () => Promise<number | null>;
+  /** Cached FE-08 extraction text for the page (null = protected page). */
+  getPageContent: () => string | null;
+  toast: QuickActionToastController;
+  /** FE-17 offline notice — quick actions NEVER toast while offline. */
+  notifyOffline: () => void;
+  /** Unauth fallback + "Hỏi AI": the chat surface owns the login view. */
+  openSidePanel: () => Promise<void>;
+  /** FE-17 purge protocol mirror (session-revoked error codes). */
+  purgeSession: (reason: "logout" | "unauthorized" | "password-reset") => void;
+}
+
+export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
+  return async function runQuickAction(
+    action: Exclude<ReadHeadAction, "chat">,
+    selectedText: string,
+  ): Promise<void> {
+    if (!(await getMasterEnabled())) return; // FE-41: no new AI activity
+    if (!navigator.onLine) {
+      deps.notifyOffline(); // Spec §3.3: offline → the FE-17 toast, not this one
+      return;
+    }
+    if (!(await currentIdentity())) {
+      await deps.openSidePanel(); // panel owns the login view (FE-07 rule)
+      return;
+    }
+
+    const settings = await readSettings();
+    // FE-16 defense in depth: the frame gate already booted, re-check anyway.
+    if (isBlacklistedUrl(location.href, settings?.blacklisted_domains ?? [])) return;
+
+    const selected = selectedText.trim();
+    const pageContent = deps.getPageContent();
+    const label = translate(`extension.bubble.${action}`, { defaultValue: action });
+
+    // Summarize works on the extracted article; without a snapshot the
+    // request would be blank — show the reason, never a blank toast.
+    if (action === "summarize" && !pageContent) {
+      deps.toast.begin({
+        actionLabel: label,
+        status: "error",
+        text: "",
+        errorDetail: translate("extension.toast.extractionUnavailable", {
+          defaultValue: "Không trích xuất được nội dung trang này.",
+        }),
+        messageId: null,
+      });
+      return;
+    }
+    if (action !== "summarize" && !selected) return; // nothing to act on
+
+    // FE-16 pre-flight (fail-closed): scan ALL outbound text before ANY
+    // turn row or network request. Blocked gates show the reason; nothing
+    // is recorded and nothing is sent.
+    const outbound =
+      action === "summarize"
+        ? [{ label: "page" as const, content: pageContent, editable: false }]
+        : [{ label: "selection" as const, content: selected, editable: false }];
+    const outcome = await preFlightScan(outbound);
+    if (outcome.kind !== "pass") {
+      const detail =
+        outcome.kind === "unavailable"
+          ? translate("extension.toast.scanUnavailable", {
+              defaultValue: "Kiểm tra bảo mật tạm thời không khả dụng — yêu cầu chưa được gửi.",
+            })
+          : translate("extension.toast.sensitiveBlocked", {
+              defaultValue: "Phát hiện nội dung nhạy cảm — yêu cầu đã bị chặn.",
+            });
+      deps.toast.begin({
+        actionLabel: label,
+        status: "error",
+        text: "",
+        errorDetail: detail,
+        messageId: null,
+      });
+      return;
+    }
+
+    const tabId = (await deps.resolveTabId()) ?? -1;
+    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+    const privacyMode = settings?.privacy_mode_enabled === true;
+    const conversationId = privacyMode ? null : await loadConversationId(sessionId);
+    const activeModel = await readActiveModel(settings);
+
+    const payload = buildStreamPayload({
+      prompt: "",
+      readingSessionId: sessionId,
+      tabId,
+      pageUrl: location.href,
+      pageTitle: document.title || null,
+      pageContent: action === "summarize" ? pageContent : null,
+      conversationId,
+      provider: activeModel.provider,
+      model: activeModel.model,
+      ephemeralHistory: [],
+      task: action,
+      selectedText: action === "summarize" ? null : selected,
+      targetLanguage: action === "translate" ? (settings?.target_language ?? null) : undefined,
+    });
+
+    // Single-slot toast; the generation token makes this runner's updates
+    // no-ops once the user closes/replaces the toast (the stream itself
+    // continues into the session chat — Spec §3.3 background-tab rule).
+    const generation = deps.toast.begin({
+      actionLabel: label,
+      status: "streaming",
+      text: "",
+      errorDetail: null,
+      messageId: null,
+    });
+    const push = (state: Partial<QuickActionToastState>): void => {
+      deps.toast.update(generation, {
+        actionLabel: label,
+        status: "streaming",
+        text,
+        errorDetail: null,
+        messageId: null,
+        ...state,
+      });
+    };
+
+    let text = "";
+    const citations: Citation[] = [];
+    let turnIds: { userTurnId: string; assistantTurnId: string } | null = null;
+    if (!privacyMode) {
+      // Privacy Mode: ephemeral display only — NEVER persisted (contract §2.4).
+      turnIds = await recordTurnStart(sessionId, userTurnLabel(action, selected));
+    }
+
+    try {
+      await streamAI(payload, new AbortController().signal, (event: StreamEvent) => {
+        if (event.type === "token") {
+          text += event.data.content;
+          push({});
+          return;
+        }
+        if (event.type === "citation") {
+          if (!citations.some((c) => c.source_id === event.data.source_id)) {
+            citations.push(event.data);
+          }
+          return;
+        }
+        if (event.type === "start") {
+          if (!privacyMode) void recordConversationId(sessionId, event.data.conversation_id);
+          return;
+        }
+        if (event.type === "done") {
+          if (turnIds) {
+            void recordTurnEnd(sessionId, turnIds.assistantTurnId, {
+              text,
+              citations,
+              doneMeta: event.data,
+            });
+          }
+          push({ status: "done", messageId: event.data.message_id });
+          return;
+        }
+        // event.type === "error" — partial text is NEVER discarded.
+        if (turnIds) {
+          void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, error: event.data });
+        }
+        if (errorPolicyFor(event.data.code) === "session-purge") {
+          // Session revoked: mirror the panel's purge protocol (FE-17).
+          void deps.purgeSession("unauthorized");
+          return;
+        }
+        push({ status: "error", errorDetail: event.data.detail || event.data.code });
+      });
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (turnIds) {
+          void recordTurnEnd(sessionId, turnIds.assistantTurnId, {
+            text,
+            error: { code: error.code, detail: error.message },
+          });
+        }
+        if (errorPolicyFor(error.code) === "session-purge") {
+          void deps.purgeSession("unauthorized");
+          return;
+        }
+        push({ status: "error", errorDetail: error.message });
+        return;
+      }
+      if (error instanceof StreamInterruptedError) {
+        // Silent disconnect: partial text settles with an interrupted badge
+        // in the conversation; the toast shows the failure (no auto-retry).
+        if (turnIds) {
+          void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, interrupted: true });
+        }
+        push({
+          status: "error",
+          errorDetail: translate("extension.toast.interrupted", {
+            defaultValue: "Kết nối bị gián đoạn — phần đã nhận vẫn được lưu.",
+          }),
+        });
+        return;
+      }
+      // AbortError or unknown: settle the partial text quietly.
+      if (turnIds) {
+        void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, settled: true });
+      }
+      push({ status: "done", messageId: null });
+    }
+  };
+}
+

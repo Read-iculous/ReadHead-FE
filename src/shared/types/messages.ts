@@ -33,7 +33,9 @@ export interface TabContextInfo {
 }
 
 export type ExtensionMessage =
-  // Content script → background/Side Panel (FE-07 floating menu chips).
+  // FE-07 legacy dispatch — Spec v2 §3.3 (FE-33) routes quick actions
+  // IN-PAGE (toast) instead; only "chat" opens the chat surface (via
+  // OPEN_SIDE_PANEL + the staged page draft). Kept for contract history.
   | {
       type: "READHEAD_ACTION";
       action: ReadHeadAction;

@@ -15,8 +15,11 @@
  *   - handshake ApiError        → mapped per ERROR_POLICY (busy → modal)
  * No auto-reconnect, no auto-retry (FR-ERR-04, api/sse-streaming.md §6-7).
  */
-import type { Citation, AIStreamRequest, StreamEvent } from "@/shared/types/ai";
-import type { UUID } from "@/shared/types/api";
+import {
+  buildStreamPayload,
+  errorPolicyFor,
+} from "@/shared/services/aiStreamPolicy";
+import type { Citation, StreamEvent } from "@/shared/types/ai";
 import {
   ApiError,
   SESSION_END_CODES,
@@ -41,76 +44,20 @@ import { preFlightScan, redactedPreviewFor } from "@/shared/services/preflight";
 import type { SensitiveMatch } from "@/shared/services/sensitiveDataInspector";
 
 // ---------------------------------------------------------------------------
-// Request payload builder (pure, byte budgets per contract §2.4)
+// Request payload builder + error policy — SHARED with the FE-33 in-page
+// quick-action runner (content script). The implementations live in
+// `shared/services/aiStreamPolicy.ts`; these re-exports keep the panel's
+// public API (ChatMessageItem, PromptInputBox, tests) stable.
 // ---------------------------------------------------------------------------
 
-/** Contract §2.4: user_prompt ≤ 2000 chars (UTF-8 byte budgets elsewhere). */
-export const MAX_USER_PROMPT_CHARS = 2000;
-
-export interface StreamPayloadInput {
-  prompt: string;
-  readingSessionId: UUID;
-  tabId: number;
-  pageUrl: string;
-  pageTitle: string | null;
-  /** Extracted article text (FE-08 snapshot) — already ≤ 102,400 bytes. */
-  pageContent: string | null;
-  conversationId: UUID | null;
-  provider: string | null;
-  model: string | null;
-  /** Privacy Mode — attach client-owned ephemeral history. */
-  ephemeralHistory: Array<{ role: "user" | "assistant"; content: string }>;
-  /** FE-16: one-request sensitive-content override (explicit user consent). */
-  bypassProtection?: boolean;
-}
-
-export function buildStreamPayload(input: StreamPayloadInput): AIStreamRequest {
-  return {
-    task: "chat",
-    page_url: input.pageUrl.slice(0, 8192),
-    reading_session_id: input.readingSessionId,
-    tab_id: input.tabId,
-    conversation_id: input.conversationId,
-    page_title: input.pageTitle?.slice(0, 500) ?? null,
-    page_content: input.pageContent ?? undefined,
-    user_prompt: input.prompt.slice(0, MAX_USER_PROMPT_CHARS),
-    provider: (input.provider as AIStreamRequest["provider"]) ?? null,
-    model: input.model,
-    ephemeral_history:
-      input.ephemeralHistory.length > 0 ? input.ephemeralHistory : undefined,
-    bypass_protection: input.bypassProtection === true ? true : undefined,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Error policy (FE-12 banner matrix)
-// ---------------------------------------------------------------------------
-
-export type ErrorPolicyKind =
-  | "key-invalid" // red banner + provider switch hint
-  | "quota" // amber banner + settings link
-  | "no-key" // header badge + settings link
-  | "upstream" // error state + manual Retry
-  | "not-saved" // PERSISTENCE_FAILED — copy rescue + Retry
-  | "busy" // 409 CONVERSATION_BUSY modal
-  | "session-purge" // USER_SUSPENDED / UNAUTHORIZED
-  | "catch-all"; // unmapped → generic ErrorBanner + raw code
-
-export const ERROR_POLICY: Record<string, ErrorPolicyKind> = {
-  UPSTREAM_KEY_INVALID: "key-invalid",
-  UPSTREAM_QUOTA_EXCEEDED: "quota",
-  NO_ACTIVE_API_KEY: "no-key",
-  UPSTREAM_AI_ERROR: "upstream",
-  UPSTREAM_AI_TIMEOUT: "upstream",
-  PERSISTENCE_FAILED: "not-saved",
-  CONVERSATION_BUSY: "busy",
-  USER_SUSPENDED: "session-purge",
-  UNAUTHORIZED: "session-purge",
-};
-
-export function errorPolicyFor(code: string): ErrorPolicyKind {
-  return ERROR_POLICY[code] ?? "catch-all";
-}
+export {
+  MAX_USER_PROMPT_CHARS,
+  buildStreamPayload,
+  errorPolicyFor,
+  ERROR_POLICY,
+  type ErrorPolicyKind,
+  type StreamPayloadInput,
+} from "@/shared/services/aiStreamPolicy";
 
 // ---------------------------------------------------------------------------
 // Controller

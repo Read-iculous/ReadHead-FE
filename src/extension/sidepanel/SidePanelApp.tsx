@@ -43,7 +43,7 @@ import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { markOnboardingCompleted, readOnboardingState } from "@/shared/services/onboardingState";
 import { OnboardingWizard } from "@/extension/sidepanel/components/onboarding/OnboardingWizard";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
-import { useChatStore } from "@/shared/stores/useChatStore";
+import { useChatStore, CHAT_KEY_PREFIX } from "@/shared/stores/useChatStore";
 
 export function SidePanelApp() {
   const [booting, setBooting] = useState(true);
@@ -207,8 +207,7 @@ export function SidePanelApp() {
       }
     });
 
-    const onRemoved = (tabId: number): void => {
-      void coordinator.handleTabRemoved(tabId);
+    const onRemoved = (tabId: number): void => {      void coordinator.handleTabRemoved(tabId);
     };
     const updateOnline = (): void => setOnline(navigator.onLine);
 
@@ -239,6 +238,26 @@ export function SidePanelApp() {
       window.removeEventListener("offline", updateOnline);
     };
   }, []);
+
+  // FE-33: adopt EXTERNAL writes to the active session's conversation — the
+  // in-page quick-action toast records turns via chatTurnRecorder
+  // read-modify-write merges on the SAME persisted key. Skipped while this
+  // panel streams the session (its finish-write re-persists the full copy).
+  useEffect(() => {
+    const sessionId = view?.readingSessionId;
+    if (!sessionId) return undefined;
+    if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return undefined;
+    const key = `${CHAT_KEY_PREFIX}${sessionId}`;
+    const listener = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ): void => {
+      if (area !== "local" || !changes[key]) return;
+      void useChatStore.getState().hydrateOne(sessionId);
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
+  }, [view?.readingSessionId]);
 
   const authed = useAuthStore((state) => state.isAuthenticated);
   const settings = useSettingsStore((state) => state.settings);

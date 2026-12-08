@@ -1,0 +1,431 @@
+/**
+ * FE-33 — quickActionRunner: gates, payload shape, turn recording and the
+ * toast contract for in-page quick actions (Spec v2 §3.3).
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createQuickActionRunner } from "@/extension/content/quickActionRunner";
+import type { QuickActionToastController } from "@/extension/content/QuickActionToast";
+import { setStorageAdapter, type KvStorage } from "@/shared/services/storageAdapter";
+import { STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { CHAT_KEY_PREFIX, type ChatConversation } from "@/shared/stores/useChatStore";
+import type { StreamEvent } from "@/shared/types/ai";
+
+// ---------------------------------------------------------------------------
+// Module mocks
+// ---------------------------------------------------------------------------
+
+const streamAIMock = vi.fn<(payload: unknown, signal: AbortSignal, onEvent: (event: StreamEvent) => void) => Promise<void>>();
+let pendingEmit: ((emit: (event: StreamEvent) => void) => void) | null = null;
+vi.mock("@/shared/services/sseStreamReader", () => ({
+  streamAI: (payload: unknown, signal: AbortSignal, onEvent: (event: StreamEvent) => void) =>
+    streamAIMock(payload, signal, onEvent),
+  StreamInterruptedError: class extends Error {},
+}));
+
+const preFlightScanMock = vi.fn();
+vi.mock("@/shared/services/preflight", () => ({
+  preFlightScan: (...args: unknown[]) => preFlightScanMock(...args),
+}));
+
+const currentIdentityMock = vi.fn();
+vi.mock("@/shared/services/identity", () => ({
+  currentIdentity: () => currentIdentityMock(),
+}));
+
+const getMasterEnabledMock = vi.fn();
+vi.mock("@/shared/services/masterSwitch", () => ({
+  getMasterEnabled: () => getMasterEnabledMock(),
+}));
+
+const tabSessionIdMock = vi.fn();
+vi.mock("@/shared/services/tabSession", () => ({
+  getOrCreateTabSessionId: () => tabSessionIdMock(),
+}));
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+const SETTINGS = {
+  default_provider: "openai",
+  default_model: "gpt-4o-mini",
+  target_language: "en",
+  blacklisted_domains: [],
+  privacy_mode_enabled: false,
+};
+
+function mapAdapter(): KvStorage {
+  const map = new Map<string, unknown>();
+  return {
+    async get<T>(key: string) {
+      return (map.get(key) as T | undefined) ?? null;
+    },
+    async set<T>(key: string, value: T) {
+      map.set(key, value);
+    },
+    async remove(key: string) {
+      map.delete(key);
+    },
+    async keys() {
+      return [...map.keys()];
+    },
+  };
+}
+
+function fakeToast(): QuickActionToastController & { states: Array<Record<string, unknown>> } {
+  const states: Array<Record<string, unknown>> = [];
+  let generation = 0;
+  let live = 0;
+  return {
+    states,
+    begin(state) {
+      generation += 1;
+      live = generation;
+      states.push({ ...state, _gen: live });
+      return live;
+    },
+    update(token, state) {
+      if (token !== live) return; // generation guard
+      states.push({ ...state, _gen: token });
+    },
+    dismiss() {
+      live = -1;
+    },
+    isVisible: () => live > 0,
+  };
+}
+
+function makeDeps(over: Partial<Parameters<typeof createQuickActionRunner>[0]> = {}) {
+  const toast = fakeToast();
+  return {
+    toast,
+    deps: {
+      resolveTabId: vi.fn().mockResolvedValue(4242),
+      getPageContent: vi.fn().mockReturnValue(null),
+      toast,
+      notifyOffline: vi.fn(),
+      openSidePanel: vi.fn().mockResolvedValue(undefined),
+      purgeSession: vi.fn(),
+      ...over,
+    } as Parameters<typeof createQuickActionRunner>[0],
+    toastRef: toast,
+  };
+}
+
+async function readConversation(sessionId: string): Promise<ChatConversation | null> {
+  const { getStorageAdapter } = await import("@/shared/services/storageAdapter");
+  return getStorageAdapter().get<ChatConversation>(`${CHAT_KEY_PREFIX}${sessionId}`);
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  setStorageAdapter(mapAdapter());
+  getMasterEnabledMock.mockResolvedValue(true);
+  currentIdentityMock.mockResolvedValue({ userId: "u-1" });
+  tabSessionIdMock.mockResolvedValue("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+  preFlightScanMock.mockResolvedValue({ kind: "pass" });
+  const { getStorageAdapter } = await import("@/shared/services/storageAdapter");
+  void getStorageAdapter().set(STORAGE_KEYS.settings, SETTINGS);
+  // jsdom is "online" by default; each offline test overrides explicitly.
+  Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+});
+
+// ---------------------------------------------------------------------------
+// Gates
+// ---------------------------------------------------------------------------
+
+describe("quick-action gates (FE-33)", () => {
+  it("offline → the FE-17 notice, NO toast and NO stream (Spec §3.3)", async () => {
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("explain", "đoạn văn");
+
+    expect(deps.notifyOffline).toHaveBeenCalledTimes(1);
+    expect(toastRef.states).toHaveLength(0);
+    expect(streamAIMock).not.toHaveBeenCalled();
+  });
+
+  it("unauthenticated → the panel owns the login view (no toast, no stream)", async () => {
+    currentIdentityMock.mockResolvedValue(null);
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("explain", "đoạn văn");
+
+    expect(deps.openSidePanel).toHaveBeenCalledTimes(1);
+    expect(toastRef.states).toHaveLength(0);
+    expect(streamAIMock).not.toHaveBeenCalled();
+  });
+
+  it("master switch OFF → silent no-op", async () => {
+    getMasterEnabledMock.mockResolvedValue(false);
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("explain", "đoạn văn");
+    expect(toastRef.states).toHaveLength(0);
+    expect(streamAIMock).not.toHaveBeenCalled();
+  });
+
+  it("summarize without an extraction snapshot → reason toast, never blank, no stream", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("summarize", "");
+
+    expect(streamAIMock).not.toHaveBeenCalled();
+    expect(toastRef.states).toHaveLength(1);
+    expect(toastRef.states[0].status).toBe("error");
+    expect(String(toastRef.states[0].errorDetail)).toContain("trích xuất");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Happy path + recording
+// ---------------------------------------------------------------------------
+
+describe("quick-action streaming + session-chat recording", () => {
+  it("explain streams to done, records user+assistant turns with the done meta", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "conv-1", message_id: "m0" } });
+      onEvent({ type: "token", data: { content: "Kiến trúc này ", index: 0 } });
+      onEvent({ type: "token", data: { content: "gồm hai tầng.", index: 1 } });
+      onEvent({ type: "citation", data: { source_id: "p-1", text_snippet: "s", is_grounded: true, confidence: null } });
+      onEvent({
+        type: "done",
+        data: {
+          message_id: "msg-1",
+          finish_reason: "stop",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          total_tokens: 42,
+          input_tokens: 30,
+          output_tokens: 12,
+          is_grounded: true,
+          uncertainty_flag: false,
+          grounding_notes: null,
+        },
+      });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn văn cần giải thích");
+
+    // Payload: quick-action task + selection + shared session id.
+    const payload = streamAIMock.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.task).toBe("explain");
+    expect(payload.selected_text).toBe("đoạn văn cần giải thích");
+    expect(payload.reading_session_id).toBe("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(payload.conversation_id).toBeNull();
+
+    // Toast: streaming → done with the full text + feedback target.
+    const statuses = toastRef.states.map((state) => state.status);
+    expect(statuses[0]).toBe("streaming");
+    expect(statuses.at(-1)).toBe("done");
+    expect(toastRef.states.at(-1)!.text).toBe("Kiến trúc này gồm hai tầng.");
+    expect(toastRef.states.at(-1)!.messageId).toBe("msg-1");
+
+    // Session chat: user turn + assistant turn persisted, conversation id adopted.
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record).not.toBeNull();
+    expect(record!.conversationId).toBe("conv-1");
+    expect(record!.turns).toHaveLength(2);
+    expect(record!.turns[0].role).toBe("user");
+    expect(record!.turns[0].text).toContain("Giải thích");
+    const assistant = record!.turns[1];
+    expect(assistant.text).toBe("Kiến trúc này gồm hai tầng.");
+    expect(assistant.messageId).toBe("msg-1");
+    expect(assistant.citations).toHaveLength(1);
+    expect(assistant.streaming).toBe(false);
+  });
+
+  it("summarize sends the page content and no selection", async () => {
+    const { deps } = makeDeps({
+      getPageContent: vi.fn().mockReturnValue("Bài viết dài ".repeat(50)),
+    });
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockResolvedValue(undefined);
+
+    await run("summarize", "");
+
+    const payload = streamAIMock.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.task).toBe("summarize");
+    expect(payload.page_content).toBeTruthy();
+    expect(payload.selected_text).toBeUndefined();
+  });
+
+  it("translate carries the settings target language", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockResolvedValue(undefined);
+
+    await run("translate", "hello world");
+
+    const payload = streamAIMock.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.task).toBe("translate");
+    expect(payload.target_language).toBe("en");
+    expect(payload.selected_text).toBe("hello world");
+  });
+
+  it("closing the toast mid-stream does NOT cancel the recording (background-tab rule)", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    streamAIMock.mockImplementation(() => new Promise<void>((resolve) => {
+      // Resolves only when the test emits the terminal events below.
+      pendingEmit = (emit) => {
+        emit({ type: "token", data: { content: "một phần", index: 0 } });
+        emit({
+          type: "done",
+          data: {
+            message_id: "msg-2",
+            finish_reason: "stop",
+            provider: "openai",
+            model: "gpt-4o-mini",
+            total_tokens: 3,
+            input_tokens: 2,
+            output_tokens: 1,
+            is_grounded: false,
+            uncertainty_flag: false,
+            grounding_notes: null,
+          },
+        });
+        resolve();
+      };
+    }));
+
+    const pending = run("explain", "đoạn");
+    // The runner awaits several async gates before the toast opens.
+    await vi.waitFor(() => expect(toastRef.states.length).toBe(1));
+    const gen = toastRef.states[0]._gen as number;
+    toastRef.dismiss(); // user closes the toast mid-stream
+    pendingEmit!((event) => (streamAIMock.mock.calls[0][2] as (event: StreamEvent) => void)(event));
+    await pending;
+
+    // No toast updates after dismissal (stale generation)…
+    expect(toastRef.states.every((state) => (state._gen as number) === gen)).toBe(true);
+    expect(toastRef.states).toHaveLength(1);
+    // …but the turn still landed in the session chat.
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record!.turns[1].text).toBe("một phần");
+    expect(record!.turns[1].messageId).toBe("msg-2");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Error paths
+// ---------------------------------------------------------------------------
+
+describe("quick-action error paths", () => {
+  it("pre-flight sensitive block → reason toast, nothing streamed, nothing recorded", async () => {
+    preFlightScanMock.mockResolvedValue({
+      kind: "client-blocked",
+      matches: [],
+      hasEditableMatch: false,
+    });
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("explain", "key của tôi là sk-abcdefghijklmnopqrstuvwx");
+
+    expect(streamAIMock).not.toHaveBeenCalled();
+    expect(toastRef.states).toHaveLength(1);
+    expect(toastRef.states[0].status).toBe("error");
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record).toBeNull();
+  });
+
+  it("pre-flight unavailable → fail-closed with the reason toast (D3)", async () => {
+    preFlightScanMock.mockResolvedValue({ kind: "unavailable", detail: "down" });
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("explain", "văn bản bình thường");
+    expect(streamAIMock).not.toHaveBeenCalled();
+    expect(toastRef.states[0].status).toBe("error");
+  });
+
+  it("SSE error frame → partial text kept, error recorded, toast shows it", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "token", data: { content: "Phần đầu", index: 0 } });
+      onEvent({ type: "error", data: { code: "UPSTREAM_AI_ERROR", detail: "Upstream lỗi" } });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+
+    expect(toastRef.states.at(-1)!.status).toBe("error");
+    expect(toastRef.states.at(-1)!.text).toBe("Phần đầu");
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record!.turns[1].error).toEqual({ code: "UPSTREAM_AI_ERROR", detail: "Upstream lỗi" });
+    expect(record!.turns[1].text).toBe("Phần đầu");
+  });
+
+  it("session-revoked codes trigger the purge protocol mirror (VAL-07 parity)", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "error", data: { code: "USER_SUSPENDED", detail: "bị khóa" } });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+    expect(deps.purgeSession).toHaveBeenCalledWith("unauthorized");
+  });
+
+  it("handshake ApiError → error recorded + toast", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const { ApiError } = await import("@/shared/services/apiClient");
+    streamAIMock.mockRejectedValue(
+      new ApiError(409, { code: "CONVERSATION_BUSY", detail: "Đang có turn khác" }),
+    );
+
+    await run("explain", "đoạn");
+
+    expect(toastRef.states.at(-1)!.status).toBe("error");
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record!.turns[1].error).toEqual({ code: "CONVERSATION_BUSY", detail: "Đang có turn khác" });
+  });
+
+  it("Privacy Mode → ephemeral display only, NOTHING persisted (contract §2.4)", async () => {
+    const adapter = mapAdapter();
+    adapter.set(STORAGE_KEYS.settings, { ...SETTINGS, privacy_mode_enabled: true });
+    setStorageAdapter(adapter);
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "token", data: { content: "riêng tư", index: 0 } });
+      onEvent({
+        type: "done",
+        data: {
+          message_id: "msg-3",
+          finish_reason: "stop",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          total_tokens: 1,
+          input_tokens: 1,
+          output_tokens: 1,
+          is_grounded: false,
+          uncertainty_flag: false,
+          grounding_notes: null,
+        },
+      });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record).toBeNull();
+    // Privacy Mode never continues a stored conversation either.
+    expect((streamAIMock.mock.calls[0][0] as Record<string, unknown>).conversation_id).toBeNull();
+  });
+});

@@ -5,8 +5,10 @@
  * FE-07 stack:
  *  - closed Shadow DOM overlay (`<readhead-overlay-root>`, shadowRoot.ts)
  *  - SelectionWatcher (capture phase, editable/double-click/micro filters)
- *  - Floating action bubble (chips dispatch READHEAD_ACTION; the Highlight
- *    chip is handled in-page by HighlightManager — FE-19)
+ *  - Floating action bubble (FE-33: Explain/Summarize/Translate stream an
+ *    in-page TOAST; "Hỏi AI" stages the selection as the page draft and
+ *    opens the Side Panel; the Highlight chip is handled in-page by
+ *    HighlightManager — FE-19)
  *  - Hotkeys Alt+R / Ctrl+Shift+E (yield to host bindings), Escape dismiss
  * FE-08 stack:
  *  - DOMExtractor (readability + density fallback, 150-char protected gate)
@@ -56,11 +58,22 @@ import { countWords } from "@/shared/types/quiz";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
+import { mountContentToast } from "./contentToast";
+import {
+  createQuickActionRunner,
+} from "./quickActionRunner";
+import { mountQuickActionToast } from "./QuickActionToast";
 import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import {
+  createAdapterIdentityStore,
+  setIdentityStore,
+} from "@/shared/services/identity";
+import { writeDraft } from "@/shared/services/draftRecoveryService";
+import {
   hydrateI18nLanguage,
+  translate,
   watchUiLanguageStorage,
 } from "@/shared/i18n";
 import { ReadingHistoryProbe } from "./readingHistoryProbe";
@@ -456,16 +469,32 @@ async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== nul
   return cachedTabId;
 }
 
-async function dispatchAction(action: ReadHeadAction, text: string): Promise<void> {
+// ---------------------------------------------------------------------------
+// FE-33: in-page quick-action results (toast) + "Hỏi AI" panel handoff
+// ---------------------------------------------------------------------------
+
+/** Open the Side Panel for THIS tab (chat surface: Ask AI + unauth + toast). */
+async function openSidePanel(): Promise<void> {
   const tabId = await resolveTabId();
-  await sendMessage({
-    type: "READHEAD_ACTION",
-    action,
-    selectedText: text,
-    pageUrl: location.href,
-    tabId: tabId ?? -1, // FE-19/Side Panel fall back to sender.tab.id when -1
+  await sendMessage({ type: "OPEN_SIDE_PANEL", tabId: tabId ?? -1 }).catch((error: unknown) => {
+    console.warn("[ReadHead] side panel open failed", error);
   });
+}
+
+/** FE-33 runner — created once per frame in bootSurfaces (needs the overlay). */
+let runQuickAction: ((action: Exclude<ReadHeadAction, "chat">, text: string) => Promise<void>) | null =
+  null;
+
+async function dispatchAction(action: ReadHeadAction, text: string): Promise<void> {
   menu?.dismiss();
+  if (action === "chat") {
+    // FE-33: "Hỏi AI" NEVER toasts — stage the selection as the page draft
+    // (FE-17 scheme) and open the chat surface; the composer restores it.
+    if (text.trim()) void writeDraft(location.href, text, null);
+    await openSidePanel();
+    return;
+  }
+  await runQuickAction?.(action, text);
 }
 
 function showSelection(selection: SelectionInfo): void {
@@ -484,6 +513,11 @@ async function init(): Promise<void> {
   // host-document mutation (the watcher only flips the i18next instance).
   watchUiLanguageStorage();
   void hydrateI18nLanguage();
+
+  // FE-33: the content script calls the API itself (in-page toast streams),
+  // so identity MUST come from the extension's chrome.storage-backed store —
+  // window.localStorage here is the HOST PAGE's origin, never ours.
+  setIdentityStore(createAdapterIdentityStore());
 
   // FE-31: telemetry surface + Privacy-Mode gate (the build-time kill
   // switch keeps this fully inert in default deployments).
@@ -528,6 +562,31 @@ function bootSurfaces(): void {
 
   // FE-19: highlights engine — re-hydration, popover, toast, observer.
   highlightFeature = initHighlightFeature(shadow);
+
+  // FE-33: quick actions stream IN-PAGE — single-slot result toast + the
+  // FE-17 offline notice; the same turn always lands in the session chat.
+  const offlineToast = mountContentToast(shadow);
+  const quickToast = mountQuickActionToast({
+    shadow,
+    onViewInConversation: () => void openSidePanel(),
+  });
+  runQuickAction = createQuickActionRunner({
+    resolveTabId,
+    getPageContent: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
+    toast: quickToast,
+    notifyOffline: () =>
+      offlineToast.show(
+        translate("extension.toast.offlineNotice", {
+          defaultValue: "Bạn đang offline — tính năng AI cần kết nối Internet.",
+        }),
+        "info",
+      ),
+    openSidePanel: () => openSidePanel(),
+    purgeSession: (reason) => {
+      // Session-revoked error codes: mirror the panel's purge protocol.
+      void sendMessage({ type: "ACTION_PURGE_SESSION", reason }).catch(() => undefined);
+    },
+  });
 
   new SelectionWatcher(showSelection);
 

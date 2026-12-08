@@ -22,7 +22,13 @@
     "toast": {
       "streamingLabel": "Đang trả lời…",
       "close": "Đóng",
-      "viewInConversation": "Xem trong hội thoại"
+      "viewInConversation": "Xem trong hội thoại",
+      "error": "Có lỗi xảy ra",
+      "offlineNotice": "Bạn đang offline — tính năng AI cần kết nối Internet.",
+      "sensitiveBlocked": "Phát hiện nội dung nhạy cảm — yêu cầu đã bị chặn.",
+      "scanUnavailable": "Kiểm tra bảo mật tạm thời không khả dụng — yêu cầu chưa được gửi.",
+      "extractionUnavailable": "Không trích xuất được nội dung trang này.",
+      "interrupted": "Kết nối bị gián đoạn — phần đã nhận vẫn được lưu."
     },
     "highlight": {
       "privacyModeTag": "Chế độ riêng tư",
