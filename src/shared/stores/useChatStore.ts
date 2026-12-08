@@ -85,6 +85,8 @@ export interface ChatState {
   setBusyModal: (busy: ChatState["busyModal"]) => void;
   /** Rehydrate persisted conversations (panel boot). */
   hydrate: () => Promise<void>;
+  /** FE-17 session purge: clear every conversation + persisted chat key. */
+  purgeAll: () => void;
 }
 
 const INITIAL_CONVERSATION: ChatConversation = { conversationId: null, turns: [] };
@@ -240,6 +242,20 @@ export const useChatStore = create<ChatState>()((set, get) => {
     clearConversation: (sessionId) => {
       mutateConversation(sessionId, () => ({ ...INITIAL_CONVERSATION }));
       void getStorageAdapter().remove(chatKey(sessionId)).catch(() => undefined);
+    },
+
+    /**
+     * FE-17 session purge: wipe EVERY conversation (state + persisted keys)
+     * instantly — multi-account handover must not leak user A's history to
+     * user B (FR-ACC-04). Stream state is reset too (streams are aborted
+     * separately by the purge orchestrator).
+     */
+    purgeAll: () => {
+      const sessions = Object.keys(get().conversations);
+      set({ conversations: {}, runningStreams: {}, busyModal: null });
+      for (const sessionId of sessions) {
+        void getStorageAdapter().remove(chatKey(sessionId)).catch(() => undefined);
+      }
     },
 
     markStreamRunning: (sessionId, running) => {

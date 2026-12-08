@@ -30,7 +30,7 @@ export interface TabContext {
 }
 
 /** Ephemeral fields are never persisted to disk. */
-type PersistedTabContext = Omit<TabContext, "selection">;
+type PersistedTabContext = Omit<TabContext, "selection" | "draft">;
 
 export interface TabContextState extends TabContext {
   setTabContext: (context: Partial<TabContext>) => void;
@@ -71,7 +71,9 @@ export const useTabContextStore = create<TabContextState>()((set, get) => {
       pageUrl: state.pageUrl,
       pageTitle: state.pageTitle,
       article: state.article,
-      draft: state.draft,
+      // FE-17: the draft is NOT persisted here anymore — the unified
+      // draft-key scheme (draftRecoveryService, `draft_<hash(page_url)>`)
+      // owns composer persistence (TTL/LRU/quota discipline).
     };
     void getStorageAdapter().set(STORAGE_KEYS.tabContext, persisted).catch(() => undefined);
   };

@@ -68,6 +68,23 @@ export function isSessionEndedError(error: unknown): error is ApiError {
   return error instanceof ApiError && SESSION_END_CODES.has(error.code);
 }
 
+/**
+ * FE-17 session purge: an in-flight fetch registry backed by a master
+ * AbortController. `purgeInflightRequests()` aborts EVERY active api()
+ * call at once (logout handover must not leave a doomed request writing
+ * into cleared stores). Each new request gets a fresh controller signal.
+ */
+let purgeController = new AbortController();
+
+export function purgeInflightRequests(): void {
+  purgeController.abort();
+  purgeController = new AbortController();
+}
+
+function purgeSignal(): AbortSignal {
+  return purgeController.signal;
+}
+
 export function isRetryable(error: unknown): error is ApiError & { retryAfter?: number } {
   if (!(error instanceof ApiError)) return false;
   return (
@@ -127,8 +144,16 @@ async function request(
 
   let response: Response;
   try {
+    // FE-17: bind the master purge signal so a session purge aborts every
+    // in-flight call. Caller-supplied signals combine with it (Chrome ≥116).
+    const callerSignal = init.signal;
+    const signal =
+      typeof AbortSignal.any === "function"
+        ? AbortSignal.any([callerSignal, purgeSignal()].filter(Boolean) as AbortSignal[])
+        : (callerSignal ?? purgeSignal());
     response = await fetch(buildUrl(origin, path, query), {
       ...init,
+      signal,
       headers,
       body: json === undefined ? undefined : JSON.stringify(json),
       credentials: "omit",

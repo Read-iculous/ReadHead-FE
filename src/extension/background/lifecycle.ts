@@ -156,5 +156,19 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
         .catch(() => undefined); // panel closed → nobody is listening
       return message.tabId;
     },
+    /**
+     * FE-17 master purge: relay the purge broadcast to every open tab's
+     * content scripts (the panel/popup already received it via runtime
+     * messaging). Best-effort — tabs without a listener are skipped.
+     */
+    ACTION_PURGE_SESSION: async () => {
+      const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
+      await Promise.allSettled(
+        tabs
+          .filter((tab) => tab.id !== undefined)
+          .map((tab) => sendToTab(tab.id as number, { type: "ACTION_PURGE_SESSION", reason: "logout" })),
+      );
+      return true;
+    },
   };
 }

@@ -328,7 +328,7 @@ describe("useTabContextStore — per-tab isolation & persistence (FE-05)", () =>
     useTabContextStore.setState({ ...useTabContextStore.getState(), tabId: null });
   });
 
-  it("persists draft + context but never the ephemeral selection", async () => {
+  it("persists context but NEVER the draft (FE-17: unified draft-key scheme owns it)", async () => {
     useTabContextStore.getState().switchTab({
       tabId: 42,
       pageUrl: "https://example.com/a",
@@ -339,7 +339,10 @@ describe("useTabContextStore — per-tab isolation & persistence (FE-05)", () =>
     useTabContextStore.getState().setSelection("đoạn đang chọn");
 
     const persisted = await getStorageAdapter().get<Record<string, unknown>>(STORAGE_KEYS.tabContext);
-    expect(persisted).toMatchObject({ tabId: 42, draft: "Bản nháp của tôi" });
+    // FE-17: the draft moved to `draft_<hash(page_url)>` (draftRecoveryService,
+    // known-issues §8) — the tab context stores neither draft nor selection.
+    expect(persisted).toMatchObject({ tabId: 42 });
+    expect(persisted).not.toHaveProperty("draft");
     expect(persisted).not.toHaveProperty("selection");
   });
 
@@ -357,13 +360,15 @@ describe("useTabContextStore — per-tab isolation & persistence (FE-05)", () =>
     expect(state.readingSessionId).toBeNull();
   });
 
-  it("hydrate restores persisted context with a cleared selection", async () => {
+  it("hydrate restores persisted context with a cleared selection (draft stays in-memory)", async () => {
     useTabContextStore.getState().switchTab({ tabId: 7, pageUrl: "https://c.com", draft: "giữ lại" });
     await useTabContextStore.getState().hydrate();
 
     const state = useTabContextStore.getState();
     expect(state.tabId).toBe(7);
-    expect(state.draft).toBe("giữ lại");
+    // FE-17: the draft is not persisted here anymore — hydration resets it to
+    // the in-memory default; the draftRecoveryService restores it per page.
+    expect(state.draft).toBe("");
     expect(state.selection).toBeNull();
   });
 

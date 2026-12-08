@@ -29,6 +29,14 @@ export const STORAGE_KEYS = {
    * NOT part of the BE-synced `Settings` — it is per-device by definition.
    */
   masterEnabled: "readhead_master_enabled",
+  /**
+   * FE-17 per-page prompt drafts: `readhead_draft.<hash(page_url)>` — the
+   * unified draft-key scheme (known-issues §8): the key derives from the
+   * page_url ONLY so a draft survives Ctrl+Shift+T closed-tab restore (a
+   * restored tab mints a NEW reading_session_id); the session id lives
+   * INSIDE the draft value, never in the key.
+   */
+  draftPrefix: "readhead_draft.",
 } as const;
 
 export interface KvStorage {

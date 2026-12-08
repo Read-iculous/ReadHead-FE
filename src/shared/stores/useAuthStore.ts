@@ -12,6 +12,7 @@
 import { create } from "zustand";
 import type { User } from "@/shared/types/auth";
 import { api } from "@/shared/services/apiClient";
+import { purgeSessionEverywhere } from "@/shared/services/sessionPurgeService";
 import {
   currentIdentity,
   getIdentityStore,
@@ -87,6 +88,10 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
   logout: async () => {
     await getIdentityStore().clear();
     set({ identity: null, user: null, isAuthenticated: false });
+    // FE-17: full local purge + broadcast — user B must never see user A's
+    // drafts, cached articles or conversations (FR-ACC-04). Identity is
+    // already cleared above; the purge handles everything else.
+    await purgeSessionEverywhere("logout");
   },
 }));
 

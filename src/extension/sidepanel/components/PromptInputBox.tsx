@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { Eye, Send } from "lucide-react";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { MAX_USER_PROMPT_CHARS } from "@/extension/sidepanel/streamRunner";
+import { deleteDraft, scheduleDraftSave } from "@/shared/services/draftRecoveryService";
 
 export const ASK_ABOUT_PAGE_PROMPT = "Giải thích nội dung trang này";
 
@@ -21,6 +22,8 @@ export function PromptInputBox(props: {
   const draft = useTabContextStore((state) => state.draft);
   const setDraft = useTabContextStore((state) => state.setDraft);
   const composerFocus = useTabContextStore((state) => state.composerFocus);
+  const pageUrl = useTabContextStore((state) => state.pageUrl);
+  const readingSessionId = useTabContextStore((state) => state.readingSessionId);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-resize (jsdom reports 0 — real Chrome drives the growth).
@@ -30,6 +33,16 @@ export function PromptInputBox(props: {
     node.style.height = "auto";
     node.style.height = `${Math.min(120, Math.max(38, node.scrollHeight))}px`;
   }, [draft]);
+
+  // FE-17 continuous autosave: every keystroke re-arms a 300ms debounced
+  // write under `draft_<hash(page_url)>` (unified scheme — survives closed-
+  // tab restore and browser relaunch). No-op when no page context exists.
+  useEffect(() => {
+    if (!pageUrl) return;
+    if (draft === "") return; // emptying is handled by submit/clear deletes
+    scheduleDraftSave(pageUrl, draft, readingSessionId);
+    return () => undefined;
+  }, [draft, pageUrl, readingSessionId]);
 
   // FE-16 "Edit & Remove": focus the composer and select the flagged range
   // so the offending tokens are highlighted for easy deletion (draft intact).
@@ -48,7 +61,9 @@ export function PromptInputBox(props: {
     if (!text || disabled) return;
     onSubmit(text);
     void setDraft("");
-  }, [draft, disabled, onSubmit, setDraft]);
+    // FE-17: the draft was consumed by the send — remove the saved copy.
+    if (pageUrl) void deleteDraft(pageUrl);
+  }, [draft, disabled, onSubmit, setDraft, pageUrl]);
 
   return (
     <div

@@ -30,6 +30,10 @@ import { SensitiveDataModal } from "@/shared/components/SensitiveDataModal";
 import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { runTurn, stopAllStreams, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
+import { initNetworkMonitor } from "@/shared/services/networkMonitor";
+import { loadDraft } from "@/shared/services/draftRecoveryService";
+import { purgeLocalSessionData } from "@/shared/services/sessionPurgeService";
+import { useNetworkStore } from "@/shared/stores/useNetworkStore";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
@@ -57,6 +61,41 @@ export function SidePanelApp() {
   const coordinatorRef = useRef<TabIsolationCoordinator | null>(null);
   /** FE-15/FE-41: device-local master switch (popup). Default ON. */
   const [masterEnabled, setMasterEnabled] = useState(true);
+  /**
+   * FE-17 draft recovery banner: set after an async restore attempt for the
+   * active page (saved timestamp / expired-clearance indicator).
+   */
+  const [draftRecovery, setDraftRecovery] = useState<{ savedAt: number; cleared: boolean } | null>(
+    null,
+  );
+
+  // FE-17: connectivity monitor (green toast on reconnect; the panel NEVER
+  // auto-resubmits pending prompts — FR-ERR-04 discipline).
+  useEffect(() => initNetworkMonitor(), []);
+
+  // FE-17: restore the page-keyed draft whenever the reading context changes
+  // (tab switch, Ctrl+Shift+T restore, browser relaunch). The restore runs
+  // BEFORE the user can type again (activation → effect → setDraft).
+  useEffect(() => {
+    const url = view?.pageUrl;
+    let cancelled = false;
+    void (async () => {
+      if (!url) return;
+      const result = await loadDraft(url);
+      if (cancelled) return;
+      useTabContextStore.getState().setDraft(result.record?.draft ?? "");
+      setDraftRecovery(
+        result.record
+          ? { savedAt: result.record.saved_at, cleared: false }
+          : result.cleared === "expired"
+            ? { savedAt: 0, cleared: true }
+            : null,
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [view?.pageUrl]);
 
   // Master switch: OFF aborts every running stream immediately (no replay,
   // FR-ERR-04) and blocks the composer; ON restores normal input. The
@@ -120,6 +159,12 @@ export function SidePanelApp() {
           open: true,
           token: prev.tabId === message.tabId && prev.open ? prev.token : prev.token + 1,
         }));
+      }
+      // FE-17: another surface ran the master purge (popup logout, 401 in a
+      // content-adjacent context) — mirror it locally; the sign-in view
+      // renders because the auth store is wiped by the originating surface.
+      if (message.type === "ACTION_PURGE_SESSION") {
+        void purgeLocalSessionData(message.reason);
       }
     });
 
@@ -310,6 +355,17 @@ export function SidePanelApp() {
                 để tiếp tục.
               </div>
             )}
+            {draftRecovery && (
+              <div
+                data-rh-draft-recovery=""
+                role="status"
+                className="border-b border-border bg-muted/40 px-3 py-1.5 text-[10px] text-muted-foreground"
+              >
+                {draftRecovery.cleared
+                  ? "Bản nháp cũ trên trang này đã hết hạn (30 ngày) và được dọn."
+                  : `Đã khôi phục bản nháp chưa gửi · lưu ${new Date(draftRecovery.savedAt).toLocaleString("vi-VN")}`}
+              </div>
+            )}
             <ChatTimeline
               sessionId={view.readingSessionId}
               tabId={view.tabId}
@@ -326,7 +382,47 @@ export function SidePanelApp() {
       </main>
 
       <ConversationBusyModal />
+      <ReconnectToast />
       <PreflightBlockOverlay />
+    </div>
+  );
+}
+
+/**
+ * FE-17 green toast on reconnect ("Internet connection restored"). Shows
+ * once per offline→online transition for 4s. NO auto-retry lives here or
+ * anywhere downstream (FR-ERR-04): the user re-sends manually.
+ */
+function ReconnectToast() {
+  const lastReconnectAt = useNetworkStore((state) => state.lastReconnectAt);
+  const [visible, setVisible] = useState(false);
+  const seenRef = useRef(0);
+
+  useEffect(() => {
+    if (lastReconnectAt === 0 || lastReconnectAt === seenRef.current) return;
+    let cancelled = false;
+    void (async () => {
+      await Promise.resolve(); // async boundary — see lint discipline
+      if (cancelled) return;
+      seenRef.current = lastReconnectAt;
+      setVisible(true);
+      setTimeout(() => {
+        if (!cancelled) setVisible(false);
+      }, 4000);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lastReconnectAt]);
+
+  if (!visible) return null;
+  return (
+    <div
+      data-rh-reconnect-toast=""
+      role="status"
+      className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-medium text-emerald-700 shadow-md"
+    >
+      Đã kết nối lại Internet — bản nháp vẫn còn, hãy bấm Gửi khi sẵn sàng.
     </div>
   );
 }

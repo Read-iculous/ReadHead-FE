@@ -542,6 +542,21 @@ function bootSurfaces(): void {
     SCROLL_TO_CITATION: async (message) => {
       return scrollToCitation(message.sourceId, message.snippet);
     },
+    // FE-17 master purge: wipe this frame's per-user session state (dwell
+    // tracker + dismissal cooldowns). Device-scoped surfaces stay.
+    ACTION_PURGE_SESSION: async () => {
+      tracker?.stop();
+      tracker = null;
+      chip?.dismiss();
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.session) {
+          await chrome.storage.session.remove("readhead_proactive_state");
+        }
+      } catch {
+        // Best-effort — the panel/popup run the authoritative purge.
+      }
+      return true;
+    },
   });
   void extractAndBroadcast();
 

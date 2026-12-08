@@ -63,7 +63,11 @@ export type ExtensionMessage =
   | { type: "OPEN_QUIZ_PANEL"; tabId: number }
   // Background → Side Panel (FE-13): relay of OPEN_QUIZ_PANEL after the
   // panel-open attempt; the panel opens the quiz card and auto-generates.
-  | { type: "QUIZ_OPEN_REQUESTED"; tabId: number };
+  | { type: "QUIZ_OPEN_REQUESTED"; tabId: number }
+  // FE-17 master purge: any surface → background → broadcast to ALL other
+  // surfaces (Side Panel, popup, content scripts) to wipe per-user local
+  // state instantly (multi-account handover, FR-ACC-04).
+  | { type: "ACTION_PURGE_SESSION"; reason: "logout" | "unauthorized" | "password-reset" };
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   if (!value || typeof value !== "object" || !("type" in value)) return false;
@@ -78,7 +82,8 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "SCROLL_TO_CITATION" ||
     type === "GET_TAB_INFO" ||
     type === "OPEN_QUIZ_PANEL" ||
-    type === "QUIZ_OPEN_REQUESTED"
+    type === "QUIZ_OPEN_REQUESTED" ||
+    type === "ACTION_PURGE_SESSION"
   );
 }
 
