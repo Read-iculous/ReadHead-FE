@@ -25,6 +25,7 @@ import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
 import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
 import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
+import { QuizCard } from "@/extension/sidepanel/components/QuizCard";
 import { runTurn, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
@@ -38,6 +39,18 @@ export function SidePanelApp() {
   const [needsConnection, setNeedsConnection] = useState(false);
   const [view, setView] = useState<TabView | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
+  /**
+   * FE-13 quiz-card UI state, bound to a TAB ID (not derived-and-reset via
+   * an effect): `quizOpen` is true only while the bound tab is on screen,
+   * so switching tabs auto-hides the card with zero cascading setState.
+   * `token` > 0 marks a completion-prompt request — the freshly mounted
+   * QuizCard consumes it to auto-generate once (cache restore wins first).
+   */
+  const [quizUi, setQuizUi] = useState<{ tabId: number | null; open: boolean; token: number }>({
+    tabId: null,
+    open: false,
+    token: 0,
+  });
   const coordinatorRef = useRef<TabIsolationCoordinator | null>(null);
 
   // Boot: storage-first identity read (instant), then server revalidation
@@ -68,9 +81,22 @@ export function SidePanelApp() {
     coordinatorRef.current = coordinator;
 
     const off = onExtensionMessage((message) => {
-      if (message.type !== "TAB_CONTEXT_SWITCHED") return;
-      const { tabId, url, title } = message.context;
-      void coordinator.activate(tabId, url, title);
+      if (message.type === "TAB_CONTEXT_SWITCHED") {
+        const { tabId, url, title } = message.context;
+        void coordinator.activate(tabId, url, title);
+        return;
+      }
+      // FE-13: in-page completion prompt → open the quiz card for THIS tab.
+      // Binding by tabId (not the current view) makes the pre-activation
+      // race — a prompt opening a CLOSED panel — just work: the card
+      // appears as soon as that tab's view activates.
+      if (message.type === "QUIZ_OPEN_REQUESTED") {
+        setQuizUi((prev) => ({
+          tabId: message.tabId,
+          open: true,
+          token: prev.tabId === message.tabId && prev.open ? prev.token : prev.token + 1,
+        }));
+      }
     });
 
     const onRemoved = (tabId: number): void => {
@@ -113,6 +139,23 @@ export function SidePanelApp() {
   const activeModelModel = useActiveModelStore((state) => state.model);
   const article = useTabContextStore((state) => state.article);
   const runningStreams = useChatStore((state) => state.runningStreams);
+
+  // FE-13: quiz card is open only while its bound tab is on screen; the
+  // header toggle is explicit and NEVER auto-generates (token reset to 0).
+  const quizOpen = quizUi.open && quizUi.tabId !== null && quizUi.tabId === view?.tabId;
+
+  const handleQuizToggle = useCallback(() => {
+    const current = coordinatorRef.current?.view;
+    if (!current) return;
+    setQuizUi((prev) => {
+      const sameTab = prev.tabId === current.tabId;
+      return {
+        tabId: current.tabId,
+        open: sameTab ? !prev.open : true,
+        token: 0,
+      };
+    });
+  }, []);
 
   // ADR-15 badge: a stream runs for a session that is NOT on screen.
   const streamingInBackground = useMemo(() => {
@@ -209,6 +252,7 @@ export function SidePanelApp() {
         online={online}
         authed={authed}
         onClear={handleClear}
+        onQuizToggle={view ? handleQuizToggle : undefined}
         streamingInBackground={streamingInBackground}
         onStop={activeStreamForView ? () => stopStream(view!.readingSessionId) : undefined}
       />
@@ -218,7 +262,18 @@ export function SidePanelApp() {
         session change — no state can leak between tabs.
       */}
       <main key={view?.readingSessionId ?? "none"} data-reading-session={view?.readingSessionId} className="flex min-h-0 flex-1 flex-col">
-        {view && (
+        {view && quizOpen && (
+          <QuizCard
+            tabId={view.tabId}
+            readingSessionId={view.readingSessionId}
+            pageUrl={view.pageUrl}
+            pageTitle={view.pageTitle}
+            pageText={article?.textContent ?? null}
+            generateToken={quizOpen ? quizUi.token : 0}
+            onClose={handleQuizToggle}
+          />
+        )}
+        {view && !quizOpen && (
           <>
             <ChatTimeline
               sessionId={view.readingSessionId}

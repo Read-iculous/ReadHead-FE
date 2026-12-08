@@ -57,7 +57,13 @@ export type ExtensionMessage =
   | { type: "SCROLL_TO_CITATION"; sourceId: string; snippet: string }
   // Any content script → background: asks for its own tab id (content
   // scripts cannot read it directly; the reply comes from sender.tab.id).
-  | { type: "GET_TAB_INFO" };
+  | { type: "GET_TAB_INFO" }
+  // Content script → background (FE-13): the in-page completion prompt was
+  // clicked — open the Side Panel and ask it to show the quiz card.
+  | { type: "OPEN_QUIZ_PANEL"; tabId: number }
+  // Background → Side Panel (FE-13): relay of OPEN_QUIZ_PANEL after the
+  // panel-open attempt; the panel opens the quiz card and auto-generates.
+  | { type: "QUIZ_OPEN_REQUESTED"; tabId: number };
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   if (!value || typeof value !== "object" || !("type" in value)) return false;
@@ -70,7 +76,9 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "TAB_CONTEXT_SWITCHED" ||
     type === "EXTRACT_PAGE_CONTENT" ||
     type === "SCROLL_TO_CITATION" ||
-    type === "GET_TAB_INFO"
+    type === "GET_TAB_INFO" ||
+    type === "OPEN_QUIZ_PANEL" ||
+    type === "QUIZ_OPEN_REQUESTED"
   );
 }
 

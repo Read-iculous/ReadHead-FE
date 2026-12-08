@@ -46,6 +46,8 @@ import { DwellTracker, type DwellPersistence, type DwellTick } from "./DwellTrac
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { scrollToCitation } from "./citationScroll";
+import { mountQuizCompletionPrompt } from "./quizCompletionPrompt";
+import { countWords } from "@/shared/types/quiz";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
@@ -62,6 +64,8 @@ let menu: FloatingMenuController | null = null;
 let cachedTabId: number | null = null;
 /** Last good extraction — re-broadcast on EXTRACT_PAGE_CONTENT requests. */
 let cachedExtraction: ExtractionOutcome | null = null;
+/** FE-13: bottom-of-article quiz completion prompt (one per article). */
+let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
 
 // ---------------------------------------------------------------------------
 // FE-09: accessibility rendering (local-first, storage-event driven)
@@ -273,9 +277,34 @@ function startDwellTracking(): void {
   void refreshProactiveGate();
 }
 
+/**
+ * FE-13: bottom-of-article quiz completion prompt. Gated on the cached
+ * extraction (≥ 300 words); clicking asks the worker to open the Side Panel
+ * and show the quiz card. Top frames only — iframe frames never prompt.
+ */
+function startQuizPrompt(): void {
+  if (window.top !== window.self) return; // iframes don't host the overlay
+  const { shadow } = attachOverlay();
+  quizPrompt = mountQuizCompletionPrompt({
+    host: shadow,
+    getUrl: () => location.href,
+    getWordCount: () => {
+      const outcome = cachedExtraction;
+      return outcome?.ok ? countWords(outcome.article.textContent) : 0;
+    },
+    onRequestQuiz: () => {
+      void (async () => {
+        const tabId = await resolveTabId();
+        await sendMessage({ type: "OPEN_QUIZ_PANEL", tabId: tabId ?? -1 });
+      })().catch((error) => console.warn("[ReadHead] quiz prompt dispatch failed", error));
+    },
+  });
+  // Evaluate once after the initial extraction lands (async).
+  setTimeout(() => quizPrompt?.evaluate(), 1500);
+}
+
 /** Ask the worker for this frame's tab id (content scripts can't read it). */
-async function resolveTabId(): Promise<number | null> {
-  if (cachedTabId !== null) return cachedTabId;
+async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== null) return cachedTabId;
   try {
     const envelope = await sendMessage<{ ok: boolean; value?: number | null }>({
       type: "GET_TAB_INFO",
@@ -361,6 +390,8 @@ function init(): void {
       // the per-article hint cap resets.
       chip?.hide();
       tracker?.resetForNavigation(url);
+      // FE-13: a new article becomes eligible for the completion prompt again.
+      quizPrompt?.resetForNavigation(url);
       void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url, title: document.title || null });
       void extractAndBroadcast();
     },
@@ -392,6 +423,9 @@ function init(): void {
 
   // FE-10: dwell tracker + proactive hint chip (gated, silent-fail).
   startDwellTracking();
+
+  // FE-13: bottom-of-article quiz completion prompt.
+  startQuizPrompt();
 
   window.addEventListener("blur", () => menu?.dismiss(), true);
 

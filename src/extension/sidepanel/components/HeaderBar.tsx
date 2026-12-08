@@ -3,7 +3,7 @@
  * selector and the clear-conversation button. Per ADR-15 the panel may show
  * a "streaming in background tab" badge here later (FE-12 owns streams).
  */
-import { Globe, RotateCcw, Square } from "lucide-react";
+import { BookOpenCheck, Globe, RotateCcw, Square } from "lucide-react";
 import type { TabView } from "@/extension/sidepanel/tabIsolation";
 import { ModelSelector } from "./ModelSelector";
 
@@ -28,12 +28,14 @@ export function HeaderBar(props: {
   online: boolean;
   authed: boolean;
   onClear: () => void;
+  /** FE-13: toggles the quiz card ("Test Comprehension" quick action). */
+  onQuizToggle?: () => void;
   /** A stream is running in a NON-active tab (ADR-15 badge). */
   streamingInBackground?: boolean;
   /** Explicit Stop for the ACTIVE tab's stream (the only client abort). */
   onStop?: () => void;
 }) {
-  const { view, online, authed, onClear, streamingInBackground, onStop } = props;
+  const { view, online, authed, onClear, onQuizToggle, streamingInBackground, onStop } = props;
   const status: ConnectionStatus = !online ? "offline" : authed ? "connected" : "signed-out";
 
   return (
@@ -134,6 +136,31 @@ export function HeaderBar(props: {
           </span>
         )}
         <ModelSelector />
+        {onQuizToggle && (
+          <button
+            type="button"
+            aria-label="Kiểm tra độ hiểu bài"
+            title="Kiểm tra độ hiểu bài (Test Comprehension)"
+            data-rh-quiz-trigger=""
+            onClick={onQuizToggle}
+            disabled={!view}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              padding: "6px 8px",
+              borderRadius: 8,
+              border: "1px solid hsl(var(--rh-border))",
+              backgroundColor: "transparent",
+              color: "hsl(var(--rh-foreground))",
+              fontSize: 11,
+              cursor: view ? "pointer" : "not-allowed",
+            }}
+          >
+            <BookOpenCheck size={12} aria-hidden />
+            Kiểm tra
+          </button>
+        )}
         {onStop && (
           <button
             type="button"

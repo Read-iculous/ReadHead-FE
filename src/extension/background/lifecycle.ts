@@ -138,5 +138,23 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
     },
     /** Content scripts cannot read their own tab id — echo sender.tab.id. */
     GET_TAB_INFO: async (_message, sender) => sender.tab?.id ?? null,
+    /**
+     * FE-13: in-page completion prompt click → open the Side Panel (the
+     * content-script click gesture is forwarded by Chrome 120+) and tell the
+     * panel to show the quiz card. The broadcast is best-effort: when the
+     * panel is closed and the open attempt fails, no quiz UI can render —
+     * the failure is logged, never thrown.
+     */
+    OPEN_QUIZ_PANEL: async (message) => {
+      try {
+        await chrome.sidePanel.open({ tabId: message.tabId });
+      } catch (error) {
+        console.warn("[ReadHead] sidePanel.open failed for quiz prompt", error);
+      }
+      void chrome.runtime
+        .sendMessage({ type: "QUIZ_OPEN_REQUESTED", tabId: message.tabId })
+        .catch(() => undefined); // panel closed → nobody is listening
+      return message.tabId;
+    },
   };
 }

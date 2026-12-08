@@ -187,3 +187,25 @@ export function getStorageAdapter(): KvStorage {
 export function setStorageAdapter(adapter: KvStorage): void {
   defaultAdapter = adapter;
 }
+
+// ---------------------------------------------------------------------------
+// Session-scoped adapter (FE-13 quiz cache — dies with the browser session)
+// ---------------------------------------------------------------------------
+
+let sessionAdapter: KvStorage | null = null;
+
+/**
+ * `chrome.storage.session` in the extension (the panel is a trusted context
+ * and FE-10 already opened TRUSTED_AND_UNTRUSTED_CONTEXTS for content
+ * scripts); `sessionStorage` fallback for web/preview/tests.
+ */
+export function getSessionStorageAdapter(): KvStorage {
+  if (!sessionAdapter) {
+    if (isChromeExtensionEnvironment() && chrome.storage?.session) {
+      sessionAdapter = createChromeStorageAdapter(chrome.storage.session);
+    } else {
+      sessionAdapter = createWebStorageAdapter(window.sessionStorage);
+    }
+  }
+  return sessionAdapter;
+}
