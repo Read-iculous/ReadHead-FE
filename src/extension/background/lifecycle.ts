@@ -10,6 +10,7 @@
  */
 import { sendToTab } from "./messageBus";
 import type { MessageHandlers } from "./messageBus";
+import { handleReadingDwellTick } from "./readingHistoryRecorder";
 
 /** Schemes a content script can never be injected into. */
 export function isInjectableUrl(url: string | undefined): boolean {
@@ -138,6 +139,24 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
     },
     /** Content scripts cannot read their own tab id — echo sender.tab.id. */
     GET_TAB_INFO: async (_message, sender) => sender.tab?.id ?? null,
+    /**
+     * FE-29: content-side visible-dwell delta → the reading history
+     * recorder (background-owned accumulation + fire-and-forget POST).
+     * Sender is validated top-frame http(s) — iframe frames never report
+     * and foreign senders are dropped, mirroring the backup guard.
+     */
+    READING_DWELL_TICK: async (message, sender) => {
+      if (
+        sender.id !== chrome.runtime.id ||
+        sender.frameId !== 0 ||
+        sender.tab?.id === undefined ||
+        !/^https?:\/\//.test(sender.url ?? "")
+      ) {
+        return null;
+      }
+      await handleReadingDwellTick({ ...message, tabId: sender.tab.id });
+      return null;
+    },
     /**
      * FE-13: in-page completion prompt click → open the Side Panel (the
      * content-script click gesture is forwarded by Chrome 120+) and tell the

@@ -67,7 +67,22 @@ export type ExtensionMessage =
   // FE-17 master purge: any surface → background → broadcast to ALL other
   // surfaces (Side Panel, popup, content scripts) to wipe per-user local
   // state instantly (multi-account handover, FR-ACC-04).
-  | { type: "ACTION_PURGE_SESSION"; reason: "logout" | "unauthorized" | "password-reset" };
+  | { type: "ACTION_PURGE_SESSION"; reason: "logout" | "unauthorized" | "password-reset" }
+  // FE-29 reading history: content script → background visible-dwell delta.
+  // The content script measures (never calls the network); the background
+  // accumulates per tab+URL and owns the single fire-and-forget
+  // `POST /reading/history`. `seconds` is an integer delta (1..120)
+  // accumulated while the page was visible AND the reader active;
+  // `flush: true` marks the final signal for the page (pagehide /
+  // visibility→hidden / SPA URL change).
+  | {
+      type: "READING_DWELL_TICK";
+      tabId: number;
+      url: string;
+      title: string | null;
+      seconds: number;
+      flush: boolean;
+    };
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   if (!value || typeof value !== "object" || !("type" in value)) return false;
@@ -83,7 +98,8 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "GET_TAB_INFO" ||
     type === "OPEN_QUIZ_PANEL" ||
     type === "QUIZ_OPEN_REQUESTED" ||
-    type === "ACTION_PURGE_SESSION"
+    type === "ACTION_PURGE_SESSION" ||
+    type === "READING_DWELL_TICK"
   );
 }
 

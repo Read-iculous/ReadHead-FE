@@ -54,6 +54,7 @@ import { mountFloatingMenu, type FloatingMenuController } from "./FloatingAction
 import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
+import { ReadingHistoryProbe } from "./readingHistoryProbe";
 import type { ExtractedArticle } from "./DOMExtractor";
 import type { ReadHeadAction } from "@/shared/types/messages";
 
@@ -390,6 +391,22 @@ function ensureDwellTracker(): void {
 }
 
 /**
+ * FE-29: reading-history dwell probe — measures visible dwell locally and
+ * forwards deltas to the background worker (the ONLY network actor). Top
+ * frames only; the FE-41 master + FE-16 domain gates are re-checked every
+ * tick, so toggles pause accumulation without any teardown. Runs once per
+ * boot — the gate pattern keeps it consistent with the backup build.
+ */
+function startReadingHistoryProbe(): void {
+  if (window.top !== window) return; // iframe frames never report
+  const probe = new ReadingHistoryProbe({
+    active: extensionActive,
+    resolveTabId: async () => (await sendMessage<number | null>({ type: "GET_TAB_INFO" })) ?? -1,
+  });
+  probe.start();
+}
+
+/**
  * FE-13: bottom-of-article quiz completion prompt. Gated on the cached
  * extraction (≥ 300 words); clicking asks the worker to open the Side Panel
  * and show the quiz card. Top frames only — iframe frames never prompt.
@@ -492,6 +509,8 @@ function bootSurfaces(): void {
   highlightFeature = initHighlightFeature(shadow);
 
   new SelectionWatcher(showSelection);
+
+  startReadingHistoryProbe();
 
   // Hotkeys (Alt+R / Ctrl+Shift+E): single-word selections included — the
   // double-click suppression only applies to pointer-invoked bubbles.

@@ -26,6 +26,7 @@ export function eventEmitter<T extends unknown[]>() {
 export function createChromeMock() {
   const messageListeners: MessageListener[] = [];
   const sessionStore = new Map<string, unknown>();
+  const localStore = new Map<string, unknown>();
 
   const chromeMock = {
     runtime: {
@@ -77,9 +78,15 @@ export function createChromeMock() {
         }),
       },
       local: {
-        get: vi.fn(async () => ({})),
-        set: vi.fn(async () => undefined),
-        remove: vi.fn(async () => undefined),
+        get: vi.fn(async (key: string) =>
+          localStore.has(key) ? { [key]: localStore.get(key) } : {},
+        ),
+        set: vi.fn(async (items: Record<string, unknown>) => {
+          for (const [k, v] of Object.entries(items)) localStore.set(k, v);
+        }),
+        remove: vi.fn(async (key: string) => {
+          localStore.delete(key);
+        }),
       },
     },
     scripting: { executeScript: vi.fn() },

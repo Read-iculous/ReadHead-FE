@@ -25,6 +25,7 @@ import {
 import { registerMessageBus } from "./messageBus";
 import { registerTabTracker } from "./tabTracker";
 import { initDomainGate } from "./domainGate";
+import { initReadingHistoryRecorder } from "./readingHistoryRecorder";
 
 // Message bus: discriminator router shared by content scripts, Side Panel
 // and the popup. Unknown types are dropped, never thrown.
@@ -39,6 +40,9 @@ registerTabTracker();
 
 // FE-16: blacklisted-domain toolbar badge (⊘ graying) per tab.
 initDomainGate();
+
+// FE-29: reading-history dwell aggregation (boot retry queue drained first).
+initReadingHistoryRecorder();
 
 // Auxiliary Side Panel openers + background-sync alarm handler.
 ensureContextMenus();
