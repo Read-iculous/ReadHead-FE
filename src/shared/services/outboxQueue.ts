@@ -76,7 +76,9 @@ export async function enqueue(mutation: SyncMutation): Promise<OutboxItem> {
     queued_at: Date.now(),
   };
   if (mutation.action === "create") delete item.base_version; // never attach (BE §2.7)
-  await store.put(item, nextId);
+  // The store uses IN-LINE keys (`keyPath: "id"`): `put(value, key)` throws a
+  // DataError there — the item carries its own id, so always key-less put.
+  await store.put(item);
   notifyCount(items.length + 1);
   return item;
 }

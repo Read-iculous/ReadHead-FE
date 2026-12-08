@@ -165,7 +165,21 @@ export function SidePanelApp() {
 
   // Tab isolation wiring — one coordinator for the panel lifetime.
   useEffect(() => {
-    const coordinator = new TabIsolationCoordinator({ onActivate: setView });
+    const coordinator = new TabIsolationCoordinator({
+      onActivate: (view) => {
+        setView(view);
+        // FE-05/FE-17: mirror the activated view into the tab-context store —
+        // the composer's draft autosave keys on the STORE's pageUrl/session,
+        // so an activation that never reaches the store silently disables
+        // `readhead_draft.<hash(page_url)>` persistence.
+        void useTabContextStore.getState().switchTab({
+          tabId: view.tabId,
+          readingSessionId: view.readingSessionId,
+          pageUrl: view.pageUrl,
+          pageTitle: view.pageTitle,
+        });
+      },
+    });
     coordinatorRef.current = coordinator;
 
     const off = onExtensionMessage((message) => {
