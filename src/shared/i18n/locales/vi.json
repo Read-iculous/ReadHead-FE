@@ -1,0 +1,226 @@
+{
+  "extension": {
+    "popup": {
+      "masterOn": "Đang bật",
+      "masterOff": "Đang tắt",
+      "masterSubline": "ReadHead trên máy này",
+      "masterStatusOn": "Đang hoạt động",
+      "masterStatusOff": "Đã tắt trên thiết bị này",
+      "goToPortal": "Đi tới trang chủ",
+      "brand": "ReadHead"
+    },
+    "bubble": {
+      "explain": "Giải thích",
+      "summarize": "Tóm tắt",
+      "translate": "Dịch",
+      "chat": "Hỏi AI",
+      "highlight": "Đánh dấu",
+      "simplify": "Giải thích đoạn này đơn giản hơn?",
+      "selectionTruncated": "Vùng chọn được cắt còn 10 KB",
+      "dismiss": "Bỏ qua"
+    },
+    "toast": {
+      "streamingLabel": "Đang trả lời…",
+      "close": "Đóng",
+      "viewInConversation": "Xem trong hội thoại"
+    },
+    "highlight": {
+      "privacyModeTag": "Chế độ riêng tư",
+      "noLongerOnPage": "Đánh dấu không còn trên trang",
+      "colorLabel": "Màu",
+      "noteLabel": "Ghi chú",
+      "notePlaceholder": "Thêm ghi chú cho đánh dấu…",
+      "save": "Lưu",
+      "delete": "Xóa đánh dấu",
+      "limitReached": "Đã đạt giới hạn đánh dấu (200 mỗi trang)"
+    },
+    "onboarding": {
+      "brand": "READHEAD",
+      "stepperLabel": "Tiến trình thiết lập",
+      "stepProfile": "Hồ sơ",
+      "stepRecovery": "Mã khôi phục",
+      "stepDone": "Hoàn tất",
+      "title": "Thiết lập ReadHead",
+      "intro": "ReadHead chạy trên máy chủ chung: mỗi người một hồ sơ riêng, không cần mật khẩu.",
+      "modeNew": "Người dùng mới",
+      "modeRestore": "Đã có hồ sơ",
+      "nameLabel": "Tên hiển thị",
+      "namePlaceholder": "Ví dụ: Minh Đọc Sách",
+      "nameRequired": "Nhập tên hiển thị của bạn.",
+      "nameTooLong": "Tên tối đa 150 ký tự.",
+      "nameNul": "Tên không được chứa ký tự NUL.",
+      "recoveryIdLabel": "Mã khôi phục hồ sơ",
+      "recoveryIdPlaceholder": "00000000-0000-4000-8000-000000000000",
+      "recoveryIdInvalid": "Mã khôi phục không đúng định dạng UUID.",
+      "recoveryNotFound": "Không tìm thấy hồ sơ với mã này trên máy chủ.",
+      "recoveryFailed": "Không thể khôi phục hồ sơ ({{code}}).",
+      "serverLabel": "Máy chủ ReadHead",
+      "serverPlaceholder": "Bỏ trống để dùng máy chủ mặc định",
+      "serverHint": "Bỏ trống để dùng máy chủ mặc định. Ví dụ: https://readhead.example.com",
+      "serverInvalid": "Nhập địa chỉ máy chủ đầy đủ bắt đầu bằng http:// hoặc https://",
+      "offlineBanner": "Bạn đang ngoại tuyến — thiết lập cần kết nối máy chủ. Bản nhập của bạn vẫn được giữ.",
+      "submitCreate": "Tạo hồ sơ & bắt đầu",
+      "submitRestore": "Khôi phục hồ sơ",
+      "networkError": "Không thể kết nối máy chủ — kiểm tra Internet rồi thử lại.",
+      "createConflict": "Mã hồ sơ bị trùng với một hồ sơ khác trên máy chủ — bấm thử lại để dùng mã mới.",
+      "createFailed": "Không thể tạo hồ sơ ({{code}}). Thử lại sau.",
+      "recoveryTitle": "Mã khôi phục hồ sơ của bạn",
+      "recoveryIntro": "Mã này dùng để mở lại hồ sơ trên trình duyệt hoặc máy khác. Không thể khôi phục hồ sơ chỉ bằng tên hiển thị.",
+      "copyCode": "Copy mã",
+      "copied": "Đã copy",
+      "saveConfirm": "Tôi đã lưu mã này ở nơi an toàn (kèm địa chỉ máy chủ).",
+      "continue": "Tiếp tục",
+      "doneTitle": "Sẵn sàng đọc!",
+      "doneSummary": "Hồ sơ của {{name}} đã kết nối với máy chủ.",
+      "doneSummaryAnonymous": "Hồ sơ của bạn đã kết nối với máy chủ.",
+      "doneProfileCreated": "Hồ sơ đã tạo — khôi phục bất cứ lúc nào bằng mã khôi phục",
+      "doneDefaultsApplied": "Cài đặt mặc định đã áp dụng (Tiếng Việt, giọng đọc tiêu chuẩn)",
+      "doneNextStep": "Bước tiếp theo (không bắt buộc):",
+      "donePortalLink": "Cài đặt Web Portal",
+      "doneByokHint": "để kích hoạt AI (BYOK — khóa của riêng bạn).",
+      "startReading": "Bắt đầu đọc",
+      "resumeNotice": "Tiếp tục thiết lập từ bước bạn đã dừng lại."
+    }
+  },
+  "sidepanel": {
+    "chat": {
+      "placeholder": "Nhập câu hỏi của bạn…",
+      "send": "Gửi",
+      "copy": "Copy",
+      "regenerate": "Tạo lại",
+      "emptyState": "Hỏi bất cứ điều gì về trang bạn đang đọc.",
+      "streaming": "Đang trả lời…",
+      "domainBlocked": "ReadHead bị tắt trên tên miền này (Danh sách chặn riêng tư)",
+      "sensitiveTitle": "Phát hiện dữ liệu nhạy cảm",
+      "sensitiveEditRemove": "Sửa & xóa",
+      "sensitiveOverride": "Vẫn gửi",
+      "cancel": "Hủy",
+      "quotaExceeded": "Hạn mức AI đã hết — thử lại sau.",
+      "keyInvalid": "API key không hợp lệ — cập nhật key trong Cài đặt Web Portal.",
+      "offlineQueuedFull": "Bộ nhớ ngoại tuyến đã đầy (500/500). Kết nối lại Internet để đồng bộ trước khi tiếp tục."
+    },
+    "quiz": {
+      "generate": "Tạo bài kiểm tra",
+      "generateFromSelection": "Tạo từ vùng chọn",
+      "question": "Câu hỏi",
+      "notTaken": "Chưa làm",
+      "correct": "Chính xác!",
+      "incorrect": "Chưa đúng",
+      "explanation": "Giải thích",
+      "score": "Điểm: {{score}}/{{total}}",
+      "tooShort": "Trang chưa đủ nội dung để tạo bài kiểm tra (cần ≥ 20 từ)."
+    },
+    "feedback": {
+      "prompt": "Câu trả lời này có hữu ích không?",
+      "helpful": "Hữu ích",
+      "unhelpful": "Chưa hữu ích",
+      "reportReason": "Lý do báo cáo",
+      "reasonInaccurate": "Không chính xác",
+      "reasonHallucination": "Bịa thông tin",
+      "reasonHarmful": "Có hại",
+      "reasonOther": "Khác",
+      "commentPlaceholder": "Mô tả thêm (không bắt buộc)…",
+      "submit": "Gửi phản hồi",
+      "submitted": "Cảm ơn phản hồi của bạn!"
+    },
+    "session": {
+      "loadMore": "Tải thêm",
+      "conversationBusy": "Hội thoại đang trả lời — hãy chờ hoặc dừng trước khi chuyển ngữ cảnh.",
+      "tabContextMismatch": "Ngữ cảnh tab đã đổi — trả lời sẽ gắn với tab mới.",
+      "tombstone": "Hội thoại này đã bị xóa."
+    },
+    "boot": {
+      "notConnected": "Chưa kết nối hồ sơ ReadHead",
+      "notConnectedHint": "Hoàn tất thiết lập bên dưới để bắt đầu sử dụng."
+    }
+  },
+  "web": {
+    "auth": {
+      "loginTitle": "Đăng nhập",
+      "registerTitle": "Đăng ký",
+      "emailLabel": "Email",
+      "passwordLabel": "Mật khẩu",
+      "confirmPasswordLabel": "Xác nhận mật khẩu",
+      "signIn": "Đăng nhập",
+      "signUp": "Tạo tài khoản",
+      "forgotPassword": "Quên mật khẩu?",
+      "checkInbox": "Kiểm tra hộp thư của bạn để tiếp tục.",
+      "verifyEmailTitle": "Xác thực email",
+      "resetPasswordTitle": "Đặt lại mật khẩu",
+      "newPasswordLabel": "Mật khẩu mới",
+      "connectExtensionTitle": "Kết nối với extension",
+      "connectExtensionAction": "Kết nối ReadHead"
+    },
+    "dashboard": {
+      "title": "Trang chủ",
+      "articlesPerWeek_one": "{{count}} bài đọc/tuần",
+      "articlesPerWeek_other": "{{count}} bài đọc/tuần",
+      "totalReadingTime": "Tổng thời gian đọc",
+      "avgQuizScore": "Điểm kiểm tra trung bình",
+      "topDomains": "Tên miền hàng đầu",
+      "recentDocuments": "Tài liệu gần đây",
+      "domainInsights": "Phân tích theo tên miền",
+      "insightsDisclaimer": "Số liệu mang tính tham khảo, không phải theo dõi mắt; dung lượng mẫu nhỏ có thể chưa đủ tin cậy.",
+      "clearHistory": "Xóa toàn bộ lịch sử",
+      "clearHistoryConfirm": "Xóa toàn bộ lịch sử đọc? Hành động này không thể hoàn tác.",
+      "emptyHistory": "Chưa có lịch sử đọc nào."
+    },
+    "settings": {
+      "title": "Cài đặt",
+      "byokSection": "API key của bạn",
+      "byokVaultNote": "Key được mã hóa trong kho backend, không lưu trong trình duyệt.",
+      "provider": "Nhà cung cấp",
+      "apiKey": "API key",
+      "uiLanguage": "Ngôn ngữ giao diện",
+      "targetLanguage": "Ngôn ngữ dịch mục tiêu",
+      "privacyMode": "Chế độ riêng tư",
+      "blacklist": "Danh sách tên miền chặn",
+      "dataExport": "Xuất dữ liệu",
+      "deleteAccount": "Xóa tài khoản"
+    },
+    "language": {
+      "vi": "Tiếng Việt",
+      "en": "English"
+    }
+  },
+  "admin": {
+    "telemetry": {
+      "title": "Telemetry",
+      "totalRequests": "Tổng số yêu cầu",
+      "errorRate": "Tỷ lệ lỗi",
+      "avgLatency": "Độ trễ trung bình",
+      "providerDistribution": "Phân bố nhà cung cấp",
+      "errorBreakdown": "Phân tích lỗi",
+      "temporarilyUnavailable": "Telemetry tạm thời không khả dụng — thử lại",
+      "retry": "Thử lại",
+      "empty": "Chưa có dữ liệu telemetry trong khung thời gian này."
+    },
+    "users": {
+      "title": "Quản lý người dùng",
+      "email": "Email",
+      "name": "Tên",
+      "role": "Vai trò",
+      "status": "Trạng thái",
+      "active": "Hoạt động",
+      "banned": "Đã khóa",
+      "searchPlaceholder": "Tìm theo email hoặc tên…",
+      "sendResetLink": "Gửi liên kết đặt lại",
+      "sendResetConfirm": "Gửi liên kết đặt lại mật khẩu cho người dùng này?",
+      "selfRowGuard": "Không thể thay đổi trạng thái của chính bạn."
+    },
+    "feedback": {
+      "title": "Phản hồi",
+      "helpful": "Hữu ích: {{count}}",
+      "unhelpful": "Chưa hữu ích: {{count}}",
+      "empty": "Chưa có phản hồi nào."
+    }
+  },
+  "docs": {
+    "nav": "Điều hướng tài liệu",
+    "searchPlaceholder": "Tìm trong tài liệu…",
+    "searchEmpty": "Không có bài nào khớp từ khóa",
+    "inThisPage": "Trong trang này",
+    "languageSwitcher": "Ngôn ngữ",
+    "versionDrift": "Phiên bản extension mới hơn tài liệu này — kiểm tra cập nhật sau khi cài."
+  }
+}

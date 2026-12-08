@@ -54,6 +54,10 @@ import { mountFloatingMenu, type FloatingMenuController } from "./FloatingAction
 import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
+import {
+  hydrateI18nLanguage,
+  watchUiLanguageStorage,
+} from "@/shared/i18n";
 import { ReadingHistoryProbe } from "./readingHistoryProbe";
 import type { ExtractedArticle } from "./DOMExtractor";
 import type { ReadHeadAction } from "@/shared/types/messages";
@@ -470,6 +474,12 @@ function showSelection(selection: SelectionInfo): void {
 
 /** Boot: domain gate FIRST (zero DOM injection when blocked), then surfaces. */
 async function init(): Promise<void> {
+  // FE-30: adopt the cached `ui_language` and follow live changes so the
+  // bubble/chips re-render in the active language — no page reload, no
+  // host-document mutation (the watcher only flips the i18next instance).
+  watchUiLanguageStorage();
+  void hydrateI18nLanguage();
+
   // FE-16: resolve the frame's blacklist state BEFORE mounting anything —
   // a blacklisted origin (top page OR iframe) keeps the content script
   // completely inert and the host DOM pristine.

@@ -1,0 +1,226 @@
+{
+  "extension": {
+    "popup": {
+      "masterOn": "On",
+      "masterOff": "Off",
+      "masterSubline": "ReadHead on this device",
+      "masterStatusOn": "Active",
+      "masterStatusOff": "Off on this device",
+      "goToPortal": "Go to the web portal",
+      "brand": "ReadHead"
+    },
+    "bubble": {
+      "explain": "Explain",
+      "summarize": "Summarize",
+      "translate": "Translate",
+      "chat": "Ask AI",
+      "highlight": "Highlight",
+      "simplify": "Explain this passage more simply?",
+      "selectionTruncated": "Selection truncated to 10 KB",
+      "dismiss": "Dismiss"
+    },
+    "toast": {
+      "streamingLabel": "Answering…",
+      "close": "Close",
+      "viewInConversation": "View in conversation"
+    },
+    "highlight": {
+      "privacyModeTag": "Privacy Mode",
+      "noLongerOnPage": "Highlight no longer on page",
+      "colorLabel": "Color",
+      "noteLabel": "Note",
+      "notePlaceholder": "Add a note to this highlight…",
+      "save": "Save",
+      "delete": "Delete highlight",
+      "limitReached": "Highlight limit reached (200 per page)"
+    },
+    "onboarding": {
+      "brand": "READHEAD",
+      "stepperLabel": "Setup progress",
+      "stepProfile": "Profile",
+      "stepRecovery": "Recovery ID",
+      "stepDone": "Done",
+      "title": "Set up ReadHead",
+      "intro": "ReadHead runs on a shared server: everyone gets a named profile, no password needed.",
+      "modeNew": "New user",
+      "modeRestore": "I have a profile",
+      "nameLabel": "Display name",
+      "namePlaceholder": "e.g. Minh",
+      "nameRequired": "Enter your display name.",
+      "nameTooLong": "Name is limited to 150 characters.",
+      "nameNul": "Name must not contain NUL characters.",
+      "recoveryIdLabel": "Profile recovery ID",
+      "recoveryIdPlaceholder": "00000000-0000-4000-8000-000000000000",
+      "recoveryIdInvalid": "The recovery ID is not a valid UUID.",
+      "recoveryNotFound": "No profile with this ID was found on the server.",
+      "recoveryFailed": "Could not restore the profile ({{code}}).",
+      "serverLabel": "ReadHead server",
+      "serverPlaceholder": "Leave blank to use the default server",
+      "serverHint": "Leave blank to use the default server. Example: https://readhead.example.com",
+      "serverInvalid": "Enter a full server address starting with http:// or https://",
+      "offlineBanner": "You are offline — setup needs a server connection. Your input is kept.",
+      "submitCreate": "Create profile & start",
+      "submitRestore": "Restore profile",
+      "networkError": "Cannot reach the server — check your Internet connection and try again.",
+      "createConflict": "This profile ID is taken by another account — try again to use a fresh one.",
+      "createFailed": "Could not create the profile ({{code}}). Try again later.",
+      "recoveryTitle": "Your profile recovery ID",
+      "recoveryIntro": "Use this ID to reopen your profile on another browser or machine. A display name alone cannot restore a profile.",
+      "copyCode": "Copy ID",
+      "copied": "Copied",
+      "saveConfirm": "I have saved this ID somewhere safe (with the server address).",
+      "continue": "Continue",
+      "doneTitle": "Ready to read!",
+      "doneSummary": "{{name}}'s profile is connected to the server.",
+      "doneSummaryAnonymous": "Your profile is connected to the server.",
+      "doneProfileCreated": "Profile created — restore it any time with the recovery ID",
+      "doneDefaultsApplied": "Default preferences applied (Vietnamese, standard reading voice)",
+      "doneNextStep": "Next step (optional):",
+      "donePortalLink": "Web Portal settings",
+      "doneByokHint": "to enable AI (BYOK — your own key).",
+      "startReading": "Start reading",
+      "resumeNotice": "Resuming setup from where you left off."
+    }
+  },
+  "sidepanel": {
+    "chat": {
+      "placeholder": "Ask anything…",
+      "send": "Send",
+      "copy": "Copy",
+      "regenerate": "Regenerate",
+      "emptyState": "Ask anything about the page you are reading.",
+      "streaming": "Answering…",
+      "domainBlocked": "ReadHead is disabled on this domain (Privacy Blacklist)",
+      "sensitiveTitle": "Sensitive data detected",
+      "sensitiveEditRemove": "Edit & remove",
+      "sensitiveOverride": "Send anyway",
+      "cancel": "Cancel",
+      "quotaExceeded": "AI quota exceeded — try again later.",
+      "keyInvalid": "API key invalid — update your key in the Web Portal settings.",
+      "offlineQueuedFull": "Offline memory is full (500/500). Reconnect to the Internet to sync before continuing."
+    },
+    "quiz": {
+      "generate": "Generate quiz",
+      "generateFromSelection": "Generate from selection",
+      "question": "Question",
+      "notTaken": "Not taken",
+      "correct": "Correct!",
+      "incorrect": "Not quite",
+      "explanation": "Explanation",
+      "score": "Score: {{score}}/{{total}}",
+      "tooShort": "The page is too short for a quiz (needs at least 20 words)."
+    },
+    "feedback": {
+      "prompt": "Was this answer helpful?",
+      "helpful": "Helpful",
+      "unhelpful": "Not helpful",
+      "reportReason": "Report reason",
+      "reasonInaccurate": "Inaccurate",
+      "reasonHallucination": "Made it up",
+      "reasonHarmful": "Harmful",
+      "reasonOther": "Other",
+      "commentPlaceholder": "Tell us more (optional)…",
+      "submit": "Submit feedback",
+      "submitted": "Thanks for your feedback!"
+    },
+    "session": {
+      "loadMore": "Load more",
+      "conversationBusy": "The conversation is still answering — wait or stop it before switching context.",
+      "tabContextMismatch": "Tab context changed — the answer will bind to the new tab.",
+      "tombstone": "This conversation was deleted."
+    },
+    "boot": {
+      "notConnected": "ReadHead profile not connected",
+      "notConnectedHint": "Complete the setup below to get started."
+    }
+  },
+  "web": {
+    "auth": {
+      "loginTitle": "Sign in",
+      "registerTitle": "Create account",
+      "emailLabel": "Email",
+      "passwordLabel": "Password",
+      "confirmPasswordLabel": "Confirm password",
+      "signIn": "Sign in",
+      "signUp": "Sign up",
+      "forgotPassword": "Forgot password?",
+      "checkInbox": "Check your inbox to continue.",
+      "verifyEmailTitle": "Verify email",
+      "resetPasswordTitle": "Reset password",
+      "newPasswordLabel": "New password",
+      "connectExtensionTitle": "Connect the extension",
+      "connectExtensionAction": "Connect ReadHead"
+    },
+    "dashboard": {
+      "title": "Dashboard",
+      "articlesPerWeek_one": "{{count}} article/week",
+      "articlesPerWeek_other": "{{count}} articles/week",
+      "totalReadingTime": "Total reading time",
+      "avgQuizScore": "Average quiz score",
+      "topDomains": "Top domains",
+      "recentDocuments": "Recent documents",
+      "domainInsights": "Domain insights",
+      "insightsDisclaimer": "Figures are indicative, not eye tracking; small sample sizes may not be reliable.",
+      "clearHistory": "Clear all history",
+      "clearHistoryConfirm": "Clear your entire reading history? This cannot be undone.",
+      "emptyHistory": "No reading history yet."
+    },
+    "settings": {
+      "title": "Settings",
+      "byokSection": "Your API key",
+      "byokVaultNote": "Keys are encrypted in the backend vault, never stored in the browser.",
+      "provider": "Provider",
+      "apiKey": "API key",
+      "uiLanguage": "Interface language",
+      "targetLanguage": "Translation target language",
+      "privacyMode": "Privacy Mode",
+      "blacklist": "Blacklisted domains",
+      "dataExport": "Export data",
+      "deleteAccount": "Delete account"
+    },
+    "language": {
+      "vi": "Tiếng Việt",
+      "en": "English"
+    }
+  },
+  "admin": {
+    "telemetry": {
+      "title": "Telemetry",
+      "totalRequests": "Total requests",
+      "errorRate": "Error rate",
+      "avgLatency": "Average latency",
+      "providerDistribution": "Provider distribution",
+      "errorBreakdown": "Error breakdown",
+      "temporarilyUnavailable": "Telemetry is temporarily unavailable — try again",
+      "retry": "Retry",
+      "empty": "No telemetry data in this timeframe."
+    },
+    "users": {
+      "title": "User management",
+      "email": "Email",
+      "name": "Name",
+      "role": "Role",
+      "status": "Status",
+      "active": "Active",
+      "banned": "Banned",
+      "searchPlaceholder": "Search by email or name…",
+      "sendResetLink": "Send reset link",
+      "sendResetConfirm": "Send a password reset link to this user?",
+      "selfRowGuard": "You cannot change your own status."
+    },
+    "feedback": {
+      "title": "Feedback",
+      "helpful": "Helpful: {{count}}",
+      "unhelpful": "Not helpful: {{count}}",
+      "empty": "No feedback yet."
+    }
+  },
+  "docs": {
+    "nav": "Documentation navigation",
+    "searchPlaceholder": "Search the docs…",
+    "searchEmpty": "No articles match your search",
+    "inThisPage": "On this page",
+    "languageSwitcher": "Language",
+    "versionDrift": "This extension version is newer than these docs — check for updates after installing."
+  }
+}

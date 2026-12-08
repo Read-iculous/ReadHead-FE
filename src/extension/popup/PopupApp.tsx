@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Power } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import {
   getMasterEnabled,
   setMasterEnabled,
@@ -16,8 +17,11 @@ import { WEB_PORTAL_URL } from "@/shared/services/config";
  *
  * The initial read is local-first — a tiny skeleton renders until it
  * resolves so the switch never flashes a misleading default.
+ * FE-30: all strings resolve through the shared i18next instance and
+ * re-render reactively on a `ui_language` change (I18nBridge watcher).
  */
 export function PopupApp() {
+  const { t } = useTranslation();
   const [ready, setReady] = useState(false);
   const [enabled, setEnabled] = useState(true);
 
@@ -99,10 +103,12 @@ export function PopupApp() {
         />
         <span style={{ flex: 1 }}>
           <span style={{ display: "block", fontSize: 13, fontWeight: 600 }}>
-            {enabled ? "Đang bật" : "Đang tắt"}
+            {enabled
+              ? t("extension.popup.masterOn", { defaultValue: "Đang bật" })
+              : t("extension.popup.masterOff", { defaultValue: "Đang tắt" })}
           </span>
           <span style={{ display: "block", fontSize: 11, color: "#64748b" }}>
-            ReadHead trên máy này
+            {t("extension.popup.masterSubline", { defaultValue: "ReadHead trên máy này" })}
           </span>
         </span>
       </button>
@@ -128,7 +134,7 @@ export function PopupApp() {
         }}
       >
         <ExternalLink size={14} aria-hidden style={{ color: "#4f46e5", flexShrink: 0 }} />
-        Đi tới trang chủ
+        {t("extension.popup.goToPortal", { defaultValue: "Đi tới trang chủ" })}
       </button>
     </main>
   );
