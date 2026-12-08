@@ -13,7 +13,10 @@ beforeEach(() => {
 });
 
 describe("src/web/main.tsx (real browser entry)", () => {
-  it("mounts the app into #root without crashing", async () => {
+  // The entry imports the ENTIRE router tree (docs, portal, admin pages);
+  // in a parallel full-suite run that cold-import takes >5s, so this test
+  // carries its own generous timeout instead of the 5s default.
+  it("mounts the app into #root without crashing", { timeout: 20_000 }, async () => {
     await import("../main");
     // main() renders via a dynamic react-dom/client import — wait a tick.
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
