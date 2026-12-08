@@ -33,6 +33,12 @@ export interface ChatTurn {
   ephemeral?: boolean;
   provider?: string | null;
   model?: string | null;
+  /**
+   * BE assistant message id from the `done` event (FE-14 feedback target).
+   * Absent on error/interrupted/not-saved turns — feedback is impossible
+   * without it (contract: `404 MESSAGE_NOT_FOUND`).
+   */
+  messageId?: UUID | null;
   citations: Citation[];
   /** SSE `event: error` (handshake ApiError codes land here too). */
   error?: { code: string; detail: string } | null;
@@ -193,6 +199,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
       mutateTurn(sessionId, turnId, (turn) => ({
         ...turn,
         streaming: false,
+        // FE-14: the feedback widget links to THIS id (BE relational key).
+        messageId: meta.message_id,
         finishReason: meta.finish_reason,
         incomplete: meta.finish_reason === "length",
         uncertaintyFlag: meta.uncertainty_flag === true,

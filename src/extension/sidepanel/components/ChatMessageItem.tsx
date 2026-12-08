@@ -19,6 +19,7 @@ import type { ErrorPolicyKind } from "@/extension/sidepanel/streamRunner";
 import { errorPolicyFor, retryTurn, copyTurnText, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
 import { MarkdownViewer } from "./MarkdownViewer";
 import { CitationPill } from "./CitationPill";
+import { FeedbackWidget } from "./FeedbackWidget";
 
 function openPortalSettings(): void {
   window.open(`${WEB_PORTAL_URL}/settings`, "_blank", "noopener");
@@ -215,6 +216,21 @@ function ChatMessageItemImpl(props: {
               ))}
             </div>
           )}
+
+          {/*
+            FE-14 feedback widget — only for COMPLETED assistant turns that
+            carry a BE message_id. Hidden entirely for Privacy-Mode (ephemeral,
+            no record → 404 guaranteed), "Not saved" (PERSISTENCE_FAILED),
+            errored/interrupted turns (no done event → no id) and while
+            streaming. The ephemeral badge above already marks Privacy turns.
+          */}
+          {!turn.streaming &&
+            !turn.ephemeral &&
+            !turn.notSaved &&
+            !turn.error &&
+            !turn.interrupted &&
+            typeof turn.messageId === "string" &&
+            turn.messageId !== "" && <FeedbackWidget messageId={turn.messageId} />}
         </>
       )}
     </article>
