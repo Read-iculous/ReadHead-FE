@@ -3,8 +3,7 @@
  * CLOSED shadow overlay (`<readhead-overlay-root>`): Explain, Summarize,
  * Translate, Ask AI dispatch `READHEAD_ACTION` to the Side Panel (unauth and
  * offline taps dispatch all the same — the panel owns the login view and
- * offline toast); Highlight is handled in-page by HighlightManager (FE-19)
- * and is a stub here.
+ * offline toast); Highlight is handled in-page by HighlightManager (FE-19).
  *
  * Accessibility (WCAG 2.1 AA): chips are real <button>s with visible labels,
  * Tab cycles inside the bubble (focus trap), Escape dismisses and RESTORES

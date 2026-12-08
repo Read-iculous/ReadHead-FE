@@ -1,12 +1,12 @@
 /**
- * ReadHead content script entry (FE-07 + FE-08 + FE-09).
+ * ReadHead content script entry (FE-07 + FE-08 + FE-09 + FE-19).
  *
  * Declared in the manifest for http(s) pages with `all_frames` + `document_idle`.
  * FE-07 stack:
  *  - closed Shadow DOM overlay (`<readhead-overlay-root>`, shadowRoot.ts)
  *  - SelectionWatcher (capture phase, editable/double-click/micro filters)
- *  - Floating action bubble (chips dispatch READHEAD_ACTION; Highlight chip
- *    is FE-19's HighlightManager hook)
+ *  - Floating action bubble (chips dispatch READHEAD_ACTION; the Highlight
+ *    chip is handled in-page by HighlightManager — FE-19)
  *  - Hotkeys Alt+R / Ctrl+Shift+E (yield to host bindings), Escape dismiss
  * FE-08 stack:
  *  - DOMExtractor (readability + density fallback, 150-char protected gate)
@@ -51,6 +51,7 @@ import { countWords } from "@/shared/types/quiz";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
+import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import type { ExtractedArticle } from "./DOMExtractor";
@@ -62,6 +63,10 @@ import shadowStyles from "@shared/styles/shadow-dom.css?inline";
 export const SHADOW_DOM_STYLES: string = shadowStyles;
 
 let menu: FloatingMenuController | null = null;
+/** FE-19: in-page highlight engine + popover + re-hydration observer. */
+let highlightFeature: HighlightFeatureHandle | null = null;
+/** Live selection Range captured when the bubble opens (chip click consumes it). */
+let pendingHighlightRange: Range | null = null;
 let cachedTabId: number | null = null;
 /** Last good extraction — re-broadcast on EXTRACT_PAGE_CONTENT requests. */
 let cachedExtraction: ExtractionOutcome | null = null;
@@ -94,6 +99,7 @@ function applyActiveState(): void {
   if (extensionActive()) {
     void syncAccessibility(true);
     ensureDwellTracker();
+    highlightFeature?.reactivate(); // FE-19: re-apply marks + resume observer
     return;
   }
   // OFF / blocked — in-page teardown, synchronous, no BE dependency.
@@ -104,6 +110,7 @@ function applyActiveState(): void {
   tracker?.stop();
   tracker = null;
   quizPrompt?.resetForNavigation(location.href);
+  highlightFeature?.teardownVisuals(); // FE-19: pristine host DOM (marks unwrapped)
 }
 
 async function readBlacklistPatterns(): Promise<string[]> {
@@ -437,6 +444,10 @@ async function dispatchAction(action: ReadHeadAction, text: string): Promise<voi
 
 function showSelection(selection: SelectionInfo): void {
   if (!extensionActive()) return; // FE-41 master off / FE-16 domain blocked
+  // FE-19: capture the LIVE selection range now — clicking the Highlight chip
+  // may collapse the selection before the handler runs.
+  const live = document.getSelection();
+  pendingHighlightRange = live && live.rangeCount > 0 ? live.getRangeAt(0).cloneRange() : null;
   menu?.show(selection);
 }
 
@@ -465,11 +476,20 @@ function bootSurfaces(): void {
   menu = mountFloatingMenu({
     shadow,
     onAction: (action, text) => void dispatchAction(action, text),
-    // FE-19 HighlightManager owns POST /reading/highlights; until then the
-    // chip is inert (never queues, never dispatches to the Side Panel).
-    onHighlight: () => console.debug("[ReadHead] highlight lands with FE-19"),
+    // FE-19: HighlightManager owns POST /reading/highlights — creation is
+    // server-confirmed only (never queued offline, ADR-07); on 201 the mark
+    // applies and the popover attaches for immediate color/note editing.
+    onHighlight: (text) => {
+      const range = pendingHighlightRange;
+      pendingHighlightRange = null;
+      menu?.dismiss();
+      void highlightFeature?.createFromSelection(text, range);
+    },
     onDismiss: () => undefined,
   });
+
+  // FE-19: highlights engine — re-hydration, popover, toast, observer.
+  highlightFeature = initHighlightFeature(shadow);
 
   new SelectionWatcher(showSelection);
 
@@ -519,6 +539,8 @@ function bootSurfaces(): void {
       tracker?.resetForNavigation(url);
       // FE-13: a new article becomes eligible for the completion prompt again.
       quizPrompt?.resetForNavigation(url);
+      // FE-19: drop stale marks + re-hydrate highlights for the new page.
+      void highlightFeature?.resetForNavigation(url);
       void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url, title: document.title || null });
       void extractAndBroadcast();
     },
@@ -548,6 +570,9 @@ function bootSurfaces(): void {
       tracker?.stop();
       tracker = null;
       chip?.dismiss();
+      // FE-19: wipe marks + records + persisted anchors (multi-account
+      // handover — never leak user A's highlights into user B's session).
+      void highlightFeature?.purge();
       try {
         if (typeof chrome !== "undefined" && chrome.storage?.session) {
           await chrome.storage.session.remove("readhead_proactive_state");
