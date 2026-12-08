@@ -37,6 +37,13 @@ export const STORAGE_KEYS = {
    * INSIDE the draft value, never in the key.
    */
   draftPrefix: "readhead_draft.",
+  /**
+   * FE-18 opaque sync cursor (Feature J): the server's `next_cursor` is
+   * stored VERBATIM and echoed verbatim — never parsed/constructed.
+   */
+  syncCursor: "readhead_sync_cursor",
+  /** FE-18 local synced cache (conversations + highlights, versioned). */
+  syncCache: "readhead_sync_cache",
 } as const;
 
 export interface KvStorage {

@@ -27,12 +27,15 @@ import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox"
 import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
 import { QuizCard } from "@/extension/sidepanel/components/QuizCard";
 import { SensitiveDataModal } from "@/shared/components/SensitiveDataModal";
+import { ConflictResolverModal } from "@/shared/components/ConflictResolverModal";
 import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { runTurn, stopAllStreams, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import { initNetworkMonitor } from "@/shared/services/networkMonitor";
 import { loadDraft } from "@/shared/services/draftRecoveryService";
 import { purgeLocalSessionData } from "@/shared/services/sessionPurgeService";
+import { initSyncEngine, hydrateSyncCache } from "@/shared/services/syncClient";
+import { useSyncStatusStore } from "@/shared/stores/useSyncStatusStore";
 import { useNetworkStore } from "@/shared/stores/useNetworkStore";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
@@ -115,6 +118,10 @@ export function SidePanelApp() {
       unsubscribe();
     };
   }, []);
+
+  // FE-18: hydrate the synced cache, then attach the sync engine — the
+  // single-writer leader (ADR-16) pulls + flushes; followers never do.
+  // (Placed after `authed` is derived — see below.)
 
   // Boot: storage-first identity read (instant), then server revalidation
   // happens in the background — the skeleton only waits for the storage read.
@@ -208,6 +215,25 @@ export function SidePanelApp() {
   const activeModelModel = useActiveModelStore((state) => state.model);
   const article = useTabContextStore((state) => state.article);
   const runningStreams = useChatStore((state) => state.runningStreams);
+
+  // FE-18 sync indicators: offline banner, outbox-full strong warning and
+  // the engine attachment (leader-only pull/flush, ADR-16).
+  const syncOnline = useSyncStatusStore((state) => state.isOnline);
+  const outboxFull = useSyncStatusStore((state) => state.outboxFull);
+  const outboxCount = useSyncStatusStore((state) => state.outboxCount);
+
+  useEffect(() => {
+    if (!authed) return undefined;
+    let cancelled = false;
+    let dispose: (() => void) | null = null;
+    void hydrateSyncCache().then(() => {
+      if (!cancelled) dispose = initSyncEngine();
+    });
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+  }, [authed]);
 
   // FE-13: quiz card is open only while its bound tab is on screen; the
   // header toggle is explicit and NEVER auto-generates (token reset to 0).
@@ -327,6 +353,28 @@ export function SidePanelApp() {
         onStop={activeStreamForView ? () => stopStream(view!.readingSessionId) : undefined}
       />
 
+      {/* FE-18: offline banner + refuse-to-queue strong warning (FR-SYN-02). */}
+      {!syncOnline && (
+        <div
+          data-rh-offline-banner=""
+          role="status"
+          className="border-b border-border bg-muted/60 px-3 py-1.5 text-[11px] text-muted-foreground"
+        >
+          Đang ngoại tuyến — thay đổi được lưu hàng đợi và đồng bộ khi có mạng.
+          {outboxCount > 0 ? ` Đang chờ đồng bộ: ${outboxCount}/500.` : ""}
+        </div>
+      )}
+      {outboxFull && (
+        <div
+          data-rh-outbox-full-banner=""
+          role="alert"
+          className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] font-medium text-red-700"
+        >
+          Bộ nhớ ngoại tuyến đã đầy (500/500). Kết nối lại Internet để đồng bộ trước khi tiếp tục —
+          thay đổi mới không thể lưu offline.
+        </div>
+      )}
+
       {/*
         ADR-12 re-key: the React key tears down the whole per-tab view on
         session change — no state can leak between tabs.
@@ -383,6 +431,7 @@ export function SidePanelApp() {
 
       <ConversationBusyModal />
       <ReconnectToast />
+      <ConflictResolverModal />
       <PreflightBlockOverlay />
     </div>
   );

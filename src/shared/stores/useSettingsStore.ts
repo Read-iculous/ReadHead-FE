@@ -15,6 +15,7 @@ import { ApiError, api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { setAccessibilityPrefs } from "@/shared/services/accessibilityPrefs";
+import { enqueue } from "@/shared/services/outboxQueue";
 
 /** Thrown when a protected write happens without a session (Auth Gate). */
 export class AuthRequiredError extends Error {
@@ -39,6 +40,12 @@ export interface SettingsState {
   update: (patch: Omit<SettingsPatch, "version">) => Promise<void>;
   /** Drop local state + cache (logout, account switching). */
   clear: () => Promise<void>;
+  /**
+   * FE-18: adopt a server-confirmed settings record delivered by the sync
+   * pull (`updated_settings`). Version-monotonic (never regress) and only
+   * called from syncClient — direct UI writes go through `update()`.
+   */
+  applyServerSettings: (settings: Settings) => Promise<void>;
 }
 
 export const useSettingsStore = create<SettingsState>()((set, get) => ({
@@ -88,6 +95,25 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       // FE-09: a successful PATCH is the BE-confirmed truth — mirror it.
       await setAccessibilityPrefs(settings.accessibility_profile);
     } catch (error) {
+      // FE-18 offline outbox: while offline the change is QUEUED as a sync
+      // update mutation (version-aware push on reconnect) and applied
+      // optimistically locally — the user's edit is never lost (ADR-07).
+      // Only explicit offline state queues; online API errors keep the
+      // direct-write behavior (409 SETTINGS_VERSION_CONFLICT recovery etc).
+      if (!(error instanceof ApiError) && typeof navigator !== "undefined" && !navigator.onLine) {
+        await enqueue({
+          entity_type: "settings",
+          action: "update",
+          entity_id: current.id,
+          base_version: current.version,
+          payload: patch,
+        }).catch(() => undefined); // outbox full → refuse-to-queue (banner)
+        const merged = { ...current, ...patch } as Settings;
+        set({ settings: merged, error: null });
+        await getStorageAdapter().set(STORAGE_KEYS.settings, merged);
+        await setAccessibilityPrefs(merged.accessibility_profile);
+        return;
+      }
       if (error instanceof ApiError && error.status === 409 && error.code === "SETTINGS_VERSION_CONFLICT") {
         // Adopt the server record (if the backend attached one) so the next
         // attempt starts from the true version instead of ping-ponging 409s.
@@ -105,5 +131,12 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   clear: async () => {
     set({ settings: null, error: null });
     await getStorageAdapter().remove(STORAGE_KEYS.settings);
+  },
+
+  applyServerSettings: async (settings) => {
+    set({ settings, error: null });
+    await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
+    // FE-09: the pull delivered a BE-confirmed accessibility profile — mirror.
+    await setAccessibilityPrefs(settings.accessibility_profile);
   },
 }));

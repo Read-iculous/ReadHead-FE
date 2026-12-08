@@ -23,6 +23,7 @@
 import { getStorageAdapter, getSessionStorageAdapter, STORAGE_KEYS } from "./storageAdapter";
 import { purgeAllDrafts, cancelPendingDraftSaves } from "./draftRecoveryService";
 import { purgeInflightRequests } from "./apiClient";
+import { clear as clearOutbox } from "./outboxQueue";
 import { sendMessage } from "@/extension/background/messageBus";
 import { useChatStore } from "@/shared/stores/useChatStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
@@ -45,7 +46,11 @@ async function purgeStorage(): Promise<void> {
           (key) =>
             key.startsWith(STORAGE_KEYS.articlePrefix) ||
             key.startsWith(STORAGE_KEYS.settings) ||
-            key === STORAGE_KEYS.tabContext,
+            key === STORAGE_KEYS.tabContext ||
+            // FE-18: the cursor + synced cache are USER-SCOPED — a cursor
+            // minted for user A is tenant-bound and would 400 under user B.
+            key === STORAGE_KEYS.syncCursor ||
+            key === STORAGE_KEYS.syncCache,
         )
         .map((key) => local.remove(key)),
     );
@@ -80,6 +85,9 @@ export async function purgeLocalSessionData(reason: PurgeReason = "logout"): Pro
   await useSettingsStore.getState().clear().catch(() => undefined);
   const draftsRemoved = await purgeAllDrafts();
   await purgeStorage();
+  // FE-18: queued offline mutations are user A's data — a handover must
+  // never push them under user B's identity (FR-ACC-04).
+  await clearOutbox();
 
   console.info("[ReadHead] session purged", { reason, draftsRemoved });
   return draftsRemoved;
