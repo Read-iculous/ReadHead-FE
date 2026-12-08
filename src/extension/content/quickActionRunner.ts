@@ -39,6 +39,8 @@ import {
   recordTurnEnd,
   recordTurnStart,
 } from "@/shared/services/chatTurnRecorder";
+import { currentIdentity as currentIdentityForIndex } from "@/shared/services/identity";
+import { rememberConversationForUrl } from "@/shared/services/conversationUrlIndex";
 import { preFlightScan } from "@/shared/services/preflight";
 import { translate } from "@/shared/i18n";
 import type { Citation, StreamEvent } from "@/shared/types/ai";
@@ -231,7 +233,21 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           return;
         }
         if (event.type === "start") {
-          if (!privacyMode) void recordConversationId(sessionId, event.data.conversation_id);
+          if (!privacyMode) {
+            void recordConversationId(sessionId, event.data.conversation_id);
+            // FE-35: remember the URL→conversation mapping so a later visit
+            // to this URL auto-rebinds (best-effort, never breaks the toast).
+            void (async () => {
+              try {
+                const identity = await currentIdentityForIndex();
+                if (identity) {
+                  await rememberConversationForUrl(identity.userId, location.href, event.data.conversation_id);
+                }
+              } catch {
+                // Index writes are best-effort.
+              }
+            })();
+          }
           return;
         }
         if (event.type === "done") {

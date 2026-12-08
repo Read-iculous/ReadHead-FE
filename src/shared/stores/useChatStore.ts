@@ -87,6 +87,11 @@ export interface ChatState {
   hydrate: () => Promise<void>;
   /** FE-33: adopt an external write for ONE session (toast quick actions). */
   hydrateOne: (sessionId: string) => Promise<void>;
+  /**
+   * FE-35 auto-rebind: adopt the rebound conversation and prepend the
+   * backfilled BE messages (chronological) before any local turns.
+   */
+  applyRebind: (sessionId: string, conversationId: UUID, turns: ChatTurn[]) => void;
   /** FE-17 session purge: clear every conversation + persisted chat key. */
   purgeAll: () => void;
 }
@@ -322,6 +327,20 @@ export const useChatStore = create<ChatState>()((set, get) => {
       } catch {
         // Storage hiccup → keep the in-memory view; never break the panel.
       }
+    },
+
+    applyRebind: (sessionId, conversationId, turns) => {
+      // Local turns (if any — same session continuing) stay AFTER the
+      // backfilled server history: the feed reads chronologically.
+      set((state) => ({
+        conversations: {
+          ...state.conversations,
+          [sessionId]: {
+            conversationId,
+            turns: [...turns, ...(state.conversations[sessionId]?.turns ?? [])],
+          },
+        },
+      }));
     },
   };
 });

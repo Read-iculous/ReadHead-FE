@@ -29,6 +29,8 @@ import {
   StreamInterruptedError,
   streamAI,
 } from "@/shared/services/sseStreamReader";
+import { currentIdentity } from "@/shared/services/identity";
+import { rememberConversationForUrl } from "@/shared/services/conversationUrlIndex";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import {
   buildEphemeralHistory,
@@ -220,7 +222,7 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
 
   try {
     await streamAI(payload, controller.signal, (event: StreamEvent) => {
-      handleStreamEvent(params.sessionId, assistant.id, event);
+      handleStreamEvent(params.sessionId, assistant.id, event, params);
     });
   } catch (error) {
     handleStreamFailure(params.sessionId, assistant.id, params, error);
@@ -230,7 +232,26 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
   }
 }
 
-function handleStreamEvent(sessionId: string, turnId: string, event: StreamEvent): void {
+/** FE-35: resolve the profile id and remember the URL→conversation mapping. */
+async function rememberConversationForUrlFromIdentity(
+  pageUrl: string,
+  conversationId: string,
+): Promise<void> {
+  try {
+    const identity = await currentIdentity();
+    if (!identity) return;
+    await rememberConversationForUrl(identity.userId, pageUrl, conversationId);
+  } catch {
+    // Index writes are best-effort — never break the stream.
+  }
+}
+
+function handleStreamEvent(
+  sessionId: string,
+  turnId: string,
+  event: StreamEvent,
+  params: RunTurnParams,
+): void {
   const chat = useChatStore.getState();
   switch (event.type) {
     case "start":
@@ -246,6 +267,11 @@ function handleStreamEvent(sessionId: string, turnId: string, event: StreamEvent
           },
         },
       }));
+      // FE-35: remember the URL→conversation mapping for session-per-URL
+      // resumption (Privacy Mode leaves no resumable trail). Fire-and-forget.
+      if (!params.privacyMode) {
+        void rememberConversationForUrlFromIdentity(params.pageUrl, event.data.conversation_id);
+      }
       break;
     case "token":
       chat.appendTokens(sessionId, turnId, event.data.content);

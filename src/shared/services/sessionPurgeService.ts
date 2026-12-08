@@ -50,7 +50,10 @@ async function purgeStorage(): Promise<void> {
             // FE-18: the cursor + synced cache are USER-SCOPED — a cursor
             // minted for user A is tenant-bound and would 400 under user B.
             key === STORAGE_KEYS.syncCursor ||
-            key === STORAGE_KEYS.syncCache,
+            key === STORAGE_KEYS.syncCache ||
+            // FE-35: the URL→conversation index is USER-SCOPED — an account
+            // switch must never resume user A's conversations for user B.
+            key.startsWith("readhead.convindex."),
         )
         .map((key) => local.remove(key)),
     );

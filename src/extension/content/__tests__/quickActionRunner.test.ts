@@ -272,6 +272,40 @@ describe("quick-action streaming + session-chat recording", () => {
     expect(payload.selected_text).toBe("hello world");
   });
 
+  it("start event remembers the URL→conversation mapping (FE-35 resumption)", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "conv-77", message_id: "m0" } });
+      onEvent({
+        type: "done",
+        data: {
+          message_id: "msg-7",
+          finish_reason: "stop",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          total_tokens: 1,
+          input_tokens: 1,
+          output_tokens: 1,
+          is_grounded: false,
+          uncertainty_flag: false,
+          grounding_notes: null,
+        },
+      });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn văn");
+
+    const { getStorageAdapter: getAdapter } = await import("@/shared/services/storageAdapter");
+    await vi.waitFor(async () => {
+      const index = await getAdapter().get<{ entries: Record<string, { conversationId: string }> }>(
+        "readhead.convindex.u-1",
+      );
+      expect(index?.entries[location.href]?.conversationId).toBe("conv-77");
+    });
+  });
+
   it("closing the toast mid-stream does NOT cancel the recording (background-tab rule)", async () => {
     const { deps, toastRef } = makeDeps();
     const run = createQuickActionRunner(deps);

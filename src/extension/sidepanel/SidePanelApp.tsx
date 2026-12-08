@@ -44,6 +44,45 @@ import { markOnboardingCompleted, readOnboardingState } from "@/shared/services/
 import { OnboardingWizard } from "@/extension/sidepanel/components/onboarding/OnboardingWizard";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 import { useChatStore, CHAT_KEY_PREFIX } from "@/shared/stores/useChatStore";
+import { currentIdentity } from "@/shared/services/identity";
+import { autoRebindSession } from "@/shared/services/sessionResumption";
+import {
+  bindConversation,
+  loadRecentMessages,
+} from "@/shared/services/conversationBindService";
+import {
+  forgetConversation,
+  lookupConversationForUrl,
+} from "@/shared/services/conversationUrlIndex";
+
+/**
+ * FE-35 session-per-URL resumption: a freshly-activated tab session with NO
+ * conversation yet rebinds to the conversation remembered for this exact
+ * page URL (local index → POST bind → backfill recent messages). Every
+ * failure path is explicit and never forced (see sessionResumption.ts).
+ */
+async function maybeResumeConversation(view: TabView): Promise<void> {
+  const chat = useChatStore.getState();
+  const identity = await currentIdentity().catch(() => null);
+  await autoRebindSession({
+    userId: identity?.userId ?? "",
+    sessionId: view.readingSessionId,
+    pageUrl: view.pageUrl,
+    readingSessionId: view.readingSessionId,
+    hasConversation: !!chat.conversations[view.readingSessionId]?.conversationId,
+    hasRunningStream: !!chat.runningStreams[view.readingSessionId],
+    privacyMode: useSettingsStore.getState().settings?.privacy_mode_enabled === true,
+    deps: {
+      lookup: lookupConversationForUrl,
+      bind: bindConversation,
+      loadMessages: (conversationId) => loadRecentMessages(conversationId),
+      forget: forgetConversation,
+      apply: (sessionId, conversationId, turns) =>
+        useChatStore.getState().applyRebind(sessionId, conversationId, turns),
+      showBusy: (sessionId, detail) => useChatStore.getState().setBusyModal({ sessionId, detail }),
+    },
+  });
+}
 
 export function SidePanelApp() {
   const [booting, setBooting] = useState(true);
@@ -178,6 +217,8 @@ export function SidePanelApp() {
           pageUrl: view.pageUrl,
           pageTitle: view.pageTitle,
         });
+        // FE-35: auto-rebind a fresh session to the URL's old conversation.
+        void maybeResumeConversation(view);
       },
     });
     coordinatorRef.current = coordinator;
