@@ -13,6 +13,7 @@
  */
 import type { ApiErrorBody, ApiResult, ApiResponse } from "@/shared/types/api";
 import { API_ORIGIN, tunnelHeaders } from "./config";
+import { reportApiError } from "./errorTelemetry";
 import { currentIdentity, resolveApiOrigin, type Identity } from "./identity";
 
 export class ApiError extends Error {
@@ -168,11 +169,17 @@ async function request(
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     // Network drop / offline: single safe error, no retry storm here (§12).
+    // FE-31: record the failure as NETWORK_ERROR + the route pattern (the
+    // reporter's build-time kill switch / Privacy gate decide no-op).
+    reportApiError(error, path);
     throw new Error("Không kết nối được backend. Kiểm tra mạng và địa chỉ API.", { cause: error });
   }
 
   if (!response.ok) {
     const error = await responseError(response);
+    // FE-31: failed API call with its canonical code + route (no body, no
+    // query — anonymity rules; the kill switch gates the recording).
+    reportApiError(error, path);
     if (identity && isSessionEndedError(error)) {
       // Session ended server-side: purge local identity so later requests fail
       // fast instead of acting as a stale profile (§12, no refresh exists here).

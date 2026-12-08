@@ -38,6 +38,11 @@ import type { AccessibilityProfile, Settings } from "@/shared/types/settings";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
+import {
+  initTelemetryPrivacyGate,
+  installGlobalErrorTelemetry,
+  setActiveTelemetrySurface,
+} from "@/shared/services/errorTelemetry";
 import type {
   ProactiveSuggestRequest,
   ProactiveSuggestResponse,
@@ -479,6 +484,12 @@ async function init(): Promise<void> {
   // host-document mutation (the watcher only flips the i18next instance).
   watchUiLanguageStorage();
   void hydrateI18nLanguage();
+
+  // FE-31: telemetry surface + Privacy-Mode gate (the build-time kill
+  // switch keeps this fully inert in default deployments).
+  setActiveTelemetrySurface("content");
+  installGlobalErrorTelemetry("content");
+  void initTelemetryPrivacyGate();
 
   // FE-16: resolve the frame's blacklist state BEFORE mounting anything —
   // a blacklisted origin (top page OR iframe) keeps the content script
