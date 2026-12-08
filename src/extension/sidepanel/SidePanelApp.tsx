@@ -26,7 +26,8 @@ import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
 import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
 import { QuizCard } from "@/extension/sidepanel/components/QuizCard";
-import { runTurn, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
+import { runTurn, stopAllStreams, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
+import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
@@ -52,6 +53,27 @@ export function SidePanelApp() {
     token: 0,
   });
   const coordinatorRef = useRef<TabIsolationCoordinator | null>(null);
+  /** FE-15/FE-41: device-local master switch (popup). Default ON. */
+  const [masterEnabled, setMasterEnabled] = useState(true);
+
+  // Master switch: OFF aborts every running stream immediately (no replay,
+  // FR-ERR-04) and blocks the composer; ON restores normal input. The
+  // subscription is device-local — works offline, no BE dependency.
+  useEffect(() => {
+    let cancelled = false;
+    void getMasterEnabled().then((value) => {
+      if (!cancelled) setMasterEnabled(value);
+    });
+    const unsubscribe = subscribeMasterEnabled((enabled) => {
+      if (cancelled) return;
+      setMasterEnabled(enabled);
+      if (!enabled) stopAllStreams();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
 
   // Boot: storage-first identity read (instant), then server revalidation
   // happens in the background — the skeleton only waits for the storage read.
@@ -185,6 +207,7 @@ export function SidePanelApp() {
 
   const handleSubmit = useCallback(
     (prompt: string) => {
+      if (!masterEnabled) return; // FE-41: extension off → no new AI turns
       const current = coordinatorRef.current?.view;
       if (!current) return;
       void runTurn({
@@ -199,7 +222,7 @@ export function SidePanelApp() {
         privacyMode,
       });
     },
-    [article?.textContent, activeModelProvider, activeModelModel, privacyMode],
+    [article?.textContent, activeModelProvider, activeModelModel, privacyMode, masterEnabled],
   );
 
   const retryParams = useMemo(
@@ -275,13 +298,27 @@ export function SidePanelApp() {
         )}
         {view && !quizOpen && (
           <>
+            {!masterEnabled && (
+              <div
+                data-rh-master-banner=""
+                role="status"
+                className="border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700"
+              >
+                ReadHead đang tắt trên máy này — các phản hồi đang chạy đã dừng. Bật lại từ popup
+                để tiếp tục.
+              </div>
+            )}
             <ChatTimeline
               sessionId={view.readingSessionId}
               tabId={view.tabId}
               retryParams={retryParams}
               onPick={handlePick}
             />
-            <PromptInputBox privacyMode={privacyMode} onSubmit={handleSubmit} />
+            <PromptInputBox
+              disabled={!masterEnabled}
+              privacyMode={privacyMode}
+              onSubmit={handleSubmit}
+            />
           </>
         )}
       </main>

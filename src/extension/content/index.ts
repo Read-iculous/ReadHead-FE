@@ -52,6 +52,7 @@ import { extractSelection, SelectionWatcher, type SelectionInfo } from "./Select
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
+import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import type { ExtractedArticle } from "./DOMExtractor";
 import type { ReadHeadAction } from "@/shared/types/messages";
 
@@ -66,6 +67,39 @@ let cachedTabId: number | null = null;
 let cachedExtraction: ExtractionOutcome | null = null;
 /** FE-13: bottom-of-article quiz completion prompt (one per article). */
 let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
+/**
+ * FE-15/FE-41 device-local master switch. OFF detaches EVERY in-page
+ * surface (typography reverts, chips/menus/prompt hide, tracker stops) and
+ * gates all new in-page activity — the host page returns to pristine state
+ * in < 200ms. ON re-attaches without a reload.
+ */
+let masterEnabled = true;
+
+/** Apply the master state to every live surface. Synchronous teardown. */
+function applyMasterState(enabled: boolean): void {
+  masterEnabled = enabled;
+  if (enabled) {
+    void syncAccessibility(true);
+    ensureDwellTracker();
+    return;
+  }
+  // OFF — in-page teardown, synchronous, no BE dependency, works offline.
+  renderer.revert();
+  renderedProfile = null;
+  chip?.hide();
+  menu?.dismiss();
+  tracker?.stop();
+  tracker = null;
+  quizPrompt?.resetForNavigation(location.href);
+}
+
+/** Boot-time read + live subscription (popup toggles apply instantly). */
+function startMasterGate(): void {
+  void getMasterEnabled().then((value) => {
+    if (!value) applyMasterState(false); // initial state may already be OFF
+  });
+  subscribeMasterEnabled((enabled) => applyMasterState(enabled));
+}
 
 // ---------------------------------------------------------------------------
 // FE-09: accessibility rendering (local-first, storage-event driven)
@@ -153,6 +187,7 @@ type DwellTrackerStateFromStorage = Parameters<
 function proactiveGate(): boolean {
   const settings = proactiveGateState.settings;
   return (
+    masterEnabled && // FE-41: extension off → zero proactive surfaces
     proactiveGateState.online &&
     proactiveGateState.authed &&
     !!settings &&
@@ -231,6 +266,29 @@ function startDwellTracking(): void {
     onDismissInsight: dismissInsightOnBackend,
   });
 
+  ensureDwellTracker();
+
+  // Toggle sources: settings cache + auth identity + connectivity.
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (changes[STORAGE_KEYS.settings] || changes["readhead_auth"]) {
+        void refreshProactiveGate();
+      }
+    });
+  }
+  window.addEventListener("online", () => void refreshProactiveGate());
+  window.addEventListener("offline", () => void refreshProactiveGate());
+  void refreshProactiveGate();
+}
+
+/**
+ * (Re)create the dwell tracker + paragraph observer. Idempotent — the FE-41
+ * master switch calls this when the extension is turned back ON after a
+ * tracker.stop(); the chip itself stays mounted (hidden) the whole time.
+ */
+function ensureDwellTracker(): void {
+  if (tracker) return;
   tracker = new DwellTracker({
     persistence: proactivePersistence,
     gate: proactiveGate,
@@ -262,19 +320,6 @@ function startDwellTracking(): void {
     );
     for (const paragraph of candidates) observer.observe(paragraph);
   }
-
-  // Toggle sources: settings cache + auth identity + connectivity.
-  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== "local") return;
-      if (changes[STORAGE_KEYS.settings] || changes["readhead_auth"]) {
-        void refreshProactiveGate();
-      }
-    });
-  }
-  window.addEventListener("online", () => void refreshProactiveGate());
-  window.addEventListener("offline", () => void refreshProactiveGate());
-  void refreshProactiveGate();
 }
 
 /**
@@ -287,12 +332,14 @@ function startQuizPrompt(): void {
   const { shadow } = attachOverlay();
   quizPrompt = mountQuizCompletionPrompt({
     host: shadow,
+    isEnabled: () => masterEnabled, // FE-41: extension off → never prompt
     getUrl: () => location.href,
     getWordCount: () => {
       const outcome = cachedExtraction;
       return outcome?.ok ? countWords(outcome.article.textContent) : 0;
     },
     onRequestQuiz: () => {
+      if (!masterEnabled) return; // FE-41: off → no OPEN_QUIZ_PANEL dispatch
       void (async () => {
         const tabId = await resolveTabId();
         await sendMessage({ type: "OPEN_QUIZ_PANEL", tabId: tabId ?? -1 });
@@ -329,6 +376,7 @@ async function dispatchAction(action: ReadHeadAction, text: string): Promise<voi
 }
 
 function showSelection(selection: SelectionInfo): void {
+  if (!masterEnabled) return; // FE-41: extension off → no floating bubble
   menu?.show(selection);
 }
 
@@ -427,6 +475,9 @@ function init(): void {
   // FE-13: bottom-of-article quiz completion prompt.
   startQuizPrompt();
 
+  // FE-15/FE-41: device-local master switch (may detach everything at boot).
+  startMasterGate();
+
   window.addEventListener("blur", () => menu?.dismiss(), true);
 
   console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09/FE-10)");
@@ -435,6 +486,7 @@ function init(): void {
 /** Extract now (if possible) and broadcast the payload to the Side Panel. */
 async function extractAndBroadcast(): Promise<void> {
   if (isCrossOriginFrame()) return;
+  if (!masterEnabled) return; // FE-41: off → no auto data plumbing
   const outcome = extractArticle(document);
   cachedExtraction = outcome;
   if (!outcome.ok) return; // protected page: panel shows the guidance banner

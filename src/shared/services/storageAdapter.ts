@@ -24,6 +24,11 @@ export const STORAGE_KEYS = {
   tabSessionPrefix: "readhead.tabsession.",
   /** FE-11 active model selection for subsequent prompts. */
   activeModel: "readhead_active_model",
+  /**
+   * FE-15/FE-41 device-local master switch (Spec v2 popup). Intentionally
+   * NOT part of the BE-synced `Settings` — it is per-device by definition.
+   */
+  masterEnabled: "readhead_master_enabled",
 } as const;
 
 export interface KvStorage {

@@ -34,6 +34,8 @@ export interface QuizCompletionPromptOptions {
   onRequestQuiz: () => void;
   /** Current page URL — dedupes the one-shot per article. */
   getUrl: () => string;
+  /** FE-41: extra runtime gate (device master switch). Default: allow. */
+  isEnabled?: () => boolean;
 }
 /** Bottom-detection threshold: 92% of the scrollable height scrolled. */
 const BOTTOM_PROGRESS = 0.92;
@@ -120,6 +122,7 @@ export function mountQuizCompletionPrompt(
     const url = options.getUrl();
     if (url !== currentUrl) resetForNavigation(url);
     if (shownForUrl === url || dismissedForUrl === url) return;
+    if (options.isEnabled && !options.isEnabled()) return; // FE-41 master gate
     if (options.getWordCount() < MIN_QUIZ_WORDS) return;
     if (!isNearBottom()) return;
     chip.style.display = "flex";

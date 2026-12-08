@@ -169,6 +169,25 @@ describe("actions", () => {
     expect(chip().style.display).toBe("none");
   });
 
+  it("never prompts when the isEnabled gate (FE-41 master switch) is off", () => {
+    let enabled = false;
+    controller = mountQuizCompletionPrompt({
+      host: host as unknown as ShadowRoot,
+      getUrl: () => url,
+      getWordCount: () => wordCount,
+      onRequestQuiz: () => undefined,
+      isEnabled: () => enabled,
+    });
+    setScroll(0.95);
+    controller.evaluate();
+    expect(chip().style.display).toBe("none"); // gate off → suppressed
+
+    // Turning the extension back ON re-arms evaluation — one shot applies.
+    enabled = true;
+    controller.evaluate();
+    expect(chip().style.display).toBe("flex");
+  });
+
   it("dispose removes the chip and the scroll listener stops evaluating", () => {
     mountPrompt();
     setScroll(0.95);

@@ -1,27 +1,135 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { ExternalLink, Power } from "lucide-react";
+import {
+  getMasterEnabled,
+  setMasterEnabled,
+  subscribeMasterEnabled,
+} from "@/shared/services/masterSwitch";
+import { WEB_PORTAL_URL } from "@/shared/services/config";
 
 /**
- * Popup scaffold placeholder (FE-01).
- * Spec v2 §7 target surface (master switch + "Đi tới trang chủ" button) is FE-41;
- * this only proves the React mount + build pipeline.
+ * Extension Action Popup — Spec v2 §2 / FE-41 (replaces the FE-15 popup
+ * scope by owner decision). EXACTLY two interactive components:
+ *   1. the device-local master switch (works offline, chrome.storage.local);
+ *   2. the "Đi tới trang chủ" button opening the Web Portal in a new tab.
+ * Nothing else: no toggles, no sync status, no usage badge, no panel opener.
+ *
+ * The initial read is local-first — a tiny skeleton renders until it
+ * resolves so the switch never flashes a misleading default.
  */
 export function PopupApp() {
-  const [ping] = useState(() => ({ scaffold: "FE-01", ok: true }));
+  const [ready, setReady] = useState(false);
+  const [enabled, setEnabled] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getMasterEnabled().then((value) => {
+      if (cancelled) return;
+      setEnabled(value);
+      setReady(true);
+    });
+    const unsubscribe = subscribeMasterEnabled((value) => {
+      if (!cancelled) setEnabled(value);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+
+  const handleToggle = useCallback(() => {
+    const next = !enabled;
+    setEnabled(next); // optimistic — the switch must feel instant, works offline
+    void setMasterEnabled(next).catch(() => undefined);
+  }, [enabled]);
+
+  const openPortal = useCallback(() => {
+    window.open(WEB_PORTAL_URL, "_blank", "noopener");
+  }, []);
+
+  if (!ready) {
+    return (
+      <main data-rh-popup="" style={{ width: 280, padding: 16 }}>
+        <div
+          data-rh-popup-skeleton=""
+          aria-busy="true"
+          style={{ height: 40, borderRadius: 10, backgroundColor: "#e2e8f0" }}
+        />
+      </main>
+    );
+  }
 
   return (
     <main
-      style={{
-        width: 320,
-        padding: 16,
-        fontFamily: "system-ui, sans-serif",
-        color: "#1e1b4b",
-      }}
+      data-rh-popup=""
+      style={{ width: 280, padding: 16, fontFamily: "system-ui, sans-serif", color: "#0f172a" }}
     >
-      <h1 style={{ fontSize: 16, margin: 0 }}>ReadHead</h1>
-      <p style={{ fontSize: 13, color: "#475569" }}>
-        Scaffold OK — {ping.scaffold} pipeline {ping.ok ? "active" : "failed"}.
-        Popup UX lands in FE-41.
+      <p
+        style={{ margin: "0 0 10px", fontSize: 13, fontWeight: 700, letterSpacing: 0.2 }}
+        data-rh-popup-brand=""
+      >
+        ReadHead
       </p>
+
+      {/* 1/2 — device-local master switch */}
+      <button
+        type="button"
+        data-rh-popup-master=""
+        data-enabled={enabled || undefined}
+        aria-pressed={enabled}
+        onClick={handleToggle}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          width: "100%",
+          padding: "10px 12px",
+          borderRadius: 10,
+          border: "1px solid",
+          borderColor: enabled ? "#86efac" : "#e2e8f0",
+          backgroundColor: enabled ? "#f0fdf4" : "#f8fafc",
+          cursor: "pointer",
+          textAlign: "left",
+        }}
+      >
+        <Power
+          size={16}
+          aria-hidden
+          style={{ color: enabled ? "#16a34a" : "#94a3b8", flexShrink: 0 }}
+        />
+        <span style={{ flex: 1 }}>
+          <span style={{ display: "block", fontSize: 13, fontWeight: 600 }}>
+            {enabled ? "Đang bật" : "Đang tắt"}
+          </span>
+          <span style={{ display: "block", fontSize: 11, color: "#64748b" }}>
+            ReadHead trên máy này
+          </span>
+        </span>
+      </button>
+
+      {/* 2/2 — home portal button */}
+      <button
+        type="button"
+        data-rh-popup-home=""
+        onClick={openPortal}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 8,
+          width: "100%",
+          marginTop: 8,
+          padding: "10px 12px",
+          borderRadius: 10,
+          border: "1px solid #e2e8f0",
+          backgroundColor: "#ffffff",
+          fontSize: 13,
+          fontWeight: 600,
+          cursor: "pointer",
+        }}
+      >
+        <ExternalLink size={14} aria-hidden style={{ color: "#4f46e5", flexShrink: 0 }} />
+        Đi tới trang chủ
+      </button>
     </main>
   );
 }

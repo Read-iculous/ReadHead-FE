@@ -33,6 +33,7 @@ import {
   type ChatTurn,
 } from "@/shared/stores/useChatStore";
 import { sendToTab } from "@/extension/background/messageBus";
+import { getMasterEnabled } from "@/shared/services/masterSwitch";
 
 // ---------------------------------------------------------------------------
 // Request payload builder (pure, byte budgets per contract §2.4)
@@ -118,6 +119,16 @@ export function stopStream(sessionId: string): void {
   aborters.get(sessionId)?.abort();
 }
 
+/**
+ * FE-15/FE-41 master switch OFF: abort EVERY running stream at once.
+ * The abort is terminal — partial text stays in the conversation and is
+ * NEVER replayed automatically (FR-ERR-04); the user re-prompts manually
+ * after re-enabling the extension.
+ */
+export function stopAllStreams(): void {
+  for (const sessionId of aborters.keys()) stopStream(sessionId);
+}
+
 export interface RunTurnParams {
   sessionId: string;
   tabId: number;
@@ -136,6 +147,9 @@ export interface RunTurnParams {
  * the SSE stream and routes every event into the chat store.
  */
 export async function runTurn(params: RunTurnParams): Promise<void> {
+  // FE-41 master switch: no NEW AI turns while the extension is off —
+  // covers every entry point (composer submit, Retry, quick pills).
+  if (!(await getMasterEnabled())) return;
   const chat = useChatStore.getState();
   // Snapshot PRIOR turns for Privacy-Mode ephemeral history BEFORE this
   // turn's user+assistant rows are appended.
