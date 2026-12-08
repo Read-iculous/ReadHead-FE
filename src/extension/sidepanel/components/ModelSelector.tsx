@@ -1,0 +1,193 @@
+/**
+ * Model selector (FE-11) — dropdown mapping the 3 canonical models to the
+ * user's active BYOK keys (`GET /api-keys`, contract §5): gemini-1.5-flash,
+ * gpt-4o-mini, claude-3-5-sonnet. Switching updates the active provider
+ * state for subsequent prompts immediately (useActiveModelStore).
+ *
+ * No-key warning (FE-11 edge case): selecting a provider whose key is
+ * missing or inactive shows "Không có key <Provider> đang hoạt động…" with an
+ * [Mở] deep link — Spec v2 has no Options page, BYOK lives on the Web
+ * Portal /settings. Custom (OpenAI-compatible) keys are a portal-managed
+ * surface (FE-25/FE-18) and intentionally not selectable here.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, TriangleAlert } from "lucide-react";
+import type { Provider } from "@/shared/types/api";
+import type { ApiKeyMeta } from "@/shared/types/settings";
+import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
+import { useAuthStore } from "@/shared/stores/useAuthStore";
+import { api } from "@/shared/services/apiClient";
+import { WEB_PORTAL_URL, isExtension } from "@/shared/services/config";
+
+export interface ModelOption {
+  provider: Provider;
+  model: string;
+  label: string;
+}
+
+export const MODEL_CATALOG: ModelOption[] = [
+  { provider: "gemini", model: "gemini-1.5-flash", label: "Gemini" },
+  { provider: "openai", model: "gpt-4o-mini", label: "OpenAI" },
+  { provider: "claude", model: "claude-3-5-sonnet", label: "Claude" },
+];
+
+/** Pure option resolution — only providers with an ACTIVE key are offered. */
+export function resolveModelOptions(keys: ApiKeyMeta[]): ModelOption[] {
+  const active = new Set(keys.filter((key) => key.is_active).map((key) => key.provider));
+  return MODEL_CATALOG.filter((option) => active.has(option.provider));
+}
+
+const PROVIDER_LABEL: Record<string, string> = {
+  gemini: "Gemini",
+  openai: "OpenAI",
+  claude: "Claude",
+  custom: "Custom",
+};
+
+export function ModelSelector() {
+  const authed = useAuthStore((state) => state.isAuthenticated);
+  const { provider, model, setModel, hydrate } = useActiveModelStore();
+  const [options, setOptions] = useState<ModelOption[] | null>(null); // null = loading
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
+  useEffect(() => {
+    if (!authed) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const keys = await api<ApiKeyMeta[]>("/api-keys");
+        if (!cancelled) {
+          setOptions(resolveModelOptions(keys));
+          setFailed(false);
+        }
+      } catch {
+        if (!cancelled) setFailed(true); // BE down — selector degrades, never crashes
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [authed]);
+
+  const selected = useMemo(
+    () => MODEL_CATALOG.find((option) => option.provider === provider) ?? null,
+    [provider],
+  );
+  const missingKey = options !== null && selected !== null && !options.includes(selected);
+
+  if (!authed) {
+    return (
+      <span data-rh-model="signed-out" style={mutedStyle}>
+        Kết nối hồ sơ để chọn model
+      </span>
+    );
+  }
+
+  return (
+    <div data-rh-model="" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+        <select
+          aria-label="Chọn model AI"
+          value={model}
+          disabled={options !== null && options.length === 0}
+          onChange={(event) => {
+            const option = MODEL_CATALOG.find((entry) => entry.model === event.target.value);
+            if (option) setModel(option.provider, option.model);
+          }}
+          style={{
+            appearance: "none",
+            padding: "6px 26px 6px 10px",
+            borderRadius: 8,
+            border: "1px solid hsl(var(--rh-border))",
+            backgroundColor: "hsl(var(--rh-card))",
+            color: "hsl(var(--rh-foreground))",
+            fontSize: 12,
+            cursor: "pointer",
+          }}
+        >
+          {options === null ? (
+            <option value={model}>Đang tải…</option>
+          ) : options.length === 0 ? (
+            <option value={model}>Chưa có key nào</option>
+          ) : (
+            options.map((option) => (
+              <option key={option.model} value={option.model}>
+                {option.label} · {option.model}
+              </option>
+            ))
+          )}
+        </select>
+        <ChevronDown size={13} aria-hidden style={chevronStyle} />
+      </div>
+
+      {missingKey && selected && (
+        <div
+          data-rh-model-warning=""
+          role="status"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "6px 8px",
+            borderRadius: 8,
+            backgroundColor: "hsl(var(--rh-muted))",
+            color: "hsl(var(--rh-foreground))",
+            fontSize: 11,
+          }}
+        >
+          <TriangleAlert size={13} aria-hidden style={{ flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>
+            Không có key {PROVIDER_LABEL[selected.provider] ?? selected.provider} đang hoạt
+            động. Cấu hình trong Cài đặt
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isExtension()) {
+                window.open(`${WEB_PORTAL_URL}/settings`, "_blank");
+                return;
+              }
+              void chrome.tabs.create({ url: `${WEB_PORTAL_URL}/settings` });
+            }}
+            style={openButtonStyle}
+          >
+            Mở
+          </button>
+        </div>
+      )}
+
+      {failed && (
+        <span data-rh-model-error="true" style={mutedStyle}>
+          Không tải được danh sách key — thử lại sau.
+        </span>
+      )}
+    </div>
+  );
+}
+
+const chevronStyle: React.CSSProperties = {
+  position: "absolute",
+  right: 8,
+  pointerEvents: "none",
+  color: "hsl(var(--rh-muted-foreground))",
+};
+
+const openButtonStyle: React.CSSProperties = {
+  padding: "2px 8px",
+  borderRadius: 6,
+  border: "1px solid hsl(var(--rh-border))",
+  backgroundColor: "transparent",
+  color: "hsl(var(--rh-foreground))",
+  fontSize: 11,
+  cursor: "pointer",
+  flexShrink: 0,
+};
+
+const mutedStyle: React.CSSProperties = {
+  fontSize: 11,
+  color: "hsl(var(--rh-muted-foreground))",
+};

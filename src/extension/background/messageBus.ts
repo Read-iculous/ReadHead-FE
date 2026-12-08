@@ -48,6 +48,22 @@ export async function sendToTab<T = void>(tabId: number, message: ExtensionMessa
   }
 }
 
+/**
+ * Panel/popup-side subscription (FE-11): the Side Panel listens for
+ * background broadcasts (e.g. `TAB_CONTEXT_SWITCHED`) through the same
+ * discriminated-union type guard the worker router uses. Unknown types are
+ * dropped, never thrown. Returns an unsubscribe function.
+ */
+export function onExtensionMessage(
+  listener: (message: ExtensionMessage) => void,
+): () => void {
+  const wrapped = (message: unknown): void => {
+    if (isExtensionMessage(message)) listener(message);
+  };
+  chrome.runtime.onMessage.addListener(wrapped);
+  return () => chrome.runtime.onMessage.removeListener(wrapped);
+}
+
 // ---------------------------------------------------------------------------
 // Worker-side router
 // ---------------------------------------------------------------------------

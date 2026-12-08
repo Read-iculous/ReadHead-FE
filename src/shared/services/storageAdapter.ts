@@ -20,6 +20,10 @@ export const STORAGE_KEYS = {
   tabContext: "readhead_tabcontext",
   /** Per-tab article DOM-snapshot cache: `readhead.article.<tabKey>`. */
   articlePrefix: "readhead.article.",
+  /** FE-11 per-tab reading session registry: `readhead.tabsession.<tabId>`. */
+  tabSessionPrefix: "readhead.tabsession.",
+  /** FE-11 active model selection for subsequent prompts. */
+  activeModel: "readhead_active_model",
 } as const;
 
 export interface KvStorage {

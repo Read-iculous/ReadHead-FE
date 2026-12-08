@@ -6,6 +6,15 @@ export const STREAM_URL = `${API_ORIGIN}${
   import.meta.env.VITE_AI_STREAM_ENDPOINT || "/api/v1/ai/stream"
 }`;
 
+/**
+ * Web Portal origin (Spec v2) — target of the Popup "Đi tới trang chủ"
+ * button (FE-41) and the Side Panel BYOK warning deep link (FE-11: the
+ * Options page no longer exists; settings/BYOK live on the portal).
+ */
+export const WEB_PORTAL_URL = (
+  import.meta.env.VITE_WEB_PORTAL_URL || "http://localhost:5174"
+).replace(/\/$/, "");
+
 export const isExtension = (): boolean =>
   typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
 
