@@ -31,8 +31,12 @@ export interface AuthState {
    * profile itself arrives via `refreshUser()` (server state, TanStack-able).
    */
   bootstrap: () => Promise<void>;
-  /** `POST /profiles` (development onboarding) → persists identity + user. */
-  connectProfile: (fullName: string, profileId?: string) => Promise<void>;
+  /**
+   * `POST /profiles` (development onboarding) → persists identity + user.
+   * `apiOrigin` (optional) targets a custom shared server entered during
+   * FE-25 onboarding — it becomes the persisted identity's origin override.
+   */
+  connectProfile: (fullName: string, profileId?: string, apiOrigin?: string) => Promise<void>;
   /** Re-fetch `GET /users/me` for the connected identity. */
   refreshUser: () => Promise<void>;
   setIdentity: (identity: Identity | null) => Promise<void>;
@@ -52,17 +56,18 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     set({ identity, isAuthenticated: identity !== null });
   },
 
-  connectProfile: async (fullName, profileId) => {
+  connectProfile: async (fullName, profileId, apiOrigin) => {
     set({ isLoading: true });
     try {
       const user = await api<User>("/profiles", {
         method: "POST",
         public: true,
         json: profileId ? { full_name: fullName, profile_id: profileId } : { full_name: fullName },
+        apiOrigin,
       });
       const identity: Identity = {
         userId: user.id,
-        apiOrigin: get().identity?.apiOrigin,
+        apiOrigin: apiOrigin ?? get().identity?.apiOrigin,
       };
       await getIdentityStore().write(identity);
       set({ identity, user, isAuthenticated: true });

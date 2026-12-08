@@ -44,6 +44,12 @@ export const STORAGE_KEYS = {
   syncCursor: "readhead_sync_cursor",
   /** FE-18 local synced cache (conversations + highlights, versioned). */
   syncCache: "readhead_sync_cache",
+  /**
+   * FE-25 first-run onboarding progress (`{ step, onboarding_completed,
+   * draft }`). LOCAL-ONLY by contract — never part of `/sync` payloads; a
+   * second device re-runs the (fast-path) wizard locally.
+   */
+  onboarding: "readhead_onboarding",
 } as const;
 
 export interface KvStorage {

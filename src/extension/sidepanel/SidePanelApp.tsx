@@ -40,6 +40,8 @@ import { useNetworkStore } from "@/shared/stores/useNetworkStore";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
+import { markOnboardingCompleted, readOnboardingState } from "@/shared/services/onboardingState";
+import { OnboardingWizard } from "@/extension/sidepanel/components/onboarding/OnboardingWizard";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 import { useChatStore } from "@/shared/stores/useChatStore";
 
@@ -47,6 +49,11 @@ export function SidePanelApp() {
   const [booting, setBooting] = useState(true);
   /** True once boot concluded there is NO recoverable session. */
   const [needsConnection, setNeedsConnection] = useState(false);
+  /**
+   * FE-25: the onboarding wizard owns the surface while setup is incomplete.
+   * Set at boot (no identity), cleared only by the wizard's Done step.
+   */
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [view, setView] = useState<TabView | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   /**
@@ -125,6 +132,8 @@ export function SidePanelApp() {
 
   // Boot: storage-first identity read (instant), then server revalidation
   // happens in the background — the skeleton only waits for the storage read.
+  // FE-25: the boot ALSO resolves the onboarding gate — an existing identity
+  // fast-path-completes the wizard; no identity → the wizard renders.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -138,6 +147,15 @@ export function SidePanelApp() {
         void useAuthStore.getState().refreshUser().catch(() => undefined);
         void useSettingsStore.getState().hydrate().catch(() => undefined);
         void useChatStore.getState().hydrate(); // persisted per-session turns
+        // Fast-path AC: reinstall/new machine with an existing identity never
+        // re-runs the wizard — auto-mark completion if a previous session
+        // died before Done (markOnboardingCompleted is idempotent).
+        const onboarding = await readOnboardingState();
+        if (cancelled) return;
+        if (!onboarding.onboarding_completed) void markOnboardingCompleted();
+        setOnboardingOpen(false);
+      } else {
+        setOnboardingOpen(true);
       }
     })();
     return () => {
@@ -314,27 +332,18 @@ export function SidePanelApp() {
 
   if (booting) return <BootSkeleton />;
 
-  if (needsConnection || !authed) {
+  // FE-25 first-run gate: an unauthenticated surface renders the onboarding
+  // wizard INSTEAD of any workspace — there is no guest mode. An existing
+  // identity (reinstall/new machine) auto-completes the wizard (fast-path):
+  // the boot itself is the probe, and `onboarding_completed` is local-only.
+  if (needsConnection || !authed || onboardingOpen) {
     return (
-      <main
-        style={{
-          minHeight: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 10,
-          padding: 24,
-          textAlign: "center",
+      <OnboardingWizard
+        onComplete={() => {
+          setOnboardingOpen(false);
+          setNeedsConnection(false);
         }}
-      >
-        <h2 style={{ margin: 0, fontSize: 15, color: "hsl(var(--rh-foreground))" }}>
-          Chưa kết nối hồ sơ ReadHead
-        </h2>
-        <p style={{ margin: 0, fontSize: 13, color: "hsl(var(--rh-muted-foreground))" }}>
-          Mở popup ReadHead trên thanh công cụ để kết nối hồ sơ, sau đó quay lại panel này.
-        </p>
-      </main>
+      />
     );
   }
 
