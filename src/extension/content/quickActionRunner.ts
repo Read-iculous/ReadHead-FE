@@ -33,16 +33,19 @@ import { currentIdentity } from "@/shared/services/identity";
 import { getMasterEnabled } from "@/shared/services/masterSwitch";
 import { isBlacklistedUrl } from "@/shared/services/domainBlacklist";
 import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
+import { preFlightScan } from "@/shared/services/preflight";
+import { generateQuiz } from "@/shared/services/quizGeneration";
 import {
   loadConversationId,
   recordConversationId,
+  recordQuizTurn,
   recordTurnEnd,
   recordTurnStart,
 } from "@/shared/services/chatTurnRecorder";
 import { currentIdentity as currentIdentityForIndex } from "@/shared/services/identity";
 import { rememberConversationForUrl } from "@/shared/services/conversationUrlIndex";
-import { preFlightScan } from "@/shared/services/preflight";
 import { translate } from "@/shared/i18n";
+import { countWords, MIN_QUIZ_SOURCE_WORDS } from "@/shared/types/quiz";
 import type { Citation, StreamEvent } from "@/shared/types/ai";
 import type { Settings } from "@/shared/types/settings";
 import type { ReadHeadAction } from "@/shared/types/messages";
@@ -50,6 +53,7 @@ import type {
   QuickActionToastController,
   QuickActionToastState,
 } from "./QuickActionToast";
+import type { QuizToastController } from "./QuizToast";
 
 /** Chat timeline text for the recorded user turn. */
 function userTurnLabel(action: ReadHeadAction, selected: string): string {
@@ -100,6 +104,11 @@ export interface QuickActionRunnerDeps {
   openSidePanel: () => Promise<void>;
   /** FE-17 purge protocol mirror (session-revoked error codes). */
   purgeSession: (reason: "logout" | "unauthorized" | "password-reset") => void;
+  /**
+   * FE-36: the interactive quiz toast — selection-gen + auto-gen render
+   * here (single slot, like the quick-action toast).
+   */
+  quizToast: QuizToastController;
 }
 
 export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
@@ -124,6 +133,14 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     const selected = selectedText.trim();
     const pageContent = deps.getPageContent();
     const label = translate(`extension.bubble.${action}`, { defaultValue: action });
+
+    // FE-36: "Quiz" — gen từ bài chọn (`page_text` = selection, BE yêu cầu
+    // ≥20 từ; chip đã disable dưới ngưỡng, runner re-guard). quizGeneration
+    // tự chạy pre-flight riêng → quiz toast tương tác + client-side card.
+    if (action === "quiz") {
+      await runQuizGeneration(selected);
+      return;
+    }
 
     // Summarize works on the extracted article; without a snapshot the
     // request would be blank — show the reason, never a blank toast.
@@ -308,5 +325,86 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
       push({ status: "done", messageId: null });
     }
   };
+
+  /**
+   * FE-36: generate a quiz from the SELECTION (`page_text` = selection) and
+   * open the interactive QuizToast. The generated quiz is recorded as a
+   * CLIENT-SIDE card turn in the session chat ("Xem trong hội thoại").
+   */
+  async function runQuizGeneration(selected: string): Promise<void> {
+    const label = translate("extension.bubble.quiz", { defaultValue: "Quiz" });
+    if (countWords(selected) < MIN_QUIZ_SOURCE_WORDS) {
+      deps.toast.begin({
+        actionLabel: label,
+        status: "error",
+        text: "",
+        errorDetail: translate("extension.bubble.quizTooShort", {
+          minWords: MIN_QUIZ_SOURCE_WORDS,
+          defaultValue: "Cần tối thiểu {{minWords}} từ để tạo quiz",
+        }),
+        messageId: null,
+      });
+      return;
+    }
+
+    const outcome = await generateQuiz({
+      pageUrl: location.href,
+      pageTitle: document.title || null,
+      pageText: selected,
+      minWords: MIN_QUIZ_SOURCE_WORDS,
+    });
+    if (!outcome.ok) {
+      switch (outcome.kind) {
+        case "sensitive":
+          return; // the shared strong-warning modal is already open
+        case "offline":
+          deps.notifyOffline();
+          return;
+        case "too-short":
+          deps.toast.begin({
+            actionLabel: label,
+            status: "error",
+            text: "",
+            errorDetail: translate("extension.bubble.quizTooShort", {
+              minWords: outcome.minWords,
+              defaultValue: "Cần tối thiểu {{minWords}} từ để tạo quiz",
+            }),
+            messageId: null,
+          });
+          return;
+        default:
+          deps.toast.begin({
+            actionLabel: label,
+            status: "error",
+            text: "",
+            errorDetail:
+              "detail" in outcome
+                ? outcome.detail ||
+                  translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" })
+                : translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" }),
+            messageId: null,
+          });
+          return;
+      }
+    }
+
+    const tabId = (await deps.resolveTabId()) ?? -1;
+    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+    const settings = await readSettings();
+    // Privacy Mode: no persisted trail — the toast still answers, the chat
+    // card is skipped (the quiz itself lives in Redis ~30 min per contract).
+    if (settings?.privacy_mode_enabled !== true) {
+      await recordQuizTurn(sessionId, {
+        quizId: outcome.quizId,
+        questionCount: outcome.questions.length,
+        source: "selection",
+      });
+    }
+    deps.quizToast.show({
+      quizId: outcome.quizId,
+      questions: outcome.questions,
+      sourceLabel: label,
+    });
+  }
 }
 

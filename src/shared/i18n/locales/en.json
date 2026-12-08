@@ -17,7 +17,9 @@
       "highlight": "Highlight",
       "simplify": "Explain this passage more simply?",
       "selectionTruncated": "Selection truncated to 10 KB",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "quiz": "Quiz",
+      "quizTooShort": "Need at least {{minWords}} words to create a quiz"
     },
     "toast": {
       "streamingLabel": "Answering…",
@@ -91,6 +93,31 @@
       "open": "Open ReadHead Chat",
       "title": "ReadHead Chat",
       "collapse": "Collapse"
+    },
+    "quizToast": {
+      "title": "Comprehension quiz",
+      "autoSource": "Automatic",
+      "questionLabel": "Question {{index}}",
+      "submit": "Submit",
+      "progress": "{{answered}}/{{total}} selected",
+      "reviewScore": "Result: {{score}}/{{total}} correct",
+      "alreadySubmitted": "This quiz was already submitted — review it in the conversation.",
+      "notAvailable": "This quiz is no longer available."
+    },
+    "chat": {
+      "quizCard": {
+        "title": "Comprehension quiz",
+        "questionCount": "{{count}} questions",
+        "loading": "Loading the quiz…",
+        "notAvailable": "This quiz is no longer available.",
+        "loadError": "Failed to load the quiz.",
+        "submitted": "Submitted — {{score}}/{{total}} correct. One attempt only.",
+        "submit": "Submit",
+        "progress": "{{answered}}/{{total}} selected",
+        "questionLabel": "Question {{index}}",
+        "reviewScore": "Result: {{score}}/{{total}} correct",
+        "reviewItem": "Question {{index}}"
+      }
     }
   },
   "sidepanel": {

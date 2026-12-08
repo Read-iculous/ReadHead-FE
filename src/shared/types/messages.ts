@@ -14,7 +14,7 @@ import type { UUID } from "./api";
  * NOT appear on the selection bubble (extension-surfaces.md §3.1: simplify
  * only via the dwell chip); `explain`/`summarize`/`translate`/`chat` do.
  */
-export type ReadHeadAction = "explain" | "summarize" | "translate" | "chat" | "simplify";
+export type ReadHeadAction = "explain" | "summarize" | "translate" | "chat" | "simplify" | "quiz";
 
 export interface PageContent {
   url: string;

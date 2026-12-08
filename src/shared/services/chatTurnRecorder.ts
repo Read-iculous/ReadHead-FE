@@ -17,6 +17,7 @@
  * recorded turns without any special-casing.
  */
 import type { Citation, StreamDoneMeta, StreamErrorData } from "@/shared/types/ai";
+import type { QuizTurnRef } from "@/shared/types/quiz";
 import { getStorageAdapter } from "@/shared/services/storageAdapter";
 import { CHAT_KEY_PREFIX, MAX_PERSISTED_TURNS, type ChatConversation, type ChatTurn } from "@/shared/stores/useChatStore";
 
@@ -98,6 +99,34 @@ export async function recordConversationId(sessionId: string, conversationId: st
   const conversation = await readConversation(sessionId);
   if (conversation.conversationId === conversationId) return;
   conversation.conversationId = conversationId;
+  await writeConversation(sessionId, conversation);
+}
+
+/**
+ * FE-36: append a CLIENT-SIDE quiz card turn to the persisted session chat
+ * (BE has no append-message API — the card references `quiz_id` and the
+ * panel adopts it via `hydrateOne`; the QuizInlineCard fetches live data
+ * from `GET /quiz/{quiz_id}`). Idempotent per quiz id.
+ */
+export async function recordQuizTurn(
+  sessionId: string,
+  quiz: QuizTurnRef,
+): Promise<void> {
+  const conversation = await readConversation(sessionId);
+  const turnId = `quiz-${quiz.quizId}`;
+  if (conversation.turns.some((turn) => turn.id === turnId)) return;
+  conversation.turns = [
+    ...conversation.turns,
+    {
+      id: turnId,
+      role: "assistant",
+      text: "",
+      createdAt: new Date().toISOString(),
+      streaming: false,
+      citations: [],
+      quiz,
+    },
+  ];
   await writeConversation(sessionId, conversation);
 }
 

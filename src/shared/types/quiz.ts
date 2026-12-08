@@ -74,8 +74,31 @@ export interface QuizDetail {
   total: number | null;
 }
 
+/** FE-36 client-side quiz card in the chat flow (Spec v2 §4.4). */
+export type QuizTurnSource = "page" | "selection" | "auto";
+
+/**
+ * Client-side quiz reference attached to a chat turn. BE has NO
+ * append-message API — "quiz as a chat message" is rendered CLIENT-SIDE;
+ * the authoritative data lives at `GET /quiz/{quiz_id}` (history).
+ */
+export interface QuizTurnRef {
+  quizId: UUID;
+  questionCount: number;
+  source: QuizTurnSource;
+}
+
 /** FE-13 client gate: below this the quiz would be meaningless. */
 export const MIN_QUIZ_WORDS = 300;
+
+/** BE-enforced minimum `page_text` for quiz generation (20 whitespace words). */
+export const MIN_QUIZ_SOURCE_WORDS = 20;
+
+/** FE-36 auto-gen trigger: "bài dài" shares the FE-13 long-article gate. */
+export const AUTO_QUIZ_MIN_WORDS = MIN_QUIZ_WORDS;
+
+/** FE-36 auto-gen: minimum dwell seconds on the page before auto-generating. */
+export const AUTO_QUIZ_MIN_DWELL_SECONDS = 45;
 
 /** Pure word counter (whitespace tokens) for the eligibility gate. */
 export function countWords(text: string): number {

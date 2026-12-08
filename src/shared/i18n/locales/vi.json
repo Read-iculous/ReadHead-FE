@@ -17,7 +17,9 @@
       "highlight": "Đánh dấu",
       "simplify": "Giải thích đoạn này đơn giản hơn?",
       "selectionTruncated": "Vùng chọn được cắt còn 10 KB",
-      "dismiss": "Bỏ qua"
+      "dismiss": "Bỏ qua",
+      "quiz": "Quiz",
+      "quizTooShort": "Cần tối thiểu {{minWords}} từ để tạo quiz"
     },
     "toast": {
       "streamingLabel": "Đang trả lời…",
@@ -91,6 +93,31 @@
       "open": "Mở ReadHead Chat",
       "title": "ReadHead Chat",
       "collapse": "Thu gọn"
+    },
+    "quizToast": {
+      "title": "Bài kiểm tra hiểu bài",
+      "autoSource": "Tự động",
+      "questionLabel": "Câu {{index}}",
+      "submit": "Nộp bài",
+      "progress": "{{answered}}/{{total}} đã chọn",
+      "reviewScore": "Kết quả: {{score}}/{{total}} đúng",
+      "alreadySubmitted": "Bài này đã được nộp trước đó — xem lại trong hội thoại.",
+      "notAvailable": "Bài kiểm tra này không còn khả dụng."
+    },
+    "chat": {
+      "quizCard": {
+        "title": "Bài kiểm tra hiểu bài",
+        "questionCount": "{{count}} câu hỏi",
+        "loading": "Đang tải bài kiểm tra…",
+        "notAvailable": "Bài kiểm tra này không còn khả dụng.",
+        "loadError": "Không tải được bài kiểm tra.",
+        "submitted": "Đã nộp — {{score}}/{{total}} đúng. Chấm một lần duy nhất.",
+        "submit": "Nộp bài",
+        "progress": "{{answered}}/{{total}} đã chọn",
+        "questionLabel": "Câu {{index}}",
+        "reviewScore": "Kết quả: {{score}}/{{total}} đúng",
+        "reviewItem": "Câu {{index}}"
+      }
     }
   },
   "sidepanel": {

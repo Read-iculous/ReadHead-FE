@@ -76,6 +76,11 @@ export interface Settings {
   persona: Persona;
   /** BE-35, default true. */
   dwell_tracking_enabled: boolean;
+  /**
+   * BE-35, default false — FE-36 auto-gen quiz theo dwell (opt-in; the
+   * Web Portal toggle ships with the 5c settings restructure, FE-38).
+   */
+  auto_quiz_enabled: boolean;
   /** BE-35, default false — gaze-adaptive placeholder (client not implemented). */
   gaze_assist_enabled: boolean;
   /** Max 100 hostname/patterns, ≤255 chars each, no URLs, no `/` or `:`. */

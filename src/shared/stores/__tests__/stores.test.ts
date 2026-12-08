@@ -42,6 +42,7 @@ const SETTINGS_FIXTURE: Settings = {
   personalization_consent: true,
   persona: "general",
   dwell_tracking_enabled: true,
+  auto_quiz_enabled: false,
   gaze_assist_enabled: false,
   blacklisted_domains: [],
   version: 3,

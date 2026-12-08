@@ -24,6 +24,7 @@ import { QuizReviewView } from "./QuizReviewView";
 import { QuizHistoryList } from "./QuizHistoryList";
 import { countWords, MIN_QUIZ_WORDS } from "@/shared/types/quiz";
 import { useQuizStore } from "@/shared/stores/useQuizStore";
+import { useChatStore } from "@/shared/stores/useChatStore";
 import type { QuizDetail } from "@/shared/types/quiz";
 
 export function QuizCard(props: {
@@ -43,6 +44,7 @@ export function QuizCard(props: {
   // Primitive/stable selectors only (zustand v5 identity discipline).
   const status = useQuizStore((state) => state.status);
   const error = useQuizStore((state) => state.error);
+  const quizId = useQuizStore((state) => state.quizId);
   const questions = useQuizStore((state) => state.questions);
   const answers = useQuizStore((state) => state.answers);
   const result = useQuizStore((state) => state.result);
@@ -54,6 +56,24 @@ export function QuizCard(props: {
   const initializedRef = useRef(false);
   /** Clicks wait for cache restore — never wiped by a late snapshot. */
   const initPromiseRef = useRef<Promise<void>>(Promise.resolve());
+  /** FE-36: the quiz turn recorded for the CURRENT quiz id (dedupe). */
+  const recordedQuizRef = useRef<string | null>(null);
+
+  // FE-36: a generated quiz ALSO appears in the chat flow as a CLIENT-SIDE
+  // card turn (BE has no append-message API — Spec v2 §4.4). addQuizTurn is
+  // idempotent per quiz id; cache-restored quizzes dedupe against the
+  // already-recorded turn (or re-add the card after a panel reload, which
+  // is the "card hiển thị đúng sau reload" acceptance for the flow).
+  useEffect(() => {
+    if (status !== "active" || previewMode || !quizId) return;
+    if (recordedQuizRef.current === quizId) return;
+    recordedQuizRef.current = quizId;
+    useChatStore.getState().addQuizTurn(readingSessionId, {
+      quizId,
+      questionCount: questions.length,
+      source: "page",
+    });
+  }, [status, previewMode, quizId, questions.length, readingSessionId]);
 
   useEffect(() => {
     if (initializedRef.current) return;

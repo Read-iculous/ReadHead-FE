@@ -5,10 +5,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createQuickActionRunner } from "@/extension/content/quickActionRunner";
 import type { QuickActionToastController } from "@/extension/content/QuickActionToast";
+import type { QuizToastController, QuizToastState } from "@/extension/content/QuizToast";
 import { setStorageAdapter, type KvStorage } from "@/shared/services/storageAdapter";
 import { STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { CHAT_KEY_PREFIX, type ChatConversation } from "@/shared/stores/useChatStore";
 import type { StreamEvent } from "@/shared/types/ai";
+
+const generateQuizMock = vi.fn();
+vi.mock("@/shared/services/quizGeneration", () => ({
+  generateQuiz: (...args: unknown[]) => generateQuizMock(...args),
+}));
 
 // ---------------------------------------------------------------------------
 // Module mocks
@@ -95,20 +101,40 @@ function fakeToast(): QuickActionToastController & { states: Array<Record<string
   };
 }
 
+function fakeQuizToast(): QuizToastController & { shown: QuizToastState[] } {
+  const shown: QuizToastState[] = [];
+  let open = false;
+  return {
+    shown,
+    show(state) {
+      shown.push(state);
+      open = true;
+    },
+    dismiss() {
+      open = false;
+    },
+    isOpen: () => open,
+  };
+}
+
 function makeDeps(over: Partial<Parameters<typeof createQuickActionRunner>[0]> = {}) {
   const toast = fakeToast();
+  const quizToast = fakeQuizToast();
   return {
     toast,
+    quizToast,
     deps: {
       resolveTabId: vi.fn().mockResolvedValue(4242),
       getPageContent: vi.fn().mockReturnValue(null),
       toast,
+      quizToast,
       notifyOffline: vi.fn(),
       openSidePanel: vi.fn().mockResolvedValue(undefined),
       purgeSession: vi.fn(),
       ...over,
     } as Parameters<typeof createQuickActionRunner>[0],
     toastRef: toast,
+    quizToastRef: quizToast,
   };
 }
 
@@ -124,6 +150,7 @@ beforeEach(async () => {
   currentIdentityMock.mockResolvedValue({ userId: "u-1" });
   tabSessionIdMock.mockResolvedValue("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
   preFlightScanMock.mockResolvedValue({ kind: "pass" });
+  generateQuizMock.mockResolvedValue({ ok: false, kind: "offline" });
   const { getStorageAdapter } = await import("@/shared/services/storageAdapter");
   void getStorageAdapter().set(STORAGE_KEYS.settings, SETTINGS);
   // jsdom is "online" by default; each offline test overrides explicitly.
@@ -463,3 +490,81 @@ describe("quick-action error paths", () => {
     expect((streamAIMock.mock.calls[0][0] as Record<string, unknown>).conversation_id).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// FE-36: "Quiz" quick action — gen from the selection
+// ---------------------------------------------------------------------------
+
+describe("FE-36 quiz quick action", () => {
+  it("selection ≥ 20 từ → generate + quiz toast + client-side card turn", async () => {
+    generateQuizMock.mockResolvedValue({
+      ok: true,
+      quizId: "qz-1",
+      questions: [
+        { question_id: 1, question_text: "Q1", options: ["a", "b"] },
+      ],
+    });
+    const { deps, quizToastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("quiz", "một hai ba bốn năm sáu bảy tám chín mười " + "từ ".repeat(12));
+
+    expect(generateQuizMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageUrl: location.href,
+        pageText: expect.stringContaining("một hai ba"),
+        minWords: 20,
+      }),
+    );
+    expect(quizToastRef.shown).toHaveLength(1);
+    expect(quizToastRef.shown[0]).toMatchObject({ quizId: "qz-1", sourceLabel: "Quiz" });
+    // The client-side quiz card landed in the persisted session chat.
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    const quizTurn = record?.turns.find((turn) => turn.id === "quiz-qz-1");
+    expect(quizTurn).toBeTruthy();
+    expect(quizTurn?.quiz).toMatchObject({ quizId: "qz-1", questionCount: 1, source: "selection" });
+    // No AI stream for the quiz action.
+    expect(streamAIMock).not.toHaveBeenCalled();
+  });
+
+  it("selection < 20 từ → hint toast, KHÔNG gen (BE min)", async () => {
+    const { deps, quizToastRef, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("quiz", "chỉ ba từ");
+
+    expect(generateQuizMock).not.toHaveBeenCalled();
+    expect(quizToastRef.shown).toHaveLength(0);
+    expect(toastRef.states[0]).toMatchObject({ status: "error" });
+  });
+
+  it("Privacy Mode → quiz vẫn gen + toast, nhưng KHÔNG ghi chat card", async () => {
+    const { getStorageAdapter } = await import("@/shared/services/storageAdapter");
+    await getStorageAdapter().set(STORAGE_KEYS.settings, { ...SETTINGS, privacy_mode_enabled: true });
+    generateQuizMock.mockResolvedValue({
+      ok: true,
+      quizId: "qz-2",
+      questions: [{ question_id: 1, question_text: "Q", options: ["a", "b"] }],
+    });
+    const { deps, quizToastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("quiz", "một hai ba bốn năm sáu bảy tám chín mười " + "từ ".repeat(12));
+
+    expect(quizToastRef.shown).toHaveLength(1);
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record?.turns.some((turn) => turn.id === "quiz-qz-2") ?? false).toBe(false);
+  });
+
+  it("sensitive hit → chỉ mở strong-warning modal, KHÔNG toast lỗi", async () => {
+    generateQuizMock.mockResolvedValue({ ok: false, kind: "sensitive" });
+    const { deps, quizToastRef, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+
+    await run("quiz", "một hai ba bốn năm sáu bảy tám chín mười " + "từ ".repeat(12));
+
+    expect(quizToastRef.shown).toHaveLength(0);
+    expect(toastRef.states).toHaveLength(0);
+  });
+});
+

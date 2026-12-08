@@ -41,6 +41,7 @@ import {
 } from "@shared/services/accessibilityPrefs";
 import type { AccessibilityProfile, Settings } from "@/shared/types/settings";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
 import { api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
 import {
@@ -58,6 +59,8 @@ import { installSpaInterceptor } from "./spaInterceptor";
 import { scrollToCitation } from "./citationScroll";
 import { mountQuizCompletionPrompt } from "./quizCompletionPrompt";
 import { countWords } from "@/shared/types/quiz";
+import { mountAutoQuizGenerator } from "./autoQuizGenerator";
+import { recordQuizTurn } from "@/shared/services/chatTurnRecorder";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
@@ -66,6 +69,7 @@ import {
   createQuickActionRunner,
 } from "./quickActionRunner";
 import { mountQuickActionToast } from "./QuickActionToast";
+import { mountQuizToast, type QuizToastController } from "./QuizToast";
 import {
   restoreChatBubbleSurface,
   type ChatBubbleController,
@@ -107,6 +111,8 @@ let cachedTabId: number | null = null;
 let cachedExtraction: ExtractionOutcome | null = null;
 /** FE-13: bottom-of-article quiz completion prompt (one per article). */
 let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
+/** FE-36: dwell-triggered auto quiz generation (one per article per session). */
+let autoQuiz: ReturnType<typeof mountAutoQuizGenerator> | null = null;
 /**
  * FE-15/FE-41 device-local master switch. OFF detaches EVERY in-page
  * surface (typography reverts, chips/menus/prompt hide, tracker stops) and
@@ -471,9 +477,76 @@ function startQuizPrompt(): void {
   setTimeout(() => quizPrompt?.evaluate(), 1500);
 }
 
+/**
+ * FE-36: dwell-triggered AUTO quiz generation. Reuses the FE-13 long-article
+ * signal (cached extraction) + FE-10 dwell + scroll-to-end progress; the
+ * `auto_quiz_enabled` setting (default OFF) gates EVERY evaluation. Top
+ * frames only. Evaluations are throttled (scroll fires continuously).
+ */
+function startAutoQuizGenerator(quizToast: QuizToastController): void {
+  if (window.top !== window.self) return; // iframes never auto-generate
+  autoQuiz = mountAutoQuizGenerator({
+    isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
+    getUrl: () => location.href,
+    getTitle: () => document.title || null,
+    getWordCount: () => {
+      const outcome = cachedExtraction;
+      return outcome?.ok ? countWords(outcome.article.textContent) : 0;
+    },
+    getPageText: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
+    getScrollProgress: computeScrollProgress,
+    getDwellSeconds: () => tracker?.currentDwellSeconds ?? 0,
+    onGenerated: ({ quizId, questions }) => {
+      void (async () => {
+        try {
+          const tabId = await resolveTabId();
+          const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId ?? -1);
+          const settings = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
+          // Privacy Mode: no persisted chat trail (the quiz itself lives in
+          // Redis ~30 min per contract §2.5).
+          if (settings?.privacy_mode_enabled !== true) {
+            await recordQuizTurn(sessionId, {
+              quizId,
+              questionCount: questions.length,
+              source: "auto",
+            });
+          }
+        } catch (error) {
+          console.warn("[ReadHead] auto-quiz chat card recording failed", error);
+        }
+        quizToast.show({
+          quizId,
+          questions,
+          sourceLabel: translate("extension.quizToast.autoSource", {
+            defaultValue: "Tự động",
+          }),
+        });
+      })();
+    },
+  });
+  // Throttled evaluation: scroll fires continuously; the generator's gates
+  // are cheap but each reads the settings cache.
+  let lastEvaluate = 0;
+  const throttledEvaluate = (): void => {
+    const now = Date.now();
+    if (now - lastEvaluate < 1500) return;
+    lastEvaluate = now;
+    autoQuiz?.evaluate();
+  };
+  document.addEventListener("scroll", throttledEvaluate, { passive: true, capture: true });
+  setTimeout(() => autoQuiz?.evaluate(), 2500);
+}
+
+/** Scroll progress 0..1 for the current page (0 when not scrollable). */
+function computeScrollProgress(): number {
+  const doc = document.documentElement;
+  const scrollable = doc.scrollHeight - window.innerHeight;
+  if (scrollable <= 0) return 0;
+  return Math.min(1, Math.max(0, window.scrollY / scrollable));
+}
+
 /** Ask the worker for this frame's tab id (content scripts can't read it). */
-async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== null) return cachedTabId;
-  try {
+async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== null) return cachedTabId;  try {
     const envelope = await sendMessage<{ ok: boolean; value?: number | null }>({
       type: "GET_TAB_INFO",
     });
@@ -635,10 +708,16 @@ function bootSurfaces(): void {
     shadow,
     onViewInConversation: () => void openChatSurface(),
   });
+  // FE-36: interactive quiz toast (selection-gen + auto-gen render here).
+  const quizToast: QuizToastController = mountQuizToast({
+    shadow,
+    onViewInConversation: () => void openChatSurface(),
+  });
   runQuickAction = createQuickActionRunner({
     resolveTabId,
     getPageContent: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
     toast: quickToast,
+    quizToast,
     notifyOffline: () =>
       offlineToast.show(
         translate("extension.toast.offlineNotice", {
@@ -652,6 +731,11 @@ function bootSurfaces(): void {
       void sendMessage({ type: "ACTION_PURGE_SESSION", reason }).catch(() => undefined);
     },
   });
+
+  // FE-36: dwell-triggered AUTO quiz generation (setting-gated, one per
+  // article per browser session) — the quiz lands in the same toast + chat
+  // card pipeline as the selection trigger.
+  startAutoQuizGenerator(quizToast);
 
   // FE-34: bubble chat surface + live presentation-mode watcher. Mounted
   // async (needs the tab id for per-tab state persistence); an open request

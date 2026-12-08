@@ -11,8 +11,10 @@
  */
 import { StrictMode, useCallback, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { BookOpen, Languages, Lightbulb, List, MessageCircleQuestion } from "lucide-react";
+import { BookOpen, Languages, Lightbulb, List, ListChecks, MessageCircleQuestion } from "lucide-react";
 import type { ReadHeadAction } from "@/shared/types/messages";
+import { countWords, MIN_QUIZ_SOURCE_WORDS } from "@/shared/types/quiz";
+import { translate } from "@/shared/i18n";
 
 export interface FloatingMenuProps {
   selection: { text: string; truncated: boolean; rect: DOMRect };
@@ -61,7 +63,6 @@ const CHIPS: Array<{ action: ReadHeadAction; label: string; Icon: typeof Lightbu
   { action: "translate", label: "Dịch", Icon: Languages },
   { action: "chat", label: "Hỏi AI", Icon: MessageCircleQuestion },
 ];
-
 export function FloatingMenu({ selection, onAction, onHighlight, onDismiss }: FloatingMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
@@ -154,6 +155,44 @@ export function FloatingMenu({ selection, onAction, onHighlight, onDismiss }: Fl
           <span>{label}</span>
         </button>
       ))}
+      {(() => {
+        // FE-36: "Gen quiz từ bài chọn" (Spec v2 §4.4) — BE requires ≥20
+        // whitespace words; a shorter selection renders the chip DISABLED
+        // with a hint (acceptance: "ngắn hơn → disable + hint").
+        const eligible = countWords(selection.text) >= MIN_QUIZ_SOURCE_WORDS;
+        const label = translate("extension.bubble.quiz", { defaultValue: "Quiz" });
+        const hint = translate("extension.bubble.quizTooShort", {
+          minWords: MIN_QUIZ_SOURCE_WORDS,
+          defaultValue: "Cần tối thiểu {{minWords}} từ để tạo quiz",
+        });
+        return (
+          <button
+            type="button"
+            data-rh-quiz-chip=""
+            disabled={!eligible}
+            onClick={() => onAction("quiz", selection.text)}
+            title={eligible ? label : hint}
+            aria-label={label}
+            aria-disabled={!eligible}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "4px",
+              padding: "6px 8px",
+              borderRadius: "8px",
+              border: "none",
+              backgroundColor: "transparent",
+              color: eligible ? "hsl(var(--rh-foreground))" : "hsl(var(--rh-muted-foreground))",
+              fontSize: "12px",
+              lineHeight: 1,
+              cursor: eligible ? "pointer" : "not-allowed",
+            }}
+          >
+            <ListChecks size={14} aria-hidden />
+            <span>{label}</span>
+          </button>
+        );
+      })()}
       <button
         type="button"
         onClick={() => onHighlight(selection.text)}

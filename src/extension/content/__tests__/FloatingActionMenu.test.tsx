@@ -114,6 +114,32 @@ describe("FloatingMenu — chips, keyboard & truncation chip", () => {
     fireEvent.keyDown(screen.getByRole("toolbar"), { key: "Escape" });
     expect(onDismiss).toHaveBeenCalled();
   });
+
+  it("FE-36: Quiz chip DISABLED + hint khi selection < 20 từ", () => {
+    const onAction = vi.fn();
+    render(<FloatingMenu {...baseProps} onAction={onAction} />);
+    const chip = screen.getByRole("button", { name: "Quiz" }) as HTMLButtonElement;
+    expect(chip.disabled).toBe(true);
+    expect(chip.getAttribute("aria-disabled")).toBe("true");
+    expect(chip.title).toContain("20");
+    fireEvent.click(chip);
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("FE-36: Quiz chip ENABLED khi selection ≥ 20 từ → dispatch 'quiz'", () => {
+    const onAction = vi.fn();
+    render(
+      <FloatingMenu
+        {...baseProps}
+        selection={{ text: "từ ".repeat(25), truncated: false, rect: rect() }}
+        onAction={onAction}
+      />,
+    );
+    const chip = screen.getByRole("button", { name: "Quiz" }) as HTMLButtonElement;
+    expect(chip.disabled).toBe(false);
+    fireEvent.click(chip);
+    expect(onAction).toHaveBeenCalledWith("quiz", "từ ".repeat(25));
+  });
 });
 
 describe("mountFloatingMenu — closed shadow root controller", () => {

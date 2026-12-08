@@ -11,6 +11,7 @@ import { memo, useCallback, useEffect, useRef } from "react";
 import { useChatStore } from "@/shared/stores/useChatStore";
 import type { ChatTurn } from "@/shared/stores/useChatStore";
 import { ChatMessageItem } from "./ChatMessageItem";
+import { QuizInlineCard } from "./QuizInlineCard";
 import type { RunTurnParams } from "@/extension/sidepanel/streamRunner";
 
 /** Pure stick decision — testable without layout. */
@@ -79,6 +80,17 @@ const TimelineItem = memo(function TimelineItem(props: {
   tabId: number;
   retryParams: Omit<RunTurnParams, "prompt">;
 }) {
+  // FE-36: a quiz turn renders the CLIENT-SIDE quiz card (BE has no
+  // append-message API — the card references quiz_id and fetches live data
+  // from GET /quiz/{id}); copy/retry/badges don't apply to it. The branch
+  // lives here so ChatMessageItem's hooks keep a stable order.
+  if (props.turn.quiz) {
+    return (
+      <article data-rh-message="" data-role="quiz" className="flex flex-col items-start gap-1">
+        <QuizInlineCard quizId={props.turn.quiz.quizId} questionCount={props.turn.quiz.questionCount} />
+      </article>
+    );
+  }
   return (
     <ChatMessageItem
       turn={props.turn}

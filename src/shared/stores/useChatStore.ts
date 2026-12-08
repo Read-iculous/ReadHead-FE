@@ -15,6 +15,7 @@
 import { create } from "zustand";
 import type { Citation, StreamDoneMeta, StreamErrorData } from "@/shared/types/ai";
 import type { UUID } from "@/shared/types/api";
+import type { QuizTurnRef } from "@/shared/types/quiz";
 import { getStorageAdapter } from "@/shared/services/storageAdapter";
 
 export const MAX_PERSISTED_TURNS = 100;
@@ -55,6 +56,13 @@ export interface ChatTurn {
   /** Nullable per contract — chips render only for non-null values. */
   tokens?: { total: number | null; input: number | null; output: number | null } | null;
   finishReason?: "stop" | "length" | null;
+  /**
+   * FE-36: client-side quiz card (Spec v2 §4.4). BE has NO append-message
+   * API — a generated quiz is attached to the conversation flow CLIENT-SIDE
+   * referencing `quiz_id`; the authoritative data lives at
+   * `GET /quiz/{quiz_id}` (quiz history). Never sent to BE.
+   */
+  quiz?: QuizTurnRef;
 }
 
 export interface ChatConversation {
@@ -92,6 +100,11 @@ export interface ChatState {
    * backfilled BE messages (chronological) before any local turns.
    */
   applyRebind: (sessionId: string, conversationId: UUID, turns: ChatTurn[]) => void;
+  /**
+   * FE-36: attach a client-side quiz card turn to the session chat (the
+   * card itself fetches live data from `GET /quiz/{quiz_id}`).
+   */
+  addQuizTurn: (sessionId: string, quiz: QuizTurnRef) => ChatTurn;
   /** FE-17 session purge: clear every conversation + persisted chat key. */
   purgeAll: () => void;
 }
@@ -341,6 +354,26 @@ export const useChatStore = create<ChatState>()((set, get) => {
           },
         },
       }));
+    },
+
+    addQuizTurn: (sessionId, quiz) => {
+      const turn: ChatTurn = {
+        id: `quiz-${quiz.quizId}`,
+        role: "assistant",
+        text: "",
+        createdAt: new Date().toISOString(),
+        streaming: false,
+        citations: [],
+        quiz,
+      };
+      mutateConversation(sessionId, (conversation) => ({
+        ...conversation,
+        // One card per quiz id — re-triggers never duplicate the card.
+        turns: conversation.turns.some((existing) => existing.id === turn.id)
+          ? conversation.turns
+          : [...conversation.turns, turn],
+      }));
+      return turn;
     },
   };
 });
