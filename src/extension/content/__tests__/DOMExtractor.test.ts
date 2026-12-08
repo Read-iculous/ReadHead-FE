@@ -109,3 +109,61 @@ describe("DOMExtractor — cross-origin frame guard", () => {
     expect(isCrossOriginFrame(window)).toBe(false);
   });
 });
+
+describe("DOMExtractor — spec-named fixtures (FE-23: Medium / Wikipedia / paywalled)", () => {
+  it("extracts a Medium-style article: keeps body copy, drops the social chrome", () => {
+    const mediumLike = `
+    <html><head><title>Designing calm interfaces | UX Collective</title></head><body>
+    <div data-testid="navBar">Sign in Membership Writers About</div>
+    <article>
+      <h1>Designing calm interfaces</h1>
+      <div>Calm UX — a practitioner field notes</div>
+      <p>${"Calm interfaces reduce cognitive load by defaulting to silence. ".repeat(30)}</p>
+      <p>${"Motion is used only to confirm intent, never to decorate. ".repeat(30)}</p>
+    </article>
+    <aside>More from UX Collective Follow Write Help</aside>
+    </body></html>`;
+    const outcome = extractArticle(docFromHtml(mediumLike));
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.article.fallbackLevel).toBe(0);
+    expect(outcome.article.title).toContain("Designing calm interfaces");
+    expect(outcome.article.textContent).toContain("Calm interfaces reduce cognitive load");
+    expect(outcome.article.textContent).not.toContain("Sign in Membership");
+    expect(outcome.article.textContent).not.toContain("More from UX Collective");
+  });
+
+  it("extracts a Wikipedia-style page with infobox and references", () => {
+    const wikipediaLike = `
+    <html><head><title>Speed reading - Wikipedia</title></head><body>
+    <div id="mw-navigation">navigation search</div>
+    <div id="content" class="mw-body">
+      <main>
+        <h1 id="firstHeading">Speed reading</h1>
+        <table id="infobox"><tr><td>MeSH</td><td>D012643</td></tr></table>
+        <p>${"Speed reading is characterized by the trade-off between speed and comprehension. ".repeat(25)}</p>
+        <p>${"Advocates claim marginal gains, while controlled studies dispute the claims. ".repeat(25)}</p>
+        <ol id="references"><li>References and further reading</li></ol>
+      </main>
+    </div>
+    </body></html>`;
+    const outcome = extractArticle(docFromHtml(wikipediaLike));
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.article.textContent).toContain("Speed reading is characterized");
+    expect(outcome.article.textContent).not.toContain("navigation search");
+  });
+
+  it("reports the protected guidance on a paywalled mock (stubs only)", () => {
+    const paywalled = `
+    <html><head><title>Members only</title></head><body>
+    <div>Đăng ký thành viên để đọc tiếp.</div>
+    <div class="paywall-gradient"></div>
+    </body></html>`;
+    const outcome = extractArticle(docFromHtml(paywalled));
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.reason).toBe("protected");
+    expect(outcome.message).toContain("bôi đen");
+  });
+});

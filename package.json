@@ -20,7 +20,8 @@
     "test:watch": "vitest",
     "test:extension": "npm run build && node scripts/smoke-extension.mjs",
     "format": "prettier --write src *.ts *.js *.json",
-    "format:check": "prettier --check src *.ts *.js *.json"
+    "format:check": "prettier --check src *.ts *.js *.json",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
@@ -63,6 +64,7 @@
     "@types/react": "18.3.27",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "10.4.22",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
