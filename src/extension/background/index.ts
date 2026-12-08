@@ -24,6 +24,7 @@ import {
 } from "./lifecycle";
 import { registerMessageBus } from "./messageBus";
 import { registerTabTracker } from "./tabTracker";
+import { initDomainGate } from "./domainGate";
 
 // Message bus: discriminator router shared by content scripts, Side Panel
 // and the popup. Unknown types are dropped, never thrown.
@@ -35,6 +36,9 @@ void ensureSessionAccessLevel();
 
 // Tab context broadcasting (onActivated / onUpdated / onRemoved).
 registerTabTracker();
+
+// FE-16: blacklisted-domain toolbar badge (⊘ graying) per tab.
+initDomainGate();
 
 // Auxiliary Side Panel openers + background-sync alarm handler.
 ensureContextMenus();

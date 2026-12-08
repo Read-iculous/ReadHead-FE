@@ -34,6 +34,11 @@ import {
 } from "@/shared/stores/useChatStore";
 import { sendToTab } from "@/extension/background/messageBus";
 import { getMasterEnabled } from "@/shared/services/masterSwitch";
+import { usePreflightStore } from "@/shared/stores/usePreflightStore";
+import { useSettingsStore } from "@/shared/stores/useSettingsStore";
+import { isBlacklistedUrl } from "@/shared/services/domainBlacklist";
+import { preFlightScan, redactedPreviewFor } from "@/shared/services/preflight";
+import type { SensitiveMatch } from "@/shared/services/sensitiveDataInspector";
 
 // ---------------------------------------------------------------------------
 // Request payload builder (pure, byte budgets per contract §2.4)
@@ -55,6 +60,8 @@ export interface StreamPayloadInput {
   model: string | null;
   /** Privacy Mode — attach client-owned ephemeral history. */
   ephemeralHistory: Array<{ role: "user" | "assistant"; content: string }>;
+  /** FE-16: one-request sensitive-content override (explicit user consent). */
+  bypassProtection?: boolean;
 }
 
 export function buildStreamPayload(input: StreamPayloadInput): AIStreamRequest {
@@ -71,6 +78,7 @@ export function buildStreamPayload(input: StreamPayloadInput): AIStreamRequest {
     model: input.model,
     ephemeral_history:
       input.ephemeralHistory.length > 0 ? input.ephemeralHistory : undefined,
+    bypass_protection: input.bypassProtection === true ? true : undefined,
   };
 }
 
@@ -140,12 +148,88 @@ export interface RunTurnParams {
   model: string | null;
   /** Privacy Mode (settings.privacy_mode_enabled). */
   privacyMode: boolean;
+  /** FE-16: one-request sensitive-content override (explicit user consent). */
+  bypassProtection?: boolean;
 }
 
 /**
  * Runs one user turn end-to-end: appends the user + assistant turns, opens
  * the SSE stream and routes every event into the chat store.
  */
+/**
+ * FE-16 pre-flight gate for one outbound request. Runs BEFORE any turn row
+ * is appended or any network request fires. Returns "pass" only when every
+ * layer cleared:
+ *   1. Domain blacklist pre-check (BE also enforces — defense in depth).
+ *   2. Local inspector + `/ai/check-sensitive` (fail-closed, §preflight).
+ * Every block is recorded in `usePreflightStore` (drives the modal/notice);
+ * the caller simply stops — nothing was sent, nothing was appended.
+ */
+async function gateOutboundRequest(
+  params: RunTurnParams,
+  priorTurns: ChatTurn[],
+): Promise<"pass" | "blocked"> {
+  const preflight = usePreflightStore.getState();
+
+  // 1. Domain privacy gate (never bypassable — contract L238: "domain
+  // blacklist không bypass được"). Runs on EVERY request, override included.
+  const settings = useSettingsStore.getState().settings;
+  if (isBlacklistedUrl(params.pageUrl, settings?.blacklisted_domains ?? [])) {
+    preflight.setBlock({
+      kind: "domain",
+      detail: "ReadHead đang tắt trên miền này (Privacy Blacklist).",
+    });
+    return "blocked";
+  }
+
+  // 2. Sensitive-content scan — prompt (editable), page content, Privacy
+  // history (contract §7: scan ALL outbound text, remainder never skipped).
+  // An explicit user override (bypass_protection: true) skips the rescan —
+  // consent was already given FOR THIS REQUEST.
+  if (!params.bypassProtection) {
+    const historyParts = params.privacyMode
+      ? priorTurns.slice(-10).map((turn) => ({
+          label: "history" as const,
+          content: turn.text,
+          editable: false,
+        }))
+      : [];
+    const outcome = await preFlightScan([
+      { label: "prompt", content: params.prompt, editable: true },
+      ...historyParts,
+      { label: "page", content: params.pageContent, editable: false },
+    ]);
+    if (outcome.kind === "pass") return "pass";
+
+    if (outcome.kind === "unavailable") {
+      preflight.setBlock({ kind: "unavailable", detail: outcome.detail });
+      return "blocked";
+    }
+
+    // Sensitive hit — the composer Edit range targets the FIRST prompt hit.
+    const firstPromptHit = outcome.matches[0];
+    preflight.setBlock({
+      kind: "sensitive",
+      source: "chat",
+      redactedPreview: outcome.kind === "be-blocked" ? outcome.redactedPreview : null,
+      matches: outcome.matches,
+      editable: outcome.hasEditableMatch,
+      editRange:
+        firstPromptHit && outcome.hasEditableMatch
+          ? { start: firstPromptHit.index, end: firstPromptHit.index + firstPromptHit.length }
+          : null,
+      // Override re-dispatches THIS request with bypass_protection: true —
+      // only ever invoked by an explicit user click (never auto-send).
+      retry: () => {
+        void runTurn({ ...params, bypassProtection: true });
+      },
+    });
+    return "blocked";
+  }
+
+  return "pass";
+}
+
 export async function runTurn(params: RunTurnParams): Promise<void> {
   // FE-41 master switch: no NEW AI turns while the extension is off —
   // covers every entry point (composer submit, Retry, quick pills).
@@ -154,6 +238,12 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
   // Snapshot PRIOR turns for Privacy-Mode ephemeral history BEFORE this
   // turn's user+assistant rows are appended.
   const priorTurns = chat.getConversation(params.sessionId).turns;
+
+  // ---- FE-16 pre-flight (BEFORE any turn row or network request) --------
+  const gate = await gateOutboundRequest(params, priorTurns);
+  if (gate !== "pass") return; // block recorded in usePreflightStore
+  // -----------------------------------------------------------------------
+
   // User turn FIRST (chronological feed), then the streaming assistant row.
   chat.addUserTurn(params.sessionId, params.prompt, params.privacyMode);
   const assistant = chat.addAssistantTurn(params.sessionId, params.privacyMode);
@@ -174,6 +264,7 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
     provider: params.provider,
     model: params.model,
     ephemeralHistory,
+    bypassProtection: params.bypassProtection,
   });
 
   const controller = new AbortController();
@@ -227,6 +318,22 @@ function handleStreamEvent(sessionId: string, turnId: string, event: StreamEvent
 function handleStreamError(sessionId: string, turnId: string, error: { code: string; detail: string }): void {
   const chat = useChatStore.getState();
   chat.failTurn(sessionId, turnId, error);
+  if (error.code === "SENSITIVE_DATA_DETECTED") {
+    // BE caught what the client scan missed → open the block modal with the
+    // BE redacted preview (contract L192). The turn itself shows its banner;
+    // resending stays MANUAL (never auto-submit).
+    const lastUserPrompt =
+      [...chat.getConversation(sessionId).turns]
+        .reverse()
+        .find((turn) => turn.role === "user")?.text ?? "";
+    void surfaceSensitiveBlock("chat", lastUserPrompt);
+  }
+  if (error.code === "DOMAIN_BLOCKED_BY_PRIVACY") {
+    usePreflightStore.getState().setBlock({
+      kind: "domain",
+      detail: "ReadHead đang tắt trên miền này (Privacy Blacklist).",
+    });
+  }
   if (errorPolicyFor(error.code) === "busy") {
     chat.setBusyModal({ sessionId, detail: error.detail });
   }
@@ -234,6 +341,27 @@ function handleStreamError(sessionId: string, turnId: string, error: { code: str
     // Session revoked mid-stream → the standard purge → sign-in path.
     void useAuthStore.getState().logout();
   }
+}
+
+/**
+ * Fetch the BE redacted preview for an already-blocked request and open the
+ * sensitive block modal (best-effort preview; the block stands regardless).
+ */
+async function surfaceSensitiveBlock(
+  source: "chat" | "quiz",
+  joined: string,
+  localMatches: SensitiveMatch[] = [],
+): Promise<void> {
+  const redactedPreview = await redactedPreviewFor(joined);
+  usePreflightStore.getState().setBlock({
+    kind: "sensitive",
+    source,
+    redactedPreview,
+    matches: localMatches,
+    editable: false,
+    editRange: null,
+    retry: () => undefined,
+  });
 }
 
 function handleStreamFailure(

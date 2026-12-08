@@ -25,6 +25,7 @@ import {
   quizCacheKey,
   useQuizStore,
 } from "@/shared/stores/useQuizStore";
+import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { countWords, MIN_QUIZ_WORDS } from "@/shared/types/quiz";
 
 const apiMock = vi.mocked(api);
@@ -45,6 +46,7 @@ async function resetStore(tabId = 1, sessionId = "sess-1"): Promise<void> {
 
 beforeEach(async () => {
   apiMock.mockReset();
+  usePreflightStore.setState({ block: null });
   await resetStore();
 });
 afterEach(() => {
@@ -129,6 +131,85 @@ describe("generate", () => {
     const state = useQuizStore.getState();
     expect(state.status).toBe("idle");
     expect(state.error?.kind).toBe("generic");
+  });
+});
+
+describe("FE-16 pre-flight gate", () => {
+  const SENSITIVE_TEXT = `${"từ ".repeat(MIN_QUIZ_WORDS + 10)} key sk-abc123def456ghi789jkl12`;
+
+  it("client inspector hit → quiz idle + strong-warning block (no Edit, no generate call)", async () => {
+    await useQuizStore.getState().generate({
+      pageUrl: "https://x.test/sensitive",
+      pageTitle: "S",
+      pageText: SENSITIVE_TEXT,
+    });
+    // The /ai/check-sensitive PREVIEW call is allowed; the generate POST is not.
+    expect(apiMock.mock.calls.some(([path]) => path === "/quiz/generate")).toBe(false);
+    expect(useQuizStore.getState().status).toBe("idle");
+    const block = usePreflightStore.getState().block;
+    expect(block?.kind).toBe("sensitive");
+    if (block?.kind === "sensitive") {
+      expect(block.source).toBe("quiz");
+      expect(block.editable).toBe(false); // page text is NOT user-editable
+    }
+  });
+
+  it("override retry re-generates with bypass_protection: true", async () => {
+    await useQuizStore.getState().generate({
+      pageUrl: "https://x.test/sensitive",
+      pageTitle: "S",
+      pageText: SENSITIVE_TEXT,
+    });
+    const block = usePreflightStore.getState().block;
+    if (block?.kind !== "sensitive") throw new Error("expected sensitive block");
+    usePreflightStore.getState().clearBlock();
+    apiMock.mockResolvedValueOnce({ quiz_id: "q1", questions: QUESTIONS });
+    block.retry();
+    await vi.waitFor(() => {
+      expect(useQuizStore.getState().status).toBe("active");
+    });
+    const generateCall = apiMock.mock.calls.find(([path]) => path === "/quiz/generate") as [
+      string,
+      { json: { bypass_protection?: boolean } },
+    ];
+    expect(generateCall[1].json.bypass_protection).toBe(true);
+  });
+
+  it("400 SENSITIVE_DATA_DETECTED from BE → modal block with the BE preview", async () => {
+    apiMock.mockRejectedValueOnce(
+      new ApiError(400, { detail: "blocked", code: "SENSITIVE_DATA_DETECTED" }),
+    );
+    apiMock.mockResolvedValueOnce({
+      is_sensitive: true,
+      detected_types: ["credential"],
+      redacted_preview: "sk-****…12 found in text",
+      blocked_by_policy: true,
+    });
+    await useQuizStore.getState().generate({
+      pageUrl: "https://x.test/late",
+      pageTitle: "L",
+      pageText: LONG_TEXT,
+    });
+    const block = usePreflightStore.getState().block;
+    expect(block?.kind).toBe("sensitive");
+    if (block?.kind === "sensitive") {
+      expect(block.redactedPreview).toBe("sk-****…12 found in text");
+      expect(block.source).toBe("quiz");
+    }
+    expect(useQuizStore.getState().status).toBe("idle");
+  });
+
+  it("400 DOMAIN_BLOCKED_BY_PRIVACY → neutral domain state (never an override)", async () => {
+    apiMock.mockRejectedValueOnce(
+      new ApiError(400, { detail: "domain", code: "DOMAIN_BLOCKED_BY_PRIVACY" }),
+    );
+    await useQuizStore.getState().generate({
+      pageUrl: "https://x.test/blocked",
+      pageTitle: "B",
+      pageText: LONG_TEXT,
+    });
+    expect(usePreflightStore.getState().block?.kind).toBe("domain");
+    expect(useQuizStore.getState().status).toBe("idle");
   });
 });
 

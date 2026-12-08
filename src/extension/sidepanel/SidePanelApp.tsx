@@ -26,6 +26,8 @@ import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
 import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
 import { QuizCard } from "@/extension/sidepanel/components/QuizCard";
+import { SensitiveDataModal } from "@/shared/components/SensitiveDataModal";
+import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { runTurn, stopAllStreams, stopStream, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
@@ -324,6 +326,67 @@ export function SidePanelApp() {
       </main>
 
       <ConversationBusyModal />
+      <PreflightBlockOverlay />
+    </div>
+  );
+}
+
+/**
+ * FE-16: renders the pre-flight block state — the sensitive-data modal
+ * (Edit & Remove / Override & Send Anyway / Cancel), the neutral domain
+ * blacklist banner (never an inline override) or the fail-closed notice.
+ */
+function PreflightBlockOverlay() {
+  const block = usePreflightStore((state) => state.block);
+  const clearBlock = usePreflightStore((state) => state.clearBlock);
+  if (!block) return null;
+
+  if (block.kind === "sensitive") {
+    return (
+      <SensitiveDataModal
+        variant={block.editable ? "edit" : "strong"}
+        redactedPreview={block.redactedPreview}
+        matches={block.matches}
+        onEdit={
+          block.editable
+            ? () => {
+                const range = block.editRange;
+                clearBlock();
+                if (range) {
+                  useTabContextStore.getState().requestComposerFocus(range);
+                }
+              }
+            : undefined
+        }
+        onOverride={() => {
+          clearBlock();
+          block.retry(); // explicit user consent — one request, audit-logged
+        }}
+        onCancel={clearBlock}
+      />
+    );
+  }
+
+  if (block.kind === "domain") {
+    return (
+      <div
+        data-rh-domain-blocked=""
+        role="status"
+        className="border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700"
+      >
+        ReadHead đang tắt trên miền này (Privacy Blacklist) — hãy xóa miền khỏi danh sách chặn
+        trong Cài đặt nếu bạn muốn dùng lại.
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-rh-preflight-unavailable=""
+      role="alert"
+      className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-700"
+    >
+      {block.detail}
     </div>
   );
 }

@@ -74,16 +74,29 @@ let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
  * in < 200ms. ON re-attaches without a reload.
  */
 let masterEnabled = true;
+/**
+ * FE-16 domain privacy gate — THIS FRAME's origin (top page or iframe) is
+ * blacklisted. Per-frame by construction: every content-script frame checks
+ * its own `location.hostname`, so a blacklisted iframe origin gets zero
+ * bubbles/chips even on an allowed top-level page (spec edge case).
+ */
+let domainBlocked = false;
+/** Booted surfaces? (boot is deferred for blacklisted frames — zero DOM). */
+let surfacesBooted = false;
 
-/** Apply the master state to every live surface. Synchronous teardown. */
-function applyMasterState(enabled: boolean): void {
-  masterEnabled = enabled;
-  if (enabled) {
+/** Effective extension activity for this frame (both gates ANDed). */
+function extensionActive(): boolean {
+  return masterEnabled && !domainBlocked;
+}
+
+/** Apply the combined master+domain state to every live surface. */
+function applyActiveState(): void {
+  if (extensionActive()) {
     void syncAccessibility(true);
     ensureDwellTracker();
     return;
   }
-  // OFF — in-page teardown, synchronous, no BE dependency, works offline.
+  // OFF / blocked — in-page teardown, synchronous, no BE dependency.
   renderer.revert();
   renderedProfile = null;
   chip?.hide();
@@ -93,12 +106,58 @@ function applyMasterState(enabled: boolean): void {
   quizPrompt?.resetForNavigation(location.href);
 }
 
+async function readBlacklistPatterns(): Promise<string[]> {
+  try {
+    const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
+      STORAGE_KEYS.settings,
+    );
+    return cached?.blacklisted_domains ?? [];
+  } catch {
+    return []; // fail open — matching the typography gate
+  }
+}
+
+/**
+ * FE-16 domain gate: resolve this frame's blocked state from the cached
+ * settings, subscribe for live changes. Returns whether the frame starts
+ * BLOCKED (→ the caller skips surface boot entirely: zero DOM injection).
+ */
+async function startDomainGate(): Promise<boolean> {
+  domainBlocked = isBlacklistedHost(location.hostname, await readBlacklistPatterns());
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
+      void reevaluateDomainGate();
+    });
+  }
+  return domainBlocked;
+}
+
+/** Live blacklist edits: boot surfaces on unblock, tear down on block. */
+async function reevaluateDomainGate(): Promise<void> {
+  const next = isBlacklistedHost(location.hostname, await readBlacklistPatterns());
+  if (next === domainBlocked) return;
+  domainBlocked = next;
+  if (domainBlocked) {
+    applyActiveState(); // tear down live surfaces, host page pristine
+    return;
+  }
+  if (!surfacesBooted) {
+    bootSurfaces(); // was inert at boot — inject now (domain unblocked)
+  } else {
+    applyActiveState(); // re-attach without reload
+  }
+}
+
 /** Boot-time read + live subscription (popup toggles apply instantly). */
 function startMasterGate(): void {
   void getMasterEnabled().then((value) => {
-    if (!value) applyMasterState(false); // initial state may already be OFF
+    if (!value) applyActiveState(); // initial state may already be OFF
   });
-  subscribeMasterEnabled((enabled) => applyMasterState(enabled));
+  subscribeMasterEnabled((enabled) => {
+    masterEnabled = enabled;
+    applyActiveState();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -188,6 +247,7 @@ function proactiveGate(): boolean {
   const settings = proactiveGateState.settings;
   return (
     masterEnabled && // FE-41: extension off → zero proactive surfaces
+    !domainBlocked && // FE-16: blacklisted frame → zero proactive surfaces
     proactiveGateState.online &&
     proactiveGateState.authed &&
     !!settings &&
@@ -332,14 +392,14 @@ function startQuizPrompt(): void {
   const { shadow } = attachOverlay();
   quizPrompt = mountQuizCompletionPrompt({
     host: shadow,
-    isEnabled: () => masterEnabled, // FE-41: extension off → never prompt
+    isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
     getUrl: () => location.href,
     getWordCount: () => {
       const outcome = cachedExtraction;
       return outcome?.ok ? countWords(outcome.article.textContent) : 0;
     },
     onRequestQuiz: () => {
-      if (!masterEnabled) return; // FE-41: off → no OPEN_QUIZ_PANEL dispatch
+      if (!extensionActive()) return; // FE-41/FE-16: no OPEN_QUIZ_PANEL
       void (async () => {
         const tabId = await resolveTabId();
         await sendMessage({ type: "OPEN_QUIZ_PANEL", tabId: tabId ?? -1 });
@@ -376,11 +436,30 @@ async function dispatchAction(action: ReadHeadAction, text: string): Promise<voi
 }
 
 function showSelection(selection: SelectionInfo): void {
-  if (!masterEnabled) return; // FE-41: extension off → no floating bubble
+  if (!extensionActive()) return; // FE-41 master off / FE-16 domain blocked
   menu?.show(selection);
 }
 
-function init(): void {
+/** Boot: domain gate FIRST (zero DOM injection when blocked), then surfaces. */
+async function init(): Promise<void> {
+  // FE-16: resolve the frame's blacklist state BEFORE mounting anything —
+  // a blacklisted origin (top page OR iframe) keeps the content script
+  // completely inert and the host DOM pristine.
+  if (await startDomainGate()) {
+    console.debug("[ReadHead] blacklisted origin — content script inert (FE-16)");
+    // Live subscription stays armed: removing the domain from the blacklist
+    // boots the surfaces without a reload.
+    return;
+  }
+  startMasterGate(); // armed regardless — teardown must apply once booted
+  bootSurfaces();
+}
+
+/** Mount the full in-page stack. Runs at most once per frame. */
+function bootSurfaces(): void {
+  if (surfacesBooted) return;
+  surfacesBooted = true;
+
   const { shadow } = attachOverlay();
 
   menu = mountFloatingMenu({
@@ -475,18 +554,15 @@ function init(): void {
   // FE-13: bottom-of-article quiz completion prompt.
   startQuizPrompt();
 
-  // FE-15/FE-41: device-local master switch (may detach everything at boot).
-  startMasterGate();
-
   window.addEventListener("blur", () => menu?.dismiss(), true);
 
-  console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09/FE-10)");
+  console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09/FE-10/FE-16)");
 }
 
 /** Extract now (if possible) and broadcast the payload to the Side Panel. */
 async function extractAndBroadcast(): Promise<void> {
   if (isCrossOriginFrame()) return;
-  if (!masterEnabled) return; // FE-41: off → no auto data plumbing
+  if (!extensionActive()) return; // FE-41 off / FE-16 domain blocked
   const outcome = extractArticle(document);
   cachedExtraction = outcome;
   if (!outcome.ok) return; // protected page: panel shows the guidance banner
@@ -505,7 +581,7 @@ function toPageContent(article: ExtractedArticle) {
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", init, { once: true });
+  document.addEventListener("DOMContentLoaded", () => void init(), { once: true });
 } else {
-  init();
+  void init();
 }

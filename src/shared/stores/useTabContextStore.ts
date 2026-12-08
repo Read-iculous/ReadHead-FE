@@ -37,6 +37,14 @@ export interface TabContextState extends TabContext {
   setArticle: (article: ArticleSnapshot | null) => void;
   setSelection: (selection: string | null) => void;
   setDraft: (draft: string) => void;
+  /**
+   * FE-16: request the composer to focus + select a character range (the
+   * sensitive-data modal's "Edit & Remove" action). `nonce` guarantees a
+   * repeat request with the same range still re-triggers the effect.
+   */
+  requestComposerFocus: (range: { start: number; end: number }) => void;
+  /** Ephemeral — never persisted. */
+  composerFocus: { start: number; end: number; nonce: number } | null;
   /** Replace the whole context (tab switch) — partials never leak across tabs. */
   switchTab: (context: Partial<TabContext> & { tabId: number }) => void;
   /** Rehydrate persisted fields (boot/update). */
@@ -86,6 +94,11 @@ export const useTabContextStore = create<TabContextState>()((set, get) => {
     setDraft: (draft) => {
       set({ draft });
       persist();
+    },
+
+    composerFocus: null,
+    requestComposerFocus: (range) => {
+      set({ composerFocus: { ...range, nonce: Date.now() } });
     },
 
     switchTab: (context) => {

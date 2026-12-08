@@ -23,6 +23,19 @@ import type { StreamEvent } from "@/shared/types/ai";
 
 const streamAIMock = vi.fn<(payload: unknown, signal: AbortSignal, onEvent: (e: StreamEvent) => void) => Promise<void>>();
 
+/**
+ * FE-16: the pre-flight gate is mocked to PASS by default — these tests
+ * exercise stream routing, not the inspector. Dedicated FE-16 tests cover
+ * the gate behavior (see preflight + gate tests).
+ */
+const preFlightScanMock = vi.fn(async () => ({ kind: "pass" as const }));
+
+vi.mock("@/shared/services/preflight", () => ({
+  preFlightScan: (...args: unknown[]) => preFlightScanMock(...(args as [])),
+  redactedPreviewFor: vi.fn(async () => null),
+  CHECK_SENSITIVE_MAX_CHARS: 150_000,
+}));
+
 vi.mock("@/shared/services/sseStreamReader", async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {
@@ -47,6 +60,8 @@ const PARAMS = {
 function resetChat(): void {
   useChatStore.setState({ conversations: {}, runningStreams: {}, busyModal: null });
   streamAIMock.mockReset();
+  preFlightScanMock.mockClear();
+  preFlightScanMock.mockImplementation(async () => ({ kind: "pass" as const }));
 }
 
 beforeEach(resetChat);

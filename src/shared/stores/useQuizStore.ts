@@ -20,6 +20,9 @@
 import { create } from "zustand";
 import { ApiError, api } from "@/shared/services/apiClient";
 import { getSessionStorageAdapter } from "@/shared/services/storageAdapter";
+import { inspectSensitiveText } from "@/shared/services/sensitiveDataInspector";
+import { redactedPreviewFor, CHECK_SENSITIVE_MAX_CHARS } from "@/shared/services/preflight";
+import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import {
   countWords,
   MIN_QUIZ_WORDS,
@@ -35,9 +38,7 @@ export type QuizErrorKind =
   | "too-short" // client gate: < 300 words
   | "unrepresentative" // 422 UNREPRESENTATIVE_SOURCE — trigger disabled
   | "not-found" // 404 QUIZ_NOT_FOUND (Privacy-Mode Redis TTL expiry)
-  | "generic";
-
-export interface QuizError {
+  | "generic";export interface QuizError {
   kind: QuizErrorKind;
   /** The URL the unrepresentative/short gate applies to (reset on nav). */
   pageUrl?: string;
@@ -151,6 +152,31 @@ export const useQuizStore = create<QuizState>()((set, get) => {
         return;
       }
 
+      // FE-16 pre-flight (client layer 1): page text is NOT user-editable →
+      // a hit opens the strong-warning modal (no Edit path). An explicit
+      // override (bypassProtection: true) skips the rescan for THIS request.
+      if (!bypassProtection) {
+        const local = inspectSensitiveText(pageText.slice(0, 102_400));
+        if (local.is_sensitive) {
+          applySnapshot({ ...INITIAL, cacheKey: get().cacheKey });
+          const redactedPreview = await redactedPreviewFor(
+            pageText.slice(0, CHECK_SENSITIVE_MAX_CHARS),
+          );
+          usePreflightStore.getState().setBlock({
+            kind: "sensitive",
+            source: "quiz",
+            redactedPreview,
+            matches: local.matches,
+            editable: false,
+            editRange: null,
+            retry: () => {
+              void get().generate({ pageUrl, pageTitle, pageText, bypassProtection: true });
+            },
+          });
+          return;
+        }
+      }
+
       applySnapshot({
         ...INITIAL,
         cacheKey: get().cacheKey,
@@ -182,6 +208,34 @@ export const useQuizStore = create<QuizState>()((set, get) => {
           applySnapshot({
             status: "idle",
             error: { kind: "unrepresentative", pageUrl, detail: error.body.detail },
+          });
+          return;
+        }
+        if (error instanceof ApiError && error.body?.code === "SENSITIVE_DATA_DETECTED") {
+          // BE caught what the local scan missed → strong-warning modal with
+          // the BE preview; resending stays manual (never auto-submit).
+          applySnapshot({ ...INITIAL, cacheKey: get().cacheKey });
+          const redactedPreview = await redactedPreviewFor(
+            pageText.slice(0, CHECK_SENSITIVE_MAX_CHARS),
+          );
+          usePreflightStore.getState().setBlock({
+            kind: "sensitive",
+            source: "quiz",
+            redactedPreview,
+            matches: [],
+            editable: false,
+            editRange: null,
+            retry: () => {
+              void get().generate({ pageUrl, pageTitle, pageText, bypassProtection: true });
+            },
+          });
+          return;
+        }
+        if (error instanceof ApiError && error.body?.code === "DOMAIN_BLOCKED_BY_PRIVACY") {
+          applySnapshot({ ...INITIAL, cacheKey: get().cacheKey });
+          usePreflightStore.getState().setBlock({
+            kind: "domain",
+            detail: "ReadHead đang tắt trên miền này (Privacy Blacklist).",
           });
           return;
         }

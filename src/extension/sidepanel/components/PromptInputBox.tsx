@@ -20,6 +20,7 @@ export function PromptInputBox(props: {
   const { disabled, privacyMode, onSubmit } = props;
   const draft = useTabContextStore((state) => state.draft);
   const setDraft = useTabContextStore((state) => state.setDraft);
+  const composerFocus = useTabContextStore((state) => state.composerFocus);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Auto-resize (jsdom reports 0 — real Chrome drives the growth).
@@ -29,6 +30,18 @@ export function PromptInputBox(props: {
     node.style.height = "auto";
     node.style.height = `${Math.min(120, Math.max(38, node.scrollHeight))}px`;
   }, [draft]);
+
+  // FE-16 "Edit & Remove": focus the composer and select the flagged range
+  // so the offending tokens are highlighted for easy deletion (draft intact).
+  useEffect(() => {
+    if (!composerFocus) return;
+    const node = textareaRef.current;
+    if (!node) return;
+    node.focus();
+    const start = Math.min(composerFocus.start, node.value.length);
+    const end = Math.min(composerFocus.end, node.value.length);
+    node.setSelectionRange(start, end);
+  }, [composerFocus]);
 
   const submit = useCallback(() => {
     const text = draft.trim();

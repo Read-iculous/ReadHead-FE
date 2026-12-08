@@ -137,16 +137,12 @@ export function isCanvasOrIframeFirst(doc: Document): boolean {
   return overlayArea / regionArea >= 0.6;
 }
 
-/** Domain-gate helper — hostname match against the settings blacklist. */
-export function isBlacklistedHost(hostname: string, patterns: string[]): boolean {
-  const host = hostname.toLowerCase();
-  return patterns.some((pattern) => {
-    const normalized = pattern.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    if (!normalized) return false;
-    if (normalized.startsWith("*.")) return host.endsWith(normalized.slice(1));
-    return host === normalized;
-  });
-}
+/**
+ * Domain-gate helper (FE-16) — canonical implementation moved to the shared
+ * `domainBlacklist` service; re-exported so the FE-09 call sites (and tests)
+ * keep their import path.
+ */
+export { isBlacklistedHost } from "@/shared/services/domainBlacklist";
 
 export interface RendererOptions {
   doc?: Document;
