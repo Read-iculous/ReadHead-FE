@@ -86,6 +86,11 @@
       "doneByokHint": "để kích hoạt AI (BYOK — khóa của riêng bạn).",
       "startReading": "Bắt đầu đọc",
       "resumeNotice": "Tiếp tục thiết lập từ bước bạn đã dừng lại."
+    },
+    "chatSurface": {
+      "open": "Mở ReadHead Chat",
+      "title": "ReadHead Chat",
+      "collapse": "Thu gọn"
     }
   },
   "sidepanel": {

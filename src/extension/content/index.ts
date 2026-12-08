@@ -7,8 +7,11 @@
  *  - SelectionWatcher (capture phase, editable/double-click/micro filters)
  *  - Floating action bubble (FE-33: Explain/Summarize/Translate stream an
  *    in-page TOAST; "Hỏi AI" stages the selection as the page draft and
- *    opens the Side Panel; the Highlight chip is handled in-page by
- *    HighlightManager — FE-19)
+ *    opens the chat surface (FE-34 mode-aware); the Highlight chip is
+ *    handled in-page by HighlightManager — FE-19)
+ *  - FE-34 chat surface: bubble mode = launcher + iframe hosting the
+ *    SidePanelApp stack inside this closed shadow; side_panel mode =
+ *    chrome.sidePanel. Live mode switch (settings) without reload.
  *  - Hotkeys Alt+R / Ctrl+Shift+E (yield to host bindings), Escape dismiss
  * FE-08 stack:
  *  - DOMExtractor (readability + density fallback, 150-char protected gate)
@@ -63,6 +66,15 @@ import {
   createQuickActionRunner,
 } from "./quickActionRunner";
 import { mountQuickActionToast } from "./QuickActionToast";
+import {
+  restoreChatBubbleSurface,
+  type ChatBubbleController,
+} from "./ChatBubbleSurface";
+import {
+  chatSurfaceUrl,
+  readPresentationMode,
+  subscribePresentationMode,
+} from "@/shared/services/presentationMode";
 import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
@@ -123,6 +135,7 @@ function applyActiveState(): void {
     void syncAccessibility(true);
     ensureDwellTracker();
     highlightFeature?.reactivate(); // FE-19: re-apply marks + resume observer
+    if (surfacesBooted && !chatBubble) void mountChatBubble(); // FE-34 re-attach
     return;
   }
   // OFF / blocked — in-page teardown, synchronous, no BE dependency.
@@ -130,6 +143,8 @@ function applyActiveState(): void {
   renderedProfile = null;
   chip?.hide();
   menu?.dismiss();
+  chatBubble?.close(); // FE-34: the bubble is an in-page surface too
+  chatBubble = null;
   tracker?.stop();
   tracker = null;
   quizPrompt?.resetForNavigation(location.href);
@@ -470,14 +485,63 @@ async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== nul
 }
 
 // ---------------------------------------------------------------------------
-// FE-33: in-page quick-action results (toast) + "Hỏi AI" panel handoff
+// FE-33: in-page quick-action results (toast) + FE-34: chat surface routing
 // ---------------------------------------------------------------------------
 
-/** Open the Side Panel for THIS tab (chat surface: Ask AI + unauth + toast). */
+/** Open the Side Panel for THIS tab (side-panel mode + fallback path). */
 async function openSidePanel(): Promise<void> {
   const tabId = await resolveTabId();
   await sendMessage({ type: "OPEN_SIDE_PANEL", tabId: tabId ?? -1 }).catch((error: unknown) => {
     console.warn("[ReadHead] side panel open failed", error);
+  });
+}
+
+/**
+ * FE-34 bubble chat surface (Spec v2 §3.6) — mounted in TOP frames only
+ * (cross-origin iframes and PDF-ish paths use the side panel). The live
+ * presentation-mode watcher owns re-mounting this after mode switches.
+ */
+let chatBubble: ChatBubbleController | null = null;
+
+/** Mount the bubble (if this frame may host it) and restore its state. */
+async function mountChatBubble(): Promise<void> {
+  if (window.top !== window.self) return; // iframes never host the bubble
+  const url = chatSurfaceUrl();
+  if (!url) return; // non-extension context / web-accessible resource missing
+  const tabId = await resolveTabId();
+  chatBubble = await restoreChatBubbleSurface({ shadow: attachOverlay().shadow, tabId, url });
+}
+
+/**
+ * Open the chat surface for THIS tab in the user's presentation mode
+ * (FE-34): bubble → in-page iframe; side_panel → chrome.sidePanel. The
+ * bubble hosts the SAME chat stack (SidePanelApp) as the side panel, so
+ * the onboarding wizard, drafts and session chat behave identically.
+ */
+async function openChatSurface(): Promise<void> {
+  if (isCrossOriginFrame() || (await readPresentationMode()) === "side_panel" || !chatBubble) {
+    await openSidePanel();
+    return;
+  }
+  chatBubble.open();
+}
+
+/** FE-34: live "Kiểu trình bày" switch — mode changes apply WITHOUT reload. */
+function startPresentationModeWatcher(): void {
+  subscribePresentationMode((mode) => {
+    if (mode === "side_panel") {
+      const wasOpen = chatBubble?.isOpen() ?? false;
+      if (chatBubble?.isMounted()) {
+        chatBubble.close(); // no persistence write — the panel takes over
+        chatBubble = null;
+        // Continuity: the session chat persists, so the panel shows the
+        // SAME conversation the bubble was streaming.
+        if (wasOpen) void openSidePanel();
+      }
+      return;
+    }
+    // bubble: (re-)mount the launcher when it isn't live yet.
+    if (!chatBubble) void mountChatBubble();
   });
 }
 
@@ -489,9 +553,10 @@ async function dispatchAction(action: ReadHeadAction, text: string): Promise<voi
   menu?.dismiss();
   if (action === "chat") {
     // FE-33: "Hỏi AI" NEVER toasts — stage the selection as the page draft
-    // (FE-17 scheme) and open the chat surface; the composer restores it.
+    // (FE-17 scheme) and open the chat surface (FE-34 mode-aware); the
+    // composer restores it.
     if (text.trim()) void writeDraft(location.href, text, null);
-    await openSidePanel();
+    await openChatSurface();
     return;
   }
   await runQuickAction?.(action, text);
@@ -568,7 +633,7 @@ function bootSurfaces(): void {
   const offlineToast = mountContentToast(shadow);
   const quickToast = mountQuickActionToast({
     shadow,
-    onViewInConversation: () => void openSidePanel(),
+    onViewInConversation: () => void openChatSurface(),
   });
   runQuickAction = createQuickActionRunner({
     resolveTabId,
@@ -581,12 +646,17 @@ function bootSurfaces(): void {
         }),
         "info",
       ),
-    openSidePanel: () => openSidePanel(),
+    openSidePanel: () => openChatSurface(),
     purgeSession: (reason) => {
       // Session-revoked error codes: mirror the panel's purge protocol.
       void sendMessage({ type: "ACTION_PURGE_SESSION", reason }).catch(() => undefined);
     },
   });
+
+  // FE-34: bubble chat surface + live presentation-mode watcher. Mounted
+  // async (needs the tab id for per-tab state persistence); an open request
+  // landing before mount falls back to the side panel.
+  void mountChatBubble().then(startPresentationModeWatcher);
 
   new SelectionWatcher(showSelection);
 

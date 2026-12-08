@@ -91,7 +91,10 @@ export interface QuickActionRunnerDeps {
   toast: QuickActionToastController;
   /** FE-17 offline notice — quick actions NEVER toast while offline. */
   notifyOffline: () => void;
-  /** Unauth fallback + "Hỏi AI": the chat surface owns the login view. */
+  /**
+   * Unauth fallback: open the chat surface (FE-34 mode-aware — the bubble
+   * hosts the same SidePanelApp, so its wizard owns the login view too).
+   */
   openSidePanel: () => Promise<void>;
   /** FE-17 purge protocol mirror (session-revoked error codes). */
   purgeSession: (reason: "logout" | "unauthorized" | "password-reset") => void;

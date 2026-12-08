@@ -55,6 +55,8 @@ export type ExplanationLevel = "simple" | "standard" | "expert";
 export type ProactiveSensitivity = "low" | "medium" | "high";
 /** BE-35 support persona. */
 export type Persona = "general" | "student" | "researcher" | "accessibility" | "language_learner";
+/** FE-34 chat-surface presentation (Spec v2 §3.6, live since BE-36). */
+export type PresentationMode = "bubble" | "side_panel";
 
 export interface Settings {
   id: UUID;
@@ -78,6 +80,13 @@ export interface Settings {
   gaze_assist_enabled: boolean;
   /** Max 100 hostname/patterns, ≤255 chars each, no URLs, no `/` or `:`. */
   blacklisted_domains: string[];
+  /**
+   * FE-34 chat-surface presentation ("Kiểu trình bày", Web Portal 5c).
+   * Default `"bubble"` (owner decision 2026-12-07). Optional in the TS type
+   * so records from BE versions before BE-36 hydrate cleanly — readers
+   * MUST go through `resolvePresentationMode` for the default.
+   */
+  presentation_mode?: PresentationMode;
   /** Optimistic-concurrency version; stale → 409 SETTINGS_VERSION_CONFLICT. */
   version: number;
   updated_at: ISODateTime;

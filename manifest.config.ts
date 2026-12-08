@@ -56,6 +56,12 @@ export default defineManifest({
       resources: ["fonts/*.woff2"],
       matches: ["http://*/*", "https://*/*"],
     },
+    {
+      // FE-34: the chat-surface page rendered inside the bubble iframe
+      // (Spec v2 §3.6). Extension origin → full chat stack, host CSP-proof.
+      resources: ["src/extension/chatsurface/index.html"],
+      matches: ["http://*/*", "https://*/*"],
+    },
   ],
   commands: {
     "open-side-panel": {
