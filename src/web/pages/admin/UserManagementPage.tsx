@@ -1,0 +1,302 @@
+/**
+ * `/admin/users` (§5.1, FE-21) — account moderation.
+ * - Table: ID, Email, Full Name, Role (DISPLAY-ONLY — ADR-019), Created,
+ *   Status. NO "Last Active" column (no BE data source) and NO "revoke
+ *   sessions" action (suspend/ban already revokes server-side).
+ * - Search wired to the server-side `search` param (BE-27 ILIKE), debounced
+ *   300ms, composing with the status filter and pagination.
+ * - Status toggle with OPTIMISTIC update; `400 LAST_ADMIN_LOCKOUT` rolls
+ *   back ("Cannot lock the last active administrator"); the signed-in
+ *   admin's OWN row has disabled controls (`400 CANNOT_MODIFY_SELF_STATUS`
+ *   is never submittable from the UI).
+ * - "Send reset link": confirm dialog → neutral success toast; 429 →
+ *   per-row cooldown; 404 → "User no longer exists" + table refresh.
+ */
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/shared/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/components/ui/dialog";
+import { Skeleton } from "@/shared/components/feedback/skeleton";
+import { ErrorBanner } from "@/shared/components/feedback/error-banner";
+import { EmptyState } from "@/shared/components/feedback/empty-state";
+import { Badge } from "@/shared/components/ui/badge";
+import { toast } from "@/shared/components/ui/use-toast";
+import {
+  fetchAdminUsers,
+  patchAdminUserStatus,
+  sendAdminResetLink,
+} from "@/web/services/adminService";
+import { toApiErrorView } from "@/web/lib/errorMessages";
+import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
+import type { AdminUserStatus, AdminUserView } from "@/web/types/admin";
+
+const SEARCH_DEBOUNCE_MS = 300;
+
+const STATUS_BADGE: Record<AdminUserStatus, { label: string; variant: "default" | "secondary" | "destructive" }> = {
+  active: { label: "Active", variant: "default" },
+  suspended: { label: "Suspended", variant: "secondary" },
+  banned: { label: "Banned", variant: "destructive" },
+};
+
+const STATUS_ACTIONS: Array<{ value: AdminUserStatus; label: string }> = [
+  { value: "active", label: "Kích hoạt lại (Active)" },
+  { value: "suspended", label: "Tạm khóa (Suspended)" },
+  { value: "banned", label: "Cấm vĩnh viễn (Banned)" },
+];
+
+export function UserManagementPage(): ReactNode {
+  const queryClient = useQueryClient();
+  const currentUserId = useWebAuthStore((state) => state.user?.id ?? null);
+
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState(""); // debounced
+  const [statusFilter, setStatusFilter] = useState<AdminUserStatus | "">("");
+  const [page, setPage] = useState(1);
+  const [resetTarget, setResetTarget] = useState<AdminUserView | null>(null);
+  const [resetCooldowns, setResetCooldowns] = useState<Record<string, number>>({});
+
+  // 300ms debounce on the search box — composing with status + page.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const query = useQuery({
+    queryKey: ["admin", "users", { search, status: statusFilter, page }],
+    queryFn: () => fetchAdminUsers({ search, status: statusFilter, page }),
+    placeholderData: (previous) => previous,
+  });
+
+  const setStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: AdminUserStatus }) =>
+      patchAdminUserStatus(id, status),
+    // Optimistic: flip the row immediately; rollback on ANY failure below.
+    onMutate: async ({ id, status }) => {
+      await queryClient.cancelQueries({ queryKey: ["admin", "users"] });
+      const previous = queryClient.getQueryData<Awaited<ReturnType<typeof fetchAdminUsers>>>(
+        ["admin", "users", { search, status: statusFilter, page }],
+      );
+      queryClient.setQueryData<Awaited<ReturnType<typeof fetchAdminUsers>>>(
+        ["admin", "users", { search, status: statusFilter, page }],
+        (old) =>
+          old
+            ? { ...old, items: old.items.map((row) => (row.id === id ? { ...row, status } : row)) }
+            : old,
+      );
+      return { previous };
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData<Awaited<ReturnType<typeof fetchAdminUsers>>>(
+        ["admin", "users", { search, status: statusFilter, page }],
+        (old) =>
+          old
+            ? {
+                ...old,
+                items: old.items.map((row) =>
+                  row.id === result.user_id ? { ...row, status: result.new_status } : row,
+                ),
+              }
+            : old,
+      );
+      toast({ variant: "success", title: `Đã cập nhật trạng thái: ${STATUS_BADGE[result.new_status].label}.` });
+    },
+    onError: (error: unknown, _input, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(["admin", "users", { search, status: statusFilter, page }], context.previous);
+      }
+      const view = toApiErrorView(error);
+      if (view.code === "LAST_ADMIN_LOCKOUT") {
+        toast({ variant: "destructive", title: "Không thể khóa quản trị viên hoạt động cuối cùng." });
+      } else if (view.code === "CANNOT_MODIFY_SELF_STATUS") {
+        toast({ variant: "destructive", title: "Không thể tự thay đổi trạng thái quản trị viên của chính mình." });
+      } else if (view.code === "USER_NOT_FOUND") {
+        toast({ variant: "destructive", title: "Người dùng không còn tồn tại." });
+        void query.refetch();
+      } else {
+        toast({ variant: "destructive", title: view.detail });
+      }
+    },
+  });
+
+  const sendReset = useMutation({
+    mutationFn: (target: AdminUserView) => sendAdminResetLink(target.id),
+    onSuccess: (message) => {
+      setResetTarget(null);
+      // Neutral anti-enumeration copy regardless of target existence.
+      toast({ variant: "success", title: message });
+    },
+    onError: (error: unknown, target) => {
+      const view = toApiErrorView(error);
+      if (view.code === "RATE_LIMIT_EXCEEDED") {
+        setResetCooldowns((current) => ({ ...current, [target.id]: 600 }));
+        toast({ variant: "destructive", title: "Đã gửi quá nhiều liên kết — hàng đợi chờ 10 phút." });
+      } else if (view.code === "USER_NOT_FOUND") {
+        toast({ variant: "destructive", title: "Người dùng không còn tồn tại." });
+        void query.refetch();
+      } else {
+        toast({ variant: "destructive", title: view.detail });
+      }
+      setResetTarget(null);
+    },
+  });
+
+  function onFilterSubmit(event: FormEvent): void {
+    event.preventDefault(); // the debounce effect applies the filter
+  }
+
+  const rows = query.data?.items ?? [];
+  const totalPages = query.data?.total_pages ?? 1;
+
+  return (
+    <section aria-label="Quản lý người dùng" className="mt-8">
+      <form onSubmit={onFilterSubmit} className="flex flex-wrap items-center gap-3" aria-label="Bộ lọc người dùng">
+        <input
+          aria-label="Tìm kiếm người dùng"
+          placeholder="Tìm theo email / tên (tối thiểu máy chủ hỗ trợ ILIKE)"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          className="w-64 rounded-md border border-input bg-background px-3 py-2 text-sm"
+        />
+        <select
+          aria-label="Lọc trạng thái"
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as AdminUserStatus | "");
+            setPage(1);
+          }}
+          className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+        >
+          <option value="">Mọi trạng thái</option>
+          <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
+          <option value="banned">Banned</option>
+        </select>
+        <span className="text-sm text-muted-foreground">
+          {query.data ? `${query.data.total} người dùng` : ""}
+        </span>
+      </form>
+
+      {query.isError ? (
+        <div className="mt-4">
+          <ErrorBanner
+            title="Không tải được danh sách người dùng"
+            description={toApiErrorView(query.error).detail}
+            onDismiss={() => void query.refetch()}
+          />
+        </div>
+      ) : null}
+
+      {query.isPending ? (
+        <div className="mt-4 space-y-2">
+          <Skeleton className="h-12" />
+          <Skeleton className="h-12" />
+          <Skeleton className="h-12" />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="mt-4">
+          <EmptyState title="Không có người dùng nào khớp" description="Thử đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái." />
+        </div>
+      ) : (
+        <div className="mt-4 overflow-x-auto rounded-lg border border-border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2">Email</th>
+                <th className="px-3 py-2">Tên</th>
+                <th className="px-3 py-2">Role</th>
+                <th className="px-3 py-2">Ngày tạo</th>
+                <th className="px-3 py-2">Trạng thái</th>
+                <th className="px-3 py-2">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const isSelf = row.id === currentUserId;
+                const cooling = (resetCooldowns[row.id] ?? 0) > 0;
+                return (
+                  <tr key={row.id} className="border-t border-border">
+                    <td className="max-w-56 truncate px-3 py-2 font-medium text-foreground">{row.email}</td>
+                    <td className="px-3 py-2">{row.full_name ?? "—"}</td>
+                    <td className="px-3 py-2">{row.role}</td>
+                    <td className="px-3 py-2">{new Date(row.created_at).toLocaleDateString()}</td>
+                    <td className="px-3 py-2">
+                      <Badge variant={STATUS_BADGE[row.status].variant}>{STATUS_BADGE[row.status].label}</Badge>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <select
+                          aria-label={`Đổi trạng thái ${row.email}`}
+                          value={row.status}
+                          disabled={isSelf || setStatus.isPending}
+                          onChange={(e) =>
+                            setStatus.mutate({ id: row.id, status: e.target.value as AdminUserStatus })
+                          }
+                          className="rounded-md border border-input bg-background px-2 py-1 text-xs disabled:opacity-50"
+                        >
+                          {STATUS_ACTIONS.map((action) => (
+                            <option key={action.value} value={action.value}>
+                              {action.label}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isSelf || cooling}
+                          onClick={() => setResetTarget(row)}
+                        >
+                          {cooling ? "Chờ 10 phút" : "Gửi link reset"}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <nav aria-label="Phân trang" className="mt-4 flex items-center justify-center gap-4 text-sm">
+        <Button variant="outline" disabled={page <= 1 || query.isFetching} onClick={() => setPage((p) => p - 1)}>
+          Trang trước
+        </Button>
+        <span className="text-muted-foreground">
+          Trang {page}/{Math.max(1, totalPages)}
+        </span>
+        <Button variant="outline" disabled={page >= totalPages || query.isFetching} onClick={() => setPage((p) => p + 1)}>
+          Trang sau
+        </Button>
+      </nav>
+
+      <Dialog open={resetTarget !== null} onOpenChange={(open) => (!open ? setResetTarget(null) : undefined)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Gửi liên kết đặt lại mật khẩu</DialogTitle>
+            <DialogDescription>
+              Gửi email đặt lại mật khẩu đến {resetTarget?.email}?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setResetTarget(null)}>
+              Hủy
+            </Button>
+            <Button disabled={sendReset.isPending} onClick={() => resetTarget && sendReset.mutate(resetTarget)}>
+              {sendReset.isPending ? "Đang gửi…" : "Gửi"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}

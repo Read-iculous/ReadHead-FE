@@ -22,6 +22,10 @@ import { HighlightsPage } from "./pages/dashboard/HighlightsPage";
 import { AccountSettingsPage } from "./pages/account/AccountSettingsPage";
 import { SettingsPage } from "./pages/dashboard/SettingsPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { AdminLayout } from "./pages/admin/AdminLayout";
+import { TelemetryDashboard } from "./pages/admin/TelemetryDashboard";
+import { UserManagementPage } from "./pages/admin/UserManagementPage";
+import { FeedbackReviewPage } from "./pages/admin/FeedbackReviewPage";
 
 export function WebRouter() {
   return (
@@ -93,15 +97,20 @@ export function WebRouter() {
       />
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
-      {/* Admin (§5) — pages land with FE-21; the guard ships here */}
+      {/* Admin (§5) — RequireAdmin + shared layout (FE-21 pages) */}
       <Route
-        path="/admin/*"
+        path="/admin"
         element={
           <RequireAdmin>
-            <PlaceholderPage title="Admin" note="FE-21 (users / telemetry / feedback)" />
+            <AdminLayout />
           </RequireAdmin>
         }
-      />
+      >
+        <Route index element={<Navigate to="/admin/telemetry" replace />} />
+        <Route path="telemetry" element={<TelemetryDashboard />} />
+        <Route path="users" element={<UserManagementPage />} />
+        <Route path="feedback" element={<FeedbackReviewPage />} />
+      </Route>
 
       <Route path="*" element={<PlaceholderPage title="404 — Không tìm thấy trang" note="kiểm tra lại đường dẫn" />} />
     </Routes>
