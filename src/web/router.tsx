@@ -26,6 +26,12 @@ import { AdminLayout } from "./pages/admin/AdminLayout";
 import { TelemetryDashboard } from "./pages/admin/TelemetryDashboard";
 import { UserManagementPage } from "./pages/admin/UserManagementPage";
 import { FeedbackReviewPage } from "./pages/admin/FeedbackReviewPage";
+import { DocsLayout } from "./pages/docs/DocsLayout";
+import { DocsIndexPage } from "./pages/docs/DocsIndexPage";
+import { InstallationGuide } from "./pages/docs/InstallationGuide";
+import { BYOKGuide } from "./pages/docs/BYOKGuide";
+import { AccessibilityFAQ } from "./pages/docs/AccessibilityFAQ";
+import { TroubleshootingPage } from "./pages/docs/TroubleshootingPage";
 
 export function WebRouter() {
   return (
@@ -41,6 +47,15 @@ export function WebRouter() {
         path="/connect-extension"
         element={<PlaceholderPage title="Kết nối extension" note="FE-37 token handoff" />}
       />
+
+      {/* Public static docs (FE-22) — no auth, zero backend dependency */}
+      <Route path="/docs" element={<DocsLayout />}>
+        <Route index element={<DocsIndexPage />} />
+        <Route path="installation" element={<InstallationGuide />} />
+        <Route path="byok-setup" element={<BYOKGuide />} />
+        <Route path="accessibility" element={<AccessibilityFAQ />} />
+        <Route path="troubleshooting" element={<TroubleshootingPage />} />
+      </Route>
 
       {/* Authenticated portal (§4) */}
       <Route
