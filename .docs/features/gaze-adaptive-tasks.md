@@ -1,6 +1,6 @@
 # Gaze-Adaptive Assistance — Phân rã Task
 
-> Đặc tả mẹ: [gaze-adaptive-assistance.md](gaze-adaptive-assistance.md). Trạng thái: **GZ-001 GO ✅ (2026-12-09); bước demo model thật của GZ-002 ✅; GZ-002 engine + GZ-003..009 chưa triển khai**. Các task dùng dải ID mới `GZ` (không chiếm số FE-33+ để tránh xung đột với roadmap FE gốc). Thứ tự phụ thuộc: GZ-001 chặn mọi thứ; GZ-002/003 song song được sau khi 001 đạt; GZ-004 sau 002+003; GZ-005/006/007/008 sau 004.
+> Đặc tả mẹ: [gaze-adaptive-assistance.md](gaze-adaptive-assistance.md). Trạng thái: **GZ-001 GO ✅ (2026-12-09); bước demo model thật của GZ-002 ✅; GZ-002 engine + GZ-003..009 TẠM HOÃN (2026-12-09) — owner tạm dừng để test tay toàn bộ chức năng dự án, quay lại sau**. Các task dùng dải ID mới `GZ` (không chiếm số FE-33+ để tránh xung đột với roadmap FE gốc). Thứ tự phụ thuộc: GZ-001 chặn mọi thứ; GZ-002/003 song song được sau khi 001 đạt; GZ-004 sau 002+003; GZ-005/006/007/008 sau 004.
 
 ## Roadmap
 
