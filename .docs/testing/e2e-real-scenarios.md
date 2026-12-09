@@ -96,6 +96,23 @@ Quy ước seed/dọn dẹp: tạo data qua API thật; giữa các test dùng `
 
 ## Trạng thái tự động hóa
 
+### Kết quả chạy thực tế (2026-12-09, suite `e2e/real/` — **22/22 PASS**)
+
+| Project | Spec | Kết quả |
+|---|---|---|
+| `api` | A7, B2–B5, C1, C7, E3, F2, F3, G1, G2 | 14/14 PASS |
+| `portal` | E1a–c, E2a, E5, F1a, F1b+F2 | 7/7 PASS |
+| `extension` | A1+A2+A4 (wizard → portal login → handoff thật → profile :8001 → Recovery ID → workspace) | 1/1 PASS |
+
+Chạy: `npx playwright test --config e2e/real/playwright.real.config.ts` (yêu cầu BE :8000/:8001, portal :5174, docker `readhead_postgres`).
+
+### Bug thật được phát hiện bởi E2E thật (đã fix + commit)
+
+1. **BE — key Gemini sai trả 502 thay vì 400** (`40b416b`): Google báo key không hợp lệ bằng HTTP 400 "API key not valid" (không phải 401/403) → rơi vào nhánh `UPSTREAM_AI_ERROR` 502 "retry manually" thay vì `400 KEY_VALIDATION_FAILED` theo hợp đồng FE-38. Fix trong `app/core/ai/errors.py` + 2 unit test.
+2. **FE — portal login bị đóng băng vĩnh viễn** (`c594605`): Chromium không deliver `externally_connectable` messages tới extension unpacked (`--load-extension`) — `chrome.runtime.sendMessage` **không bao giờ settle** (không resolve/reject, callback cũng không chạy) → `await attemptHandoffToExtension()` treo → không điều hướng sau đăng nhập. Fix: race timeout 3s trong `sendTokenHandoff`, degrade xuống fallback URL (đã chứng minh hoạt động thật). Lưu ý môi trường test: `chrome.runtime.onMessage` trong panel tab của Playwright persistent context cũng không nhận broadcast — E2E dùng resume path (reload → `hasSession()`), cùng store state.
+
+### Phân loại còn lại
+
 - **Chạy full-auto được** (Playwright + API thật + psql cleanup): A1–A7, B1–B5, C1, C4 (API-level rebind), C6, C7, D2–D5, E1, E3–E7, F1–F3, G1–G2.
 - **Cần trình duyệt thật có nội dung động** (vẫn auto được nhưng flakier): C2, C3, C5, D1.
 - **Cần người thật**: E2 (đọc hộ inbox — tôi có thể xác nhận mail đã GỬI qua API Resend), cảm nhận UI, camera gaze (đang pause).
