@@ -1,8 +1,9 @@
 /**
  * FE-25 First-Run Onboarding Wizard (Spec v2 re-implement).
  *
- * 3 steps, replacing the legacy Auth→mandatory-BYOK→Defaults flow (the
- * Auth/BYOK steps are superseded — Spec v2 moves BYOK to the Web Portal):
+ * 4 steps (FE-37 re-introduces the Auth step as a Web Portal deep-link):
+ *   0. auth     — deep-link Web Portal `/login`; token handoff from the
+ *                 portal (Spec v2 §5/§2.6) auto-advances once verified
  *   1. profile  — named profile via `POST /profiles` (create or restore by
  *                 Recovery ID) + optional server address
  *   2. recovery — Recovery ID display + save confirmation
@@ -29,12 +30,14 @@ import {
   type OnboardingStep,
 } from "@/shared/services/onboardingState";
 import {
+  AuthStep,
   DoneStep,
   ProfileStep,
   RecoveryStep,
 } from "./OnboardingWizardSteps";
 
 const STEPS: Array<{ key: OnboardingStep; label: string }> = [
+  { key: "auth", label: "Đăng nhập" },
   { key: "profile", label: "Hồ sơ" },
   { key: "recovery", label: "Mã khôi phục" },
   { key: "done", label: "Hoàn tất" },
@@ -47,6 +50,7 @@ export interface OnboardingWizardProps {
 
 /** Pure transition helper — exported for the reducer-style AC tests. */
 export function nextStep(step: OnboardingStep): OnboardingStep {
+  if (step === "auth") return "profile";
   if (step === "profile") return "recovery";
   if (step === "recovery") return "done";
   return "done";
@@ -140,7 +144,9 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
         </ol>
 
         <div className="mt-6 rounded-lg border border-border bg-card p-5 shadow-sm">
-          {state.step === "profile" ? (
+          {state.step === "auth" ? (
+            <AuthStep onHandoffComplete={() => void applyTransition({ step: "profile" })} />
+          ) : state.step === "profile" ? (
             <ProfileStep
               draft={state.draft}
               online={online}

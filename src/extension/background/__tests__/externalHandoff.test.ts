@@ -1,0 +1,138 @@
+/**
+ * FE-37 external handoff receiver tests (Spec v2 §2.6 scenarios).
+ *
+ *  - message from a WRONG origin → ignored silently (no response, no
+ *    storage write, no broadcast);
+ *  - non-handoff message types → ignored silently;
+ *  - valid portal handoff → tokens stored, verified via /users/me, one
+ *    AUTH_HANDOFF_COMPLETED broadcast, `{ ok: true, user_id }` response.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installChromeMock, uninstallChromeMock, type ChromeMockHandles } from "@/tests/chromeMock";
+
+const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn<() => Promise<unknown>>() }));
+
+vi.mock("@/shared/services/apiClient", () => ({
+  api: apiMock,
+  ApiError: class MockApiError extends Error {
+    readonly status: number;
+    constructor(status: number) {
+      super(`mock-${status}`);
+      this.name = "ApiError";
+      this.status = status;
+    }
+  },
+}));
+
+import {
+  PORTAL_ORIGIN,
+  broadcastHandoffComplete,
+  handleExternalHandoff,
+  isTrustedPortalSender,
+  senderOrigin,
+} from "@/extension/background/externalHandoff";
+import { getAccessToken, getRefreshToken, purgeSession } from "@/shared/services/extensionTokenStore";
+
+const ACCESS = "external-access-token";
+const REFRESH = "external-refresh-token";
+
+let handles: ChromeMockHandles;
+
+function handoffBroadcasts(): unknown[] {
+  return handles.sentMessages
+    .map((entry) => entry.message)
+    .filter((message) => (message as { type?: string })?.type === "AUTH_HANDOFF_COMPLETED");
+}
+
+function portalSender(): chrome.runtime.MessageSender {
+  return { url: `${PORTAL_ORIGIN}/login` };
+}
+
+function payload() {
+  return {
+    type: "READHEAD_TOKEN_HANDOFF",
+    access_token: ACCESS,
+    refresh_token: REFRESH,
+    expires_in: 900,
+  };
+}
+
+beforeEach(() => {
+  handles = installChromeMock();
+  apiMock.mockReset();
+  purgeSession();
+  localStorage.removeItem("readhead_ext_refresh");
+  apiMock.mockResolvedValue({ id: "user-42", email: "u@test.dev" });
+});
+
+afterEach(() => {
+  uninstallChromeMock();
+});
+
+describe("sender validation", () => {
+  it("accepts only the Web Portal origin", () => {
+    expect(isTrustedPortalSender(portalSender())).toBe(true);
+    expect(isTrustedPortalSender({ url: "https://evil.example/login" })).toBe(false);
+    expect(isTrustedPortalSender({ url: "http://localhost:9999/login" })).toBe(false);
+  });
+
+  it("tolerates a missing/unparseable sender url", () => {
+    expect(senderOrigin({})).toBeNull();
+    expect(senderOrigin({ url: "not a url" })).toBeNull();
+    expect(isTrustedPortalSender({})).toBe(false);
+  });
+});
+
+describe("handleExternalHandoff", () => {
+  it("ignores messages from foreign origins silently", async () => {
+    const result = await handleExternalHandoff(payload(), {
+      url: "https://evil.example/login",
+    });
+    expect(result).toBeNull();
+    expect(apiMock).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBeNull();
+    expect(handles.sentMessages).toHaveLength(0);
+  });
+
+  it("ignores unknown message types even from the portal", async () => {
+    const result = await handleExternalHandoff({ type: "OTHER" }, portalSender());
+    expect(result).toBeNull();
+    expect(apiMock).not.toHaveBeenCalled();
+    expect(getAccessToken()).toBeNull();
+    expect(handles.sentMessages).toHaveLength(0);
+  });
+
+  it("applies a valid handoff: verify + broadcast + ok response", async () => {
+    const result = await handleExternalHandoff(payload(), portalSender());
+    expect(result).toEqual({ ok: true, user_id: "user-42" });
+    expect(apiMock).toHaveBeenCalledWith("/users/me", { bearer: ACCESS });
+    expect(getAccessToken()).toBe(ACCESS);
+    expect(await getRefreshToken()).toBe(REFRESH);
+    // Exactly one AUTH_HANDOFF_COMPLETED broadcast with the verified id only.
+    const broadcasts = handoffBroadcasts();
+    expect(broadcasts).toHaveLength(1);
+    expect(broadcasts[0]).toEqual({ type: "AUTH_HANDOFF_COMPLETED", user_id: "user-42" });
+  });
+
+  it("answers ok:false when the verify fails (invalid tokens)", async () => {
+    apiMock.mockRejectedValue(new Error("offline"));
+    const result = await handleExternalHandoff(payload(), portalSender());
+    expect(result).toEqual({ ok: false, error: "HANDOFF_FAILED" });
+  });
+
+  it("is idempotent: a duplicate handoff still ends in one session", async () => {
+    await handleExternalHandoff(payload(), portalSender());
+    const second = await handleExternalHandoff(payload(), portalSender());
+    expect(second).toEqual({ ok: true, user_id: "user-42" });
+    expect(await getRefreshToken()).toBe(REFRESH);
+  });
+});
+
+describe("broadcastHandoffComplete", () => {
+  it("sends the internal broadcast without throwing on a callback-style channel", () => {
+    expect(() => broadcastHandoffComplete("user-42")).not.toThrow();
+    expect(handoffBroadcasts()).toEqual([
+      { type: "AUTH_HANDOFF_COMPLETED", user_id: "user-42" },
+    ]);
+  });
+});

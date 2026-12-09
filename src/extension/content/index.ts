@@ -56,6 +56,7 @@ import type {
 import { DwellTracker, type DwellPersistence, type DwellTick } from "./DwellTracker";
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
+import { initPortalHandshake } from "./portalHandshake";
 import { scrollToCitation } from "./citationScroll";
 import { mountQuizCompletionPrompt } from "./quizCompletionPrompt";
 import { countWords } from "@/shared/types/quiz";
@@ -646,6 +647,11 @@ function showSelection(selection: SelectionInfo): void {
 
 /** Boot: domain gate FIRST (zero DOM injection when blocked), then surfaces. */
 async function init(): Promise<void> {
+  // FE-37: portal handshake ping/pong — armed before the domain gate so the
+  // Web Portal can detect the extension even if its origin is ever
+  // blacklisted (the handshake itself is inert on every other origin).
+  initPortalHandshake();
+
   // FE-30: adopt the cached `ui_language` and follow live changes so the
   // bubble/chips re-render in the active language — no page reload, no
   // host-document mutation (the watcher only flips the i18next instance).

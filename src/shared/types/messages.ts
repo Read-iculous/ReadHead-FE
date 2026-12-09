@@ -70,6 +70,12 @@ export type ExtensionMessage =
   // surfaces (Side Panel, popup, content scripts) to wipe per-user local
   // state instantly (multi-account handover, FR-ACC-04).
   | { type: "ACTION_PURGE_SESSION"; reason: "logout" | "unauthorized" | "password-reset" }
+  // FE-37 token handoff: background (onMessageExternal) or the handoff.html
+  // fallback page → every extension surface. Fired ONCE per successful
+  // handoff (tokens stored + `GET /users/me` verified); the onboarding Auth
+  // step listens for it to auto-advance. Carries the VERIFIED user id only —
+  // never the tokens themselves.
+  | { type: "AUTH_HANDOFF_COMPLETED"; user_id: string }
   // FE-29 reading history: content script → background visible-dwell delta.
   // The content script measures (never calls the network); the background
   // accumulates per tab+URL and owns the single fire-and-forget
@@ -101,6 +107,7 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "OPEN_QUIZ_PANEL" ||
     type === "QUIZ_OPEN_REQUESTED" ||
     type === "ACTION_PURGE_SESSION" ||
+    type === "AUTH_HANDOFF_COMPLETED" ||
     type === "READING_DWELL_TICK"
   );
 }

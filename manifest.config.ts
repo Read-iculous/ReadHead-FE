@@ -1,6 +1,17 @@
 import { defineManifest } from "@crxjs/vite-plugin";
 
 /**
+ * Web Portal origin (FE-37) — the ONLY origin allowed to message this
+ * extension (`externally_connectable`) and to load the handoff page
+ * (`web_accessible_resources`). Mirrors `src/shared/services/config.ts`
+ * `WEB_PORTAL_URL` (that module cannot be imported into the vite config
+ * pipeline reliably, so the default + env override are duplicated here).
+ */
+const PORTAL_ORIGIN = (import.meta.env?.VITE_WEB_PORTAL_URL || "http://localhost:5174").replace(
+  /\/$/,
+  "");
+
+/**
  * ReadHead — Chrome Extension Manifest V3 (FE-01 scaffold).
  *
  * Spec v2 (2026-12-07) decisions applied:
@@ -62,7 +73,19 @@ export default defineManifest({
       resources: ["src/extension/chatsurface/index.html"],
       matches: ["http://*/*", "https://*/*"],
     },
+    {
+      // FE-37: the token-handoff fallback page (§2.6). Top-level navigation
+      // from a web page requires web accessibility; restricted to the Web
+      // Portal origin only — no other site can open it.
+      resources: ["src/extension/handoff/index.html"],
+      matches: [`${PORTAL_ORIGIN}/*`],
+    },
   ],
+  // FE-37: only the Web Portal may send runtime messages (token handoff,
+  // §2.6). Any other origin is rejected by Chrome before our listener runs.
+  externally_connectable: {
+    matches: [`${PORTAL_ORIGIN}/*`],
+  },
   commands: {
     "open-side-panel": {
       suggested_key: { default: "Ctrl+Shift+Y", mac: "Command+Shift+Y" },

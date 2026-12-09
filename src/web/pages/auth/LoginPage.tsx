@@ -12,6 +12,7 @@ import { Button } from "@/shared/components/ui/button";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
 import { safeInternalRedirect } from "@/web/guards/RequireAuth";
+import { attemptHandoffToExtension } from "@/web/auth/extensionHandoff";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 
 export function LoginPage(): ReactNode {
@@ -33,6 +34,15 @@ export function LoginPage(): ReactNode {
     setSubmitting(true);
     try {
       await login(email.trim(), password);
+      // FE-37 (§2.6): right after a successful sign-in, hand the token pair
+      // to the extension. Best-effort + short timeout; a missing extension
+      // stays SILENT (no handoff UI), a delivery failure with the extension
+      // present lands on the handoff.html fallback instead of the portal.
+      const handoff = await attemptHandoffToExtension();
+      if (handoff?.outcome === "fallback") {
+        window.location.assign(handoff.fallbackUrl);
+        return;
+      }
       const admin = useWebAuthStore.getState().user?.role === "admin";
       const redirect = safeInternalRedirect(searchParams.get("redirect"));
       navigate(admin && !redirect ? "/admin" : (redirect ?? "/dashboard"), { replace: true });

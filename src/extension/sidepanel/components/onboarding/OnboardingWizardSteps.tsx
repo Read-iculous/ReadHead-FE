@@ -14,12 +14,126 @@
  * never treated as a negative answer; offline blocks submission with the
  * standard offline banner.
  */
-import { useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowRight, Copy, Check, Server, UserRound } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, ArrowRight, Check, Copy, ExternalLink, Server, ShieldCheck, UserRound } from "lucide-react";
 import { ApiError } from "@/shared/services/apiClient";
-import { API_ORIGIN, WEB_PORTAL_URL, normalizeApiOrigin } from "@/shared/services/config";
+import { API_ORIGIN, WEB_PORTAL_URL, isExtension, normalizeApiOrigin } from "@/shared/services/config";
+import { hasSession } from "@/shared/services/extensionTokenStore";
+import { onExtensionMessage } from "@/extension/background/messageBus";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import type { OnboardingDraft } from "@/shared/services/onboardingState";
+
+/**
+ * FE-37 Step 0 - Auth via the Web Portal (Spec v2 §5 owner decision
+ * 2026-12-07): the button deep-links to Web Portal `/login`; after a
+ * successful sign-in the portal hands the token pair over through
+ * `chrome.runtime.sendMessage(EXTENSION_ID, READHEAD_TOKEN_HANDOFF)` and the
+ * background verifies it with `GET /users/me`, then broadcasts
+ * `AUTH_HANDOFF_COMPLETED` — this step auto-advances. Credentials are never
+ * typed into the extension; tokens never pass through any other origin.
+ */
+export interface AuthStepProps {
+  /** Handoff verified — advance the wizard to the profile step. */
+  onHandoffComplete: () => void;
+}
+
+export function AuthStep({ onHandoffComplete }: AuthStepProps) {
+  const [connected, setConnected] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const advancedRef = useRef(false);
+
+  // Resume: a handoff that completed while the panel was closed (or a
+  // reinstall on machine 2) leaves a persisted session — show it as
+  // connected and let the user continue (idempotent, Spec v2 scenario).
+  useEffect(() => {
+    let cancelled = false;
+    void hasSession().then((has) => {
+      if (!cancelled && has) setConnected(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Live handoff: the background broadcasts once the tokens are stored AND
+  // verified — advance automatically ("tiếp tục wizard", §5).
+  useEffect(() => {
+    if (!isExtension()) return undefined;
+    return onExtensionMessage((message) => {
+      if (message.type === "AUTH_HANDOFF_COMPLETED" && !advancedRef.current) {
+        advancedRef.current = true;
+        setConnected(true);
+        onHandoffComplete();
+      }
+    });
+  }, [onHandoffComplete]);
+
+  function openPortalLogin(): void {
+    if (isExtension()) {
+      void chrome.tabs.create({ url: `${WEB_PORTAL_URL}/login` });
+    }
+    setWaiting(true);
+  }
+
+  return (
+    <section aria-label="Đăng nhập" data-rh-onboarding-auth="">
+      <h2 className="text-base font-semibold text-foreground">Đăng nhập ReadHead</h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Đăng nhập qua Web Portal trong tab trình duyệt. Sau khi đăng nhập thành
+        công, extension tự nhận phiên đăng nhập (token handoff) — bạn không cần
+        gõ lại mật khẩu trong extension.
+      </p>
+
+      {connected ? (
+        <p
+          data-rh-onboarding-auth-connected=""
+          className="mt-4 flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs text-foreground"
+        >
+          <Check size={14} className="text-primary" aria-hidden />
+          Đã kết nối — phiên đăng nhập sẵn sàng.
+        </p>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={openPortalLogin}
+            data-rh-onboarding-auth-open=""
+            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          >
+            <ExternalLink size={14} aria-hidden />
+            Đăng nhập / Đăng ký qua Web Portal
+          </button>
+          {waiting ? (
+            <p data-rh-onboarding-auth-waiting="" className="mt-3 text-xs text-muted-foreground">
+              Đã mở Web Portal trong tab mới — hoàn tất đăng nhập ở đó; extension
+              sẽ tự tiếp tục khi nhận phiên.
+            </p>
+          ) : null}
+        </>
+      )}
+
+      <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
+        <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden />
+        Token chỉ được chuyển qua kết nối first-party giữa Web Portal và
+        extension (origin portal trong manifest `externally_connectable`); địa
+        chỉ lạ bị bỏ qua im lặng và token không bao giờ được ghi log.
+      </p>
+
+      {connected ? (
+        <button
+          type="button"
+          onClick={onHandoffComplete}
+          data-rh-onboarding-auth-next=""
+          className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        >
+          Tiếp tục
+          <ArrowRight size={14} aria-hidden />
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
 
 export const FULL_NAME_MAX = 150;
 

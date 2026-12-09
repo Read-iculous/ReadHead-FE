@@ -23,6 +23,7 @@ import {
   registerCommandHandler,
 } from "./lifecycle";
 import { registerMessageBus } from "./messageBus";
+import { registerExternalHandoff } from "./externalHandoff";
 import { registerTabTracker } from "./tabTracker";
 import { initDomainGate } from "./domainGate";
 import { initReadingHistoryRecorder } from "./readingHistoryRecorder";
@@ -30,6 +31,10 @@ import { initReadingHistoryRecorder } from "./readingHistoryRecorder";
 // Message bus: discriminator router shared by content scripts, Side Panel
 // and the popup. Unknown types are dropped, never thrown.
 registerMessageBus(backgroundMessageHandlers());
+
+// FE-37: Web Portal token handoff (externally_connectable) — sender-origin
+// validated; foreign origins are ignored silently.
+registerExternalHandoff();
 
 // FE-10: open storage.session writes to content scripts (dwell dismissal
 // state) — content scripts are untrusted contexts by default.

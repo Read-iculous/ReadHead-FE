@@ -69,7 +69,7 @@
 ### 2.5 Farewell (`/goodbye`)
 - Route public sau khi `DELETE /users/me` thành công: portal purge toàn bộ token/state → redirect đây. Màn trung tính *"Your account and personal data have been deleted."* + backup-disclosure reminder, KHÔNG có link vào các surface đã xác thực (session không còn tồn tại).
 
-### 2.6 Extension token handoff *(MỚI — phục vụ quyết định "extension deep-link sang web")*
+### 2.6 Extension token handoff *(MỚI — phục vụ quyết định "extension deep-link sang web"; **ĐÃ TRIỂN KHAI - FE-37, 2026-12-09**: route `/connect-extension` thật + trang `handoff.html` web-accessible chỉ cho origin portal; nút "Kết nối với extension" tạm đặt trên Dashboard - FE-38 chuyển về Trang chủ Help Center)*
 - **Cơ chế (không cần BE thêm API):** sau login thành công, portal phát token cho extension qua `chrome.runtime.sendMessage(EXTENSION_ID, { type: 'READHEAD_TOKEN_HANDOFF', access_token, refresh_token, expires_in })` — yêu cầu extension khai báo `externally_connectable` cho origin portal. Fallback nếu externally_connectable không gửi được: route `/connect-extension#access=…&refresh=…` mở bằng `chrome-extension://<id>/handoff.html` (extension đọc fragment rồi đóng tab).
 - **Phát hiện extension:** portal thử handshake `postMessage` với content script của extension trên origin portal; không phản hồi → coi như chưa cài → ẩn handoff UI.
 - **Nút "Kết nối với extension"** trên Trang chủ: cho trường hợp user đã login trên web rồi mới cài extension — bấm → phát handoff message; extension nhận → access token in-memory, refresh token `chrome.storage.local`, xác thực lại `GET /users/me`.

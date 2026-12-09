@@ -58,7 +58,13 @@ export interface PanelSeeds {
   settings?: object;
   /** `readhead_tabcontext` — persisted tab context incl. the article snapshot (chrome.storage.local). */
   tabContext?: object;
-  /** A pre-queued sync outbox mutation (conflict journey) — IndexedDB `readhead_sync`. */
+  /**
+   * FE-37: persisted extension refresh token (`readhead_ext_refresh`) — a
+   * completed Web Portal token handoff; the wizard Auth step then reads as
+   * connected and "Tiếp tục" advances to the profile step.
+   */
+  extensionRefresh?: string;
+  /** A pre-queued sync outbox mutation (conflict journey) - IndexedDB `readhead_sync`. */
   outboxItem?: object;
 }
 
@@ -109,10 +115,11 @@ export async function openPanelIn(context: BrowserContext, seeds: PanelSeeds): P
   const extensionId = await extensionIdOf(context);
   await page.goto(`chrome-extension://${extensionId}/src/extension/sidepanel/index.html`);
 
-  const storageSeeds: Record<string, object> = {};
+  const storageSeeds: Record<string, unknown> = {};
   if (seeds.onboarding) storageSeeds["readhead_onboarding"] = seeds.onboarding;
   if (seeds.settings) storageSeeds["readhead_settings"] = seeds.settings;
   if (seeds.tabContext) storageSeeds["readhead_tabcontext"] = seeds.tabContext;
+  if (seeds.extensionRefresh) storageSeeds["readhead_ext_refresh"] = seeds.extensionRefresh;
 
   const needsReload =
     Boolean(seeds.identity) || Object.keys(storageSeeds).length > 0 || Boolean(seeds.outboxItem);

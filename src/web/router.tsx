@@ -12,6 +12,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./guards/RequireAuth";
 import { RequireAdmin } from "./guards/RequireAdmin";
 import { LoginPage } from "./pages/auth/LoginPage";
+import { ConnectExtensionPage } from "./pages/auth/ConnectExtensionPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
@@ -45,7 +46,7 @@ export function WebRouter() {
       <Route path="/goodbye" element={<GoodbyePage />} />
       <Route
         path="/connect-extension"
-        element={<PlaceholderPage title="Kết nối extension" note="FE-37 token handoff" />}
+        element={<ConnectExtensionPage />}
       />
 
       {/* Public static docs (FE-22) — no auth, zero backend dependency */}

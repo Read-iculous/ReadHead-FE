@@ -125,6 +125,11 @@ export function OverviewPage(): ReactNode {
           <p className="mt-1 text-sm text-muted-foreground">Tổng quan hoạt động đọc và AI của bạn.</p>
         </div>
         <nav className="flex gap-3 text-sm">
+          {/* FE-37 (§2.6): post-login install case — hand the session to a
+              freshly installed extension without signing in again. */}
+          <Link to="/connect-extension" className="text-primary underline" data-rh-connect-link="">
+            Kết nối với extension
+          </Link>
           <Link to="/dashboard/history" className="text-primary underline">
             Lịch sử đọc
           </Link>

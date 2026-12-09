@@ -50,6 +50,12 @@ export const STORAGE_KEYS = {
    * second device re-runs the (fast-path) wizard locally.
    */
   onboarding: "readhead_onboarding",
+  /**
+   * FE-37 extension JWT refresh token (`chrome.storage.local` in the
+   * extension via this adapter; localStorage in web/preview/tests). The
+   * ACCESS token is NEVER persisted — in-memory only, like the web portal.
+   */
+  extensionRefresh: "readhead_ext_refresh",
 } as const;
 
 export interface KvStorage {

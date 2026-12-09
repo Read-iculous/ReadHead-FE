@@ -1,11 +1,14 @@
 /**
  * FE-25 first-run onboarding state — local-only wizard progress.
  *
- * Spec v2 re-implement (matrix): onboarding = NAMED PROFILE via
- * `POST /profiles` (see `development/shared-backend-and-onboarding.md`):
- *   device switch (popup, exists) → named profile (full_name + server
- *   address) → Recovery ID display → done. The legacy Auth→mandatory-BYOK
- *   steps are superseded (BYOK lives on the Web Portal, Spec v2 §C).
+ * Spec v2 re-implement (matrix): onboarding = AUTH (deep-link Web Portal
+ * `/login` + token handoff, FE-37 — Spec v2 §5 owner decision) then a NAMED
+ * PROFILE via `POST /profiles` (see
+ * `development/shared-backend-and-onboarding.md`):
+ *   device switch (popup, exists) → auth (Web Portal handoff) → named
+ *   profile (full_name + server address) → Recovery ID display → done.
+ * The legacy in-extension Auth form / mandatory-BYOK steps stay superseded
+ * (BYOK lives on the Web Portal, Spec v2 §C).
  *
  * Every step transition persists `{ step, onboarding_completed, draft }` to
  * `chrome.storage.local` (MV3 workers die after ~30s — no in-memory-only
@@ -18,7 +21,7 @@
  */
 import { getStorageAdapter, STORAGE_KEYS } from "./storageAdapter";
 
-export type OnboardingStep = "profile" | "recovery" | "done";
+export type OnboardingStep = "auth" | "profile" | "recovery" | "done";
 
 export interface OnboardingDraft {
   /**
@@ -40,7 +43,7 @@ export interface OnboardingState {
 }
 
 export const ONBOARDING_DEFAULT: OnboardingState = {
-  step: "profile",
+  step: "auth",
   onboarding_completed: false,
   draft: {},
 };
@@ -50,7 +53,7 @@ export async function readOnboardingState(): Promise<OnboardingState> {
   const stored = await adapter.get<Partial<OnboardingState>>(STORAGE_KEYS.onboarding);
   if (!stored) return { ...ONBOARDING_DEFAULT, draft: {} };
   return {
-    step: stored.step ?? "profile",
+    step: stored.step ?? "auth",
     onboarding_completed: stored.onboarding_completed === true,
     draft: stored.draft ?? {},
   };

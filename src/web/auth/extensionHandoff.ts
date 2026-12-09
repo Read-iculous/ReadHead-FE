@@ -1,0 +1,148 @@
+/**
+ * FE-37 Web Portal → extension token handoff (ui/web-dashboard.md §2.6).
+ *
+ * After a successful sign-in (or via the "Kết nối với extension" button),
+ * the portal hands its fresh token pair to the extension:
+ *
+ *  1. Primary: detect the extension with a `window.postMessage` handshake
+ *     answered by the portal content script (origin-checked), then
+ *     `chrome.runtime.sendMessage(EXTENSION_ID, READHEAD_TOKEN_HANDOFF…)`
+ *     — available on the page because the manifest declares
+ *     `externally_connectable` for this origin.
+ *  2. Fallback: if the message cannot be delivered, navigate to
+ *     `chrome-extension://<id>/handoff.html#…` (web-accessible, portal
+ *     origin only) — the page reads the fragment, stores the session and
+ *     closes the tab.
+ *
+ * Security (§2.6 caveat, mirrored in the UI copy): tokens travel through
+ * first-party portal JS — acceptable because the handoff ONLY happens
+ * after an explicit successful sign-in by the user in this session, never
+ * on page load. Token values are never logged.
+ */
+import { getAccessToken, getRefreshToken } from "./tokenStore";
+
+const PING_TYPE = "READHEAD_EXTENSION_PING";
+const PONG_TYPE = "READHEAD_EXTENSION_PONG";
+
+/** Minimal `chrome.runtime` surface exposed by `externally_connectable`. */
+interface ExternalChromeRuntime {
+  sendMessage: (extensionId: string, message: unknown) => Promise<unknown>;
+}
+
+function externalChrome(): ExternalChromeRuntime | null {
+  const candidate = (window as unknown as { chrome?: { runtime?: ExternalChromeRuntime } })
+    .chrome?.runtime;
+  return candidate && typeof candidate.sendMessage === "function" ? candidate : null;
+}
+
+/**
+ * Handshake detection (§2.6): pings the content script; `null` means the
+ * extension is not installed (or its version predates the handshake) — the
+ * portal then HIDES the handoff UI and shows install guidance instead.
+ */
+export function detectExtension(timeoutMs = 800): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") {
+      resolve(null);
+      return;
+    }
+    let settled = false;
+    const finish = (value: string | null): void => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener("message", onMessage);
+      window.clearTimeout(timer);
+      resolve(value);
+    };
+    const onMessage = (event: MessageEvent): void => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: unknown; extensionId?: unknown } | null;
+      if (!data || data.type !== PONG_TYPE || typeof data.extensionId !== "string") return;
+      finish(data.extensionId);
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    window.addEventListener("message", onMessage);
+    window.postMessage({ type: PING_TYPE }, window.location.origin);
+  });
+}
+
+/**
+ * Primary path: `chrome.runtime.sendMessage(EXTENSION_ID, …)`. Resolves
+ * `true` only when the extension answered `{ ok: true }` (tokens stored +
+ * verified). Never logs the payload.
+ */
+export async function sendTokenHandoff(
+  extensionId: string,
+  payload: {
+    access_token: string;
+    refresh_token: string;
+    expires_in: number;
+  },
+): Promise<boolean> {
+  const runtime = externalChrome();
+  if (!runtime) return false;
+  try {
+    const response = (await runtime.sendMessage(extensionId, {
+      type: "READHEAD_TOKEN_HANDOFF",
+      ...payload,
+    })) as { ok?: unknown } | undefined;
+    return response?.ok === true;
+  } catch {
+    // wrong extension id, listener absent, or the handoff was rejected
+    return false;
+  }
+}
+
+/**
+ * Fallback URL (§2.6): `chrome-extension://<id>/handoff.html#access=…&…`.
+ * The fragment never reaches any server; the extension page consumes it and
+ * closes the tab.
+ */
+export function buildHandoffFallbackUrl(
+  extensionId: string,
+  payload: { access_token: string; refresh_token: string; expires_in: number },
+): string {
+  const fragment = new URLSearchParams({
+    access: payload.access_token,
+    refresh: payload.refresh_token,
+    expires_in: String(payload.expires_in),
+  }).toString();
+  return `chrome-extension://${extensionId}/handoff.html#${fragment}`;
+}
+
+export interface HandoffAttemptResult {
+  /** "sent" — extension verified the handoff. */
+  outcome: "sent";
+  extensionId: string;
+  /** Fallback: extension present but the message could not be delivered. */
+}
+export interface HandoffFallbackResult {
+  outcome: "fallback";
+  extensionId: string;
+  fallbackUrl: string;
+}
+
+/**
+ * Full attempt using the CURRENT portal session tokens. Returns `null` when
+ * the extension is not detected (portal hides the handoff UI, §2.6) and a
+ * fallback URL when the extension is present but the message failed.
+ * Never logs tokens.
+ */
+export async function attemptHandoffToExtension(
+  timeoutMs?: number,
+): Promise<HandoffAttemptResult | HandoffFallbackResult | null> {
+  const access = getAccessToken();
+  const refresh = getRefreshToken();
+  if (!access || !refresh) return null;
+  const payload = { access_token: access, refresh_token: refresh, expires_in: 3600 };
+  const extensionId = await detectExtension(timeoutMs);
+  if (!extensionId) return null;
+  if (await sendTokenHandoff(extensionId, payload)) {
+    return { outcome: "sent", extensionId };
+  }
+  return {
+    outcome: "fallback",
+    extensionId,
+    fallbackUrl: buildHandoffFallbackUrl(extensionId, payload),
+  };
+}

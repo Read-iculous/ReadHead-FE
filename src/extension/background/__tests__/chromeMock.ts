@@ -25,6 +25,7 @@ export function eventEmitter<T extends unknown[]>() {
 
 export function createChromeMock() {
   const messageListeners: MessageListener[] = [];
+  const externalMessageListeners: MessageListener[] = [];
   const sessionStore = new Map<string, unknown>();
   const localStore = new Map<string, unknown>();
 
@@ -50,6 +51,24 @@ export function createChromeMock() {
             if (fn(raw, sender, sendResponse) === true) keepOpen = true;
           }
           // Drain microtasks while an async handler may still call sendResponse.
+          for (let i = 0; i < 50 && keepOpen && !settled; i += 1) await Promise.resolve();
+          return settled ? response : undefined;
+        },
+      },
+      // FE-37: externally_connectable channel (Web Portal token handoff).
+      onMessageExternal: {
+        addListener: vi.fn((fn: MessageListener) => externalMessageListeners.push(fn)),
+        invoke: async (raw: unknown, sender: unknown = {}): Promise<unknown> => {
+          let settled = false;
+          let response: unknown;
+          const sendResponse = (r?: unknown) => {
+            settled = true;
+            response = r;
+          };
+          let keepOpen = false;
+          for (const fn of externalMessageListeners) {
+            if (fn(raw, sender, sendResponse) === true) keepOpen = true;
+          }
           for (let i = 0; i < 50 && keepOpen && !settled; i += 1) await Promise.resolve();
           return settled ? response : undefined;
         },

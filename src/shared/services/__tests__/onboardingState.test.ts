@@ -78,7 +78,8 @@ describe("onboardingState (FE-25)", () => {
   it("tolerates a corrupted stored record (falls back to defaults)", async () => {
     localStorage.setItem(KEY, "{not-json");
     const state = await readOnboardingState();
-    expect(state.step).toBe("profile");
+    // FE-37: the wizard now starts at the auth (Web Portal handoff) step.
+    expect(state.step).toBe("auth");
     expect(state.onboarding_completed).toBe(false);
   });
 });

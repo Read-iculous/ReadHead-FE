@@ -18,6 +18,7 @@ import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useNetworkStore } from "@/shared/stores/useNetworkStore";
 import { readOnboardingState, saveOnboardingState } from "@/shared/services/onboardingState";
 import { STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { installChromeMock, uninstallChromeMock } from "@/tests/chromeMock";
 import type { User } from "@/shared/types/auth";
 
 vi.mock("@/shared/services/apiClient", () => ({
@@ -58,7 +59,7 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
   apiMock.mockReset();
   useAuthStore.setState({
@@ -68,10 +69,17 @@ beforeEach(() => {
     isLoading: false,
   });
   useNetworkStore.setState({ online: true });
+  // The FE-37 wizard STARTS at the auth (Web Portal handoff) step; the
+  // profile-focused suites below seed the persisted state to "profile" so
+  // they exercise exactly what FE-25 covered, unchanged.
+  await saveOnboardingState({ step: "profile" });
 });
 
 afterEach(() => {
+  // Unmount BEFORE removing the chrome stub: onMounted listeners (e.g. the
+  // FE-37 AuthStep broadcast subscription) touch chrome.runtime in cleanup.
   cleanup();
+  uninstallChromeMock();
   localStorage.clear();
 });
 
@@ -84,10 +92,75 @@ function typeServer(server: string): void {
 }
 
 describe("nextStep transitions (pure)", () => {
-  it("walks profile → recovery → done and clamps at done", () => {
+  it("walks auth → profile → recovery → done and clamps at done", () => {
+    expect(nextStep("auth")).toBe("profile");
     expect(nextStep("profile")).toBe("recovery");
     expect(nextStep("recovery")).toBe("done");
     expect(nextStep("done")).toBe("done");
+  });
+});
+
+describe("AuthStep — Web Portal token handoff (FE-37, Spec v2 §5/§2.6)", () => {
+  async function seedAuthStep(): Promise<void> {
+    await saveOnboardingState({ step: "auth" });
+  }
+
+  it("mounts FIRST with the deep-link UI and no profile form", async () => {
+    await seedAuthStep();
+    render(<OnboardingWizard onComplete={() => undefined} />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Đăng nhập \/ Đăng ký qua Web Portal/ })).toBeTruthy(),
+    );
+    expect(screen.queryByLabelText("Tên hiển thị")).toBeNull();
+    expect(screen.getByText(/token handoff/)).toBeTruthy();
+  });
+
+  it("deep-links the Web Portal /login tab and shows the waiting state", async () => {
+    await seedAuthStep();
+    const handles = installChromeMock();
+    render(<OnboardingWizard onComplete={() => undefined} />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Đăng nhập \/ Đăng ký qua Web Portal/ })).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Đăng nhập \/ Đăng ký qua Web Portal/ }));
+    expect(handles.createdTabs).toHaveLength(1);
+    expect(handles.createdTabs[0].url).toBe("http://localhost:5174/login");
+    await waitFor(() => expect(screen.getByText(/hoàn tất đăng nhập ở đó/)).toBeTruthy());
+  });
+
+  it("auto-advances when the verified handoff broadcast arrives", async () => {
+    await seedAuthStep();
+    installChromeMock();
+    render(<OnboardingWizard onComplete={() => undefined} />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Đăng nhập \/ Đăng ký qua Web Portal/ })).toBeTruthy(),
+    );
+    const listeners = (
+      chrome.runtime.onMessage as unknown as {
+        listeners: Array<(message: unknown) => void>;
+      }
+    ).listeners;
+    expect(listeners.length).toBeGreaterThan(0);
+    listeners.forEach((listener) =>
+      listener({ type: "AUTH_HANDOFF_COMPLETED", user_id: "user-1" }),
+    );
+    // "tiếp tục wizard" — straight to the profile step, state persisted.
+    await waitFor(() => expect(screen.getByLabelText("Tên hiển thị")).toBeTruthy());
+    expect((await readOnboardingState()).step).toBe("profile");
+  });
+
+  it("shows the connected resume state when a session already exists", async () => {
+    await seedAuthStep();
+    localStorage.setItem("readhead_ext_refresh", JSON.stringify("persisted-refresh"));
+    try {
+      render(<OnboardingWizard onComplete={() => undefined} />);
+      await waitFor(() => expect(screen.getByText(/Đã kết nối/)).toBeTruthy());
+      fireEvent.click(screen.getByRole("button", { name: /Tiếp tục/ }));
+      await waitFor(() => expect(screen.getByLabelText("Tên hiển thị")).toBeTruthy());
+      expect((await readOnboardingState()).step).toBe("profile");
+    } finally {
+      localStorage.removeItem("readhead_ext_refresh");
+    }
   });
 });
 

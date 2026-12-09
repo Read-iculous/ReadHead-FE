@@ -302,6 +302,8 @@ describe("background/index.ts wiring", () => {
   it("registers all listeners at module load and injects on install", async () => {
     await import("@/extension/background/index");
     expect(chromeMock.runtime.onMessage.addListener).toHaveBeenCalled();
+    // FE-37: the external (externally_connectable) handoff receiver.
+    expect(chromeMock.runtime.onMessageExternal.addListener).toHaveBeenCalled();
     expect(chromeMock.tabs.onActivated.addListener).toHaveBeenCalled();
     expect(chromeMock.tabs.onUpdated.addListener).toHaveBeenCalled();
     expect(chromeMock.tabs.onRemoved.addListener).toHaveBeenCalled();

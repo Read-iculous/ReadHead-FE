@@ -40,15 +40,21 @@ async function launch(seeds: PanelSeeds): Promise<{
   return { rig, backend };
 }
 
-test("fresh profile: wizard → profile → recovery → done → composer; onboarding persisted", async () => {
-  const { rig, backend } = await launch({});
+test("fresh profile: auth → profile → recovery → done → composer; onboarding persisted", async () => {
+  // FE-37: the token handoff is already applied (the E2E cannot drive the
+  // real Web Portal sign-in), so the wizard Auth step reads as connected.
+  const { rig, backend } = await launch({ extensionRefresh: "e2e-handoff-refresh" });
   const { page } = rig;
 
   // Auth gate: no identity → the wizard owns the surface (A6.2).
   const wizard = page.locator("[data-rh-onboarding]");
   await expect(wizard).toBeVisible();
 
-  // Step 1 — named profile (client-generated UUID reused across retries).
+  // Step 0 (FE-37) — Auth: persisted handoff session → connected → continue.
+  await expect(page.locator("[data-rh-onboarding-auth-connected]")).toBeVisible();
+  await page.locator("[data-rh-onboarding-auth-next]").click();
+
+  // Step 1 - named profile (client-generated UUID reused across retries).
   await wizard.locator("input[type=text]").first().fill("E2E Tester");
   await wizard.locator("[data-rh-onboarding-submit]").click();
 
