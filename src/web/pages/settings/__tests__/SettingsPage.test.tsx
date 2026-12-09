@@ -198,3 +198,85 @@ describe("SettingsPage (FE-38 §4.3)", () => {
     expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("sk-old-value");
   });
 });
+
+describe("PermissionAccessSection (FE-39 §4.3)", () => {
+  it("renders the 4 boxes mirroring the hydrated settings — page-content always on + disabled", async () => {
+    renderPage();
+    await screen.findByLabelText("Kiểu trình bày");
+    const content = screen.getByLabelText("Đọc nội dung trang") as HTMLInputElement;
+    expect(content.checked).toBe(true);
+    expect(content.disabled).toBe(true);
+    expect((screen.getByLabelText("Thời gian đọc / lịch sử") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Camera gaze") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText("Cá nhân hóa") as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("the dwell checkbox PATCHes its field (and only that field)", async () => {
+    service.fetchMySettings.mockResolvedValue(settingsRecord({ dwell_tracking_enabled: true }));
+    service.patchMySettings.mockResolvedValue(settingsRecord({ dwell_tracking_enabled: false, version: 8 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByLabelText("Thời gian đọc / lịch sử"));
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ dwell_tracking_enabled: false, version: 7 }),
+      ),
+    );
+  });
+
+  it("gaze first-enable opens the camera consent card BEFORE any PATCH", async () => {
+    service.patchMySettings.mockResolvedValue(settingsRecord({ gaze_assist_enabled: true, version: 8 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByLabelText("Camera gaze"));
+    expect(service.patchMySettings).not.toHaveBeenCalled();
+    expect(screen.getByText("Bật gaze tracking?")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Đồng ý & bật" }));
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ gaze_assist_enabled: true, version: 7 }),
+      ),
+    );
+  });
+
+  it("unchecking personalization opens the deep-link-only revoke prompt (no implicit delete)", async () => {
+    service.fetchMySettings.mockResolvedValue(settingsRecord({ personalization_consent: true }));
+    service.patchMySettings.mockResolvedValue(settingsRecord({ personalization_consent: false, version: 8 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByLabelText("Cá nhân hóa"));
+    expect(screen.getByText("Xóa dữ liệu cá nhân hóa?")).toBeTruthy();
+    expect(service.patchMySettings).not.toHaveBeenCalled();
+    expect(service.clearAllHistory).not.toHaveBeenCalled();
+    expect(service.deleteAllConversations).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Thu hồi consent" }));
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ personalization_consent: false, version: 7 }),
+      ),
+    );
+  });
+
+  it("notes the gaze engine PAUSE (not a conflict) when Privacy Mode and gaze are both on", async () => {
+    service.fetchMySettings.mockResolvedValue(
+      settingsRecord({ privacy_mode_enabled: true, gaze_assist_enabled: true }),
+    );
+    renderPage();
+    expect(await screen.findByText(/engine gaze tạm dừng/)).toBeTruthy();
+  });
+
+  it("disables every permission checkbox while a PATCH is in flight", async () => {
+    let resolvePatch!: (value: Settings) => void;
+    service.patchMySettings.mockReturnValue(
+      new Promise<Settings>((r) => {
+        resolvePatch = r;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByLabelText("Thời gian đọc / lịch sử"));
+    expect((screen.getByLabelText("Camera gaze") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Cá nhân hóa") as HTMLInputElement).disabled).toBe(true);
+    resolvePatch(settingsRecord({ version: 8 }));
+  });
+});

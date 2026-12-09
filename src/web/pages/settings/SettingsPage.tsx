@@ -1,9 +1,9 @@
 /**
  * `/settings` (§4.3, FE-38) — the biggest sub-page. BYOK vault lives in
- * `ByokSection`, the privacy groups + Privacy Center in `PrivacySections`;
+ * `ByokSection`, the privacy groups + Privacy Center in `PrivacySections`,
+ * the consolidated permission checkboxes in `PermissionAccessSection` (FE-39);
  * this shell owns the presentation/persona/explanation/dwell/gaze/auto-quiz/
- * re-render groups, the read-only permission summary (interactive checkboxes
- * are FE-39) and the settings WRITE plumbing:
+ * re-render groups and the settings WRITE plumbing:
  *  - hydration gate: every control waits for `GET /users/me/settings` to
  *    resolve (skeleton before it — the UI never flashes defaults);
  *  - PATCH always carries the latest `version`; `409
@@ -14,7 +14,6 @@
  *    always sent as the FULL merged object.
  */
 import { useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
@@ -26,6 +25,7 @@ import { ApiError } from "@/shared/services/apiClient";
 import type { Settings, SettingsPatch } from "@/shared/types/settings";
 import { fetchMySettings, patchMySettings } from "@/web/services/webPortalService";
 import { ByokSection } from "./ByokSection";
+import { PermissionAccessSection } from "./PermissionAccessSection";
 import {
   BlacklistSection,
   DataProtectionSection,
@@ -372,51 +372,9 @@ export function SettingsPage(): ReactNode {
         </Row>
       </Section>
 
-      {/* Read-only permission summary — the interactive checkbox group is FE-39. */}
-      <Section title="Quyền truy cập">
-        <p className="text-xs text-muted-foreground">
-          Trạng thái hiện tại (đổi từng quyền tại setting tương ứng — bảng điều khiển tổng hợp sẽ có ở bước tiếp theo).
-        </p>
-        <ul className="mt-2 space-y-1 text-sm" data-rh-permissions>
-          <li>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked disabled aria-label="Đọc nội dung trang" /> Đọc nội dung trang (bắt buộc
-              khi extension bật)
-            </label>
-          </li>
-          <li>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.dwell_tracking_enabled}
-                disabled
-                aria-label="Thời gian đọc / lịch sử"
-              />{" "}
-              Thời gian đọc / lịch sử —{" "}
-              <Link to="/settings" className="text-primary underline">
-                dwell
-              </Link>
-            </label>
-          </li>
-          <li>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={settings.gaze_assist_enabled} disabled aria-label="Camera gaze" /> Camera
-              gaze
-            </label>
-          </li>
-          <li>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.personalization_consent}
-                disabled
-                aria-label="Cá nhân hóa"
-              />{" "}
-              Cá nhân hóa
-            </label>
-          </li>
-        </ul>
-      </Section>
+      {/* FE-39 (§4.3): the consolidated permission group — 4 interactive
+          checkboxes, each patching its existing settings field. */}
+      <PermissionAccessSection settings={settings} writer={writer} onGazeEnableRequest={() => setConfirmGaze(true)} />
 
       <PrivacyModeSection settings={settings} writer={writer} />
       <BlacklistSection settings={settings} writer={writer} />

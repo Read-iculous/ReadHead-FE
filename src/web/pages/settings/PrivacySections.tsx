@@ -252,6 +252,53 @@ export function DataProtectionSection({ settings, writer }: { settings: Settings
 // Personalization Consent
 // ---------------------------------------------------------------------------
 
+/**
+ * Shared revoke prompt (§4.3, FE-38 + FE-39): consent turning OFF never
+ * deletes anything — it offers deep-links to the deletion surfaces and the
+ * explicit PATCH only happens on the user's confirm. Used by BOTH the
+ * Personalization section and the FE-39 permission summary checkbox.
+ */
+export function RevokeConsentDialog({
+  open,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+}): ReactNode {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Xóa dữ liệu cá nhân hóa?</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          ReadHead không tự xóa — bạn chọn xóa dữ liệu liên quan từ các nguồn sau:
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          <li>
+            <Link to="/dashboard" className="text-primary underline">
+              Xóa toàn bộ lịch sử đọc
+            </Link>
+          </li>
+          <li>
+            <Link to="/highlights" className="text-primary underline">
+              Xóa highlight đã lưu
+            </Link>
+          </li>
+        </ul>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Để sau
+          </Button>
+          <Button onClick={onConfirm}>Thu hồi consent</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function PersonalizationSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
   const [confirmRevoke, setConfirmRevoke] = useState(false);
 
@@ -282,41 +329,14 @@ export function PersonalizationSection({ settings, writer }: { settings: Setting
         </p>
       ) : null}
 
-      <Dialog open={confirmRevoke} onOpenChange={setConfirmRevoke}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Xóa dữ liệu cá nhân hóa?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            ReadHead không tự xóa — bạn chọn xóa dữ liệu liên quan từ các nguồn sau:
-          </p>
-          <ul className="list-disc space-y-1 pl-5 text-sm">
-            <li>
-              <Link to="/dashboard" className="text-primary underline">
-                Xóa toàn bộ lịch sử đọc
-              </Link>
-            </li>
-            <li>
-              <Link to="/highlights" className="text-primary underline">
-                Xóa highlight đã lưu
-              </Link>
-            </li>
-          </ul>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmRevoke(false)}>
-              Để sau
-            </Button>
-            <Button
-              onClick={() => {
-                setConfirmRevoke(false);
-                writer.patch({ personalization_consent: false }, "Personalization");
-              }}
-            >
-              Thu hồi consent
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <RevokeConsentDialog
+        open={confirmRevoke}
+        onOpenChange={setConfirmRevoke}
+        onConfirm={() => {
+          setConfirmRevoke(false);
+          writer.patch({ personalization_consent: false }, "Personalization");
+        }}
+      />
     </section>
   );
 }
