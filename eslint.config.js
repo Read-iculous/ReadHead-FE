@@ -24,8 +24,8 @@ export default tseslint.config(
     },
   },
   {
-    // Node-side config files, E2E specs and scripts run outside the browser.
-    files: ["*.config.ts", "*.config.js", "scripts/**/*", "e2e/**/*"],
+    // Node-side config files, E2E specs, scripts and spike tools run outside the browser.
+    files: ["*.config.ts", "*.config.js", "scripts/**/*", "e2e/**/*", "tools/**/*"],
     languageOptions: {
       globals: globals.node,
     },

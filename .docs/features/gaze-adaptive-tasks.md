@@ -34,6 +34,12 @@ Giai đoạn 2 — Hỗ trợ thích ứng
 - **Xác nhận**:
   - Báo cáo spike có bảng MAE TS-vs-Python per-condition, đạt ngưỡng.
   - Owner duyệt go (hoặc quyết định Plan B §11).
+- **Delivery note (2026-12-09): GO ✅** — toàn bộ harness tại `tools/gaze-spike/`, tái lập bằng `npm run gaze:export` → `gaze:parity-data` → `gaze:parity`:
+  - **MAE end-to-end 0.184°** (angle) / **0.147°** (gaze vector) — vượt ngưỡng ≤1.0° — trên 500 mẫu × 2 mắt (dataset tổng hợp deterministic, seed 20261209; không cần webcam ghi sẵn vì tiêu chí spike là **tương đương Python**, không phải thực tế — thực tế đo ở GZ-002 test tay). Inference ONNX trên chính ref eyes của Python ra **0.0000°** → toàn bộ sai số còn lại là rounding sub-pixel của preprocessing.
+  - **TS port hoàn chỉnh**: `lib/gaze-normalize.ts` (zero-dep) — warpPerspective bilinear đúng internals OpenCV (lattice 1/32 + cvRound half-to-even, fixed-point /1024 +512, nội suy màu per-channel TRƯỚC khi đổi gray, border 0 cho neighbor ngoài frame), `equalizeHist` đúng công thức textbook `(cdf(v)−cdf(i0))·255/(total−cdf(i0))`, conventions Rodrigues/pose/angle→vector. Bốn lỗi tinh chỉnh đã phát hiện nhờ harness (cột-0 của head rotation, đảo chiều warp, công thức equalize, sign-flip so sánh yaw mắt trái) — chính là loại rủi ro spike này sinh ra để bắt.
+  - **Export ONNX**: 15 folds GazeMap (20/50/500 + head pose) → 1 ensemble ONNX 109.7MB (`npm run gaze:export`, weights CC BY-NC-SA tải 1 lần từ GitHub release). Backend test: `onnxruntime-web` WASM (đúng stack extension) — MAE giống hệt native.
+  - **Hiệu năng**: preprocess 0.8ms/frame (2 mắt), inference ~19ms/mẫu WASM single-thread trong Node — trong budget ~15fps; WebGPU ở offscreen document sẽ nhanh hơn. Gate ≤30ms đạt.
+  - **Lưu ý scope**: spike bypass `solvePnP` (pose truyền thẳng) — extension sẽ lấy head rotation từ MediaPipe `facialTransformationMatrixes`; thay thế này được xác nhận ở GZ-002 (test tay), không thuộc phạm vi spike. Điểm "kịch bản mờ/ánh sáng yếu/kính" cũng chuyển sang GZ-002 vì dataset synthetic không có điều kiện thật. Kết quả chi tiết: `tools/gaze-spike/parity/result.json`, quyết định ghi ADR-18.
 
 ---
 

@@ -1,0 +1,22 @@
+{
+ "n": 500,
+ "seed": 20261209,
+ "frames": [
+  480,
+  360,
+  3,
+  3
+ ],
+ "eye": [
+  36,
+  60
+ ],
+ "focal_norm": 960.0,
+ "distance_norm": 600.0,
+ "network": "20/50/500, head_pose=True",
+ "sha256": {
+  "frames.bin": "24ab5703631304cf",
+  "ref_eyes.bin": "013c66a8ad0beea7"
+ },
+ "conventions": "params r/k row-major; eye order per sample: right, left (left pre-mirrored, head yaw negated); angles = pitch,yaw"
+}

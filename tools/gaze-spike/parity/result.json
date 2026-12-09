@@ -1,0 +1,18 @@
+{
+  "backend": "onnxruntime-web (wasm)",
+  "samples": 500,
+  "preprocessing": {
+    "uint8_mae": 0.7888120370370371,
+    "uint8_max": 172,
+    "ms_per_frame": 0.785
+  },
+  "inference": {
+    "ms_per_sample_both_eyes": 18.888
+  },
+  "end_to_end": {
+    "angle_mae_deg": 0.1839,
+    "gaze_vector_mae_deg": 0.1471
+  },
+  "criterion": "TASK-GZ-001: end-to-end gaze MAE delta < 1 deg",
+  "verdict": "GO"
+}
