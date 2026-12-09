@@ -20,6 +20,7 @@ lib-cov
 
 # Coverage directory used by tools like istanbul
 coverage
+dist-spike
 *.lcov
 
 # nyc test coverage

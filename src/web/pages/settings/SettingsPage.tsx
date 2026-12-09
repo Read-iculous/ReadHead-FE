@@ -302,8 +302,9 @@ export function SettingsPage(): ReactNode {
 
       <Section title="Re-render trang (thử nghiệm)">
         <p className="text-xs text-muted-foreground">
-          Kết xuất lại trang để dễ đọc hơn (font + giãn dòng + tương phản). Tính năng thử nghiệm — đang chờ kết quả
-          spike kỹ thuật (FE-40).
+          Kết xuất lại trang để dễ đọc hơn (font + giãn dòng + tương phản). Tính năng thử nghiệm — spike kỹ thuật
+          FE-40 đã đạt GO (ADR-20); Reader overlay đang chờ xây dựng. Các tùy chọn dưới đây dùng cơ chế re-render
+          hiện tại (ADR-10).
         </p>
         <Row title="Font OpenDyslexic">
           <Switch

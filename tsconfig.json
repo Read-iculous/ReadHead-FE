@@ -30,6 +30,7 @@
     "e2e",
     "vite.config.ts",
     "vite.web.config.ts",
+    "vite.spike.config.ts",
     "vitest.config.ts",
     "manifest.config.ts"
   ]

@@ -23,6 +23,7 @@
     "e2e:extension": "npm run build && playwright test --config e2e/playwright.config.ts --project=extension",
     "e2e:web": "npm run build:web && playwright test --config e2e/playwright.config.ts --project=web",
     "e2e:staging": "playwright test --config e2e/playwright.config.ts",
+    "spike:pretext": "vite build --config vite.spike.config.ts && node scripts/spike-pretext.mjs",
     "format": "prettier --write src *.ts *.js *.json",
     "format:check": "prettier --check src *.ts *.js *.json",
     "test:coverage": "vitest run --coverage",
@@ -58,6 +59,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@chenglou/pretext": "^1.0.0",
     "@crxjs/vite-plugin": "3.0.0",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.2",
