@@ -49,14 +49,22 @@ export function QuizPage(): ReactNode {
   const [status, setStatus] = useState<QuizStatusFilter>("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [domain, setDomain] = useState("");
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
   // from > to → blocked client-side (§4.2 convention, §4.7 history filter).
   const rangeInvalid = Boolean(from && to && from > to);
   const history = useQuery({
-    queryKey: ["web", "quiz-history", page, status, from, to],
-    queryFn: () => fetchQuizHistory({ page, status, from: from || undefined, to: to || undefined }),
+    queryKey: ["web", "quiz-history", page, status, from, to, domain],
+    queryFn: () =>
+      fetchQuizHistory({
+        page,
+        status,
+        from: from || undefined,
+        to: to || undefined,
+        domain: domain.trim() || undefined,
+      }),
     placeholderData: keepPreviousData,
     enabled: !rangeInvalid,
   });
@@ -127,18 +135,33 @@ export function QuizPage(): ReactNode {
               ))}
             </select>
           </label>
-          {from || to ? (
+          <label className="text-sm">
+            Domain
+            <input
+              type="text"
+              aria-label="Lọc theo domain"
+              placeholder="ví dụ: wikipedia.org"
+              className="mt-1 block rounded-md border bg-background p-2 text-sm"
+              value={domain}
+              onChange={(e) => {
+                setDomain(e.target.value);
+                setPage(1);
+              }}
+            />
+          </label>
+          {from || to || domain ? (
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 setFrom("");
                 setTo("");
+                setDomain("");
                 setRangeError(null);
                 setPage(1);
               }}
             >
-              Xóa lọc ngày
+              Xóa lọc
             </Button>
           ) : null}
         </div>

@@ -25,6 +25,8 @@ import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
 import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
 import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
+import { ConversationHistoryDrawer } from "@/extension/sidepanel/components/ConversationHistoryDrawer";
+import { ConversationThread } from "@/extension/sidepanel/components/ConversationThread";
 import { QuizCard } from "@/extension/sidepanel/components/QuizCard";
 import { SensitiveDataModal } from "@/shared/components/SensitiveDataModal";
 import { ConflictResolverModal } from "@/shared/components/ConflictResolverModal";
@@ -50,6 +52,7 @@ import {
   bindConversation,
   loadRecentMessages,
 } from "@/shared/services/conversationBindService";
+import type { ConversationHistoryItem } from "@/shared/services/conversationHistoryService";
 import {
   forgetConversation,
   lookupConversationForUrl,
@@ -331,6 +334,109 @@ export function SidePanelApp() {
   // header toggle is explicit and NEVER auto-generates (token reset to 0).
   const quizOpen = quizUi.open && quizUi.tabId !== null && quizUi.tabId === view?.tabId;
 
+  // ---------------------------------------------------------------------------
+  // FE-27: conversation history (drawer + read-only thread + bulk wipe).
+  // Binding is ALWAYS explicit from the drawer — sync never auto-attaches
+  // a conversation to a tab (FR-SYN-08); every bind outcome maps to UI.
+  // ---------------------------------------------------------------------------
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [thread, setThread] = useState<{ conversationId: string; title: string } | null>(null);
+  /** Transient panel toast (bind outcomes, active-conversation deletion). */
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 6000);
+  }, []);
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    },
+    [],
+  );
+
+  const handleHistoryToggle = useCallback(() => {
+    setThread(null); // drawer replaces any open thread
+    setHistoryOpen((prev) => !prev);
+  }, []);
+
+  const handleOpenConversation = useCallback(
+    (item: ConversationHistoryItem) => {
+      const current = coordinatorRef.current?.view;
+      if (!current) return;
+      void (async () => {
+        const outcome = await bindConversation({
+          conversationId: item.id,
+          readingSessionId: current.readingSessionId,
+          pageUrl: current.pageUrl,
+        });
+        switch (outcome.kind) {
+          case "bound": {
+            // Backfill the newest messages into the tab's feed so the
+            // conversation visibly continues after the thread is closed.
+            const turns = await loadRecentMessages(item.id);
+            if (turns) {
+              useChatStore.getState().applyRebind(current.readingSessionId, item.id, turns);
+            }
+            setHistoryOpen(false);
+            setThread({ conversationId: item.id, title: item.title });
+            break;
+          }
+          case "busy":
+            useChatStore
+              .getState()
+              .setBusyModal({ sessionId: current.readingSessionId, detail: "Hội thoại này đang stream ở tab khác." });
+            break;
+          case "mismatch":
+            showToast(
+              "Hội thoại này thuộc về một trang khác — không gắn vào tab này. Hãy bắt đầu hội thoại mới.",
+            );
+            break;
+          case "degraded":
+            showToast("Máy chủ đang giảm tải — thử lại sau ít phút.");
+            break;
+          case "not-found":
+            showToast("Hội thoại đã bị xóa.");
+            break; // the drawer's tombstone-aware refresh removes the row
+          case "unreachable":
+            showToast("Không kết nối được backend — thử lại khi có mạng.");
+            break;
+        }
+      })();
+    },
+    [showToast],
+  );
+
+  /** The deleted row WAS the active tab's conversation → clean the feed. */
+  const handleActiveConversationDeleted = useCallback(
+    (conversationId: string) => {
+      const current = coordinatorRef.current?.view;
+      if (!current) return;
+      const chat = useChatStore.getState();
+      if (chat.getConversation(current.readingSessionId).conversationId === conversationId) {
+        stopStream(current.readingSessionId);
+        chat.clearConversation(current.readingSessionId);
+        setThread((prev) => (prev?.conversationId === conversationId ? null : prev));
+        showToast("Hội thoại của tab này đã bị xóa — bắt đầu trò chuyện mới khi bạn sẵn sàng.");
+      }
+    },
+    [showToast],
+  );
+
+  /** Thread/feed interaction hit a tombstoned (404) conversation. */
+  const handleThreadNotFound = useCallback(
+    (conversationId: string) => {
+      setThread((prev) => (prev?.conversationId === conversationId ? null : prev));
+      const current = coordinatorRef.current?.view;
+      if (current && useChatStore.getState().getConversation(current.readingSessionId).conversationId === conversationId) {
+        useChatStore.getState().clearConversation(current.readingSessionId);
+      }
+      showToast("Hội thoại này đã bị xóa trên một thiết bị khác.");
+    },
+    [showToast],
+  );
+
   const handleQuizToggle = useCallback(() => {
     const current = coordinatorRef.current?.view;
     if (!current) return;
@@ -355,6 +461,13 @@ export function SidePanelApp() {
 
   const activeStreamForView =
     view?.readingSessionId !== undefined && runningStreams[view.readingSessionId] === true;
+
+  /** FE-27: conversation currently bound to the on-screen tab (drawer highlight). */
+  const activeConversationId = useChatStore((state) =>
+    view?.readingSessionId
+      ? (state.conversations[view.readingSessionId]?.conversationId ?? null)
+      : null,
+  );
 
   const handlePick = useCallback((prompt: string) => {
     // Prefills the persisted composer draft; the composer submits it.
@@ -424,7 +537,7 @@ export function SidePanelApp() {
   return (
     <div
       data-rh-panel=""
-      className="flex h-screen flex-col bg-background"
+      className="relative flex h-screen flex-col bg-background"
     >
       <HeaderBar
         view={view}
@@ -432,6 +545,7 @@ export function SidePanelApp() {
         authed={authed}
         onClear={handleClear}
         onQuizToggle={view ? handleQuizToggle : undefined}
+        onHistoryToggle={view ? handleHistoryToggle : undefined}
         streamingInBackground={streamingInBackground}
         onStop={activeStreamForView ? () => stopStream(view!.readingSessionId) : undefined}
       />
@@ -463,7 +577,16 @@ export function SidePanelApp() {
         session change — no state can leak between tabs.
       */}
       <main key={view?.readingSessionId ?? "none"} data-reading-session={view?.readingSessionId} className="flex min-h-0 flex-1 flex-col">
-        {view && quizOpen && (
+        {view && thread && (
+          <ConversationThread
+            key={thread.conversationId}
+            conversationId={thread.conversationId}
+            title={thread.title}
+            onClose={() => setThread(null)}
+            onNotFound={handleThreadNotFound}
+          />
+        )}
+        {view && !thread && quizOpen && (
           <QuizCard
             tabId={view.tabId}
             readingSessionId={view.readingSessionId}
@@ -474,7 +597,7 @@ export function SidePanelApp() {
             onClose={handleQuizToggle}
           />
         )}
-        {view && !quizOpen && (
+        {view && !thread && !quizOpen && (
           <>
             {!masterEnabled && (
               <div
@@ -511,6 +634,48 @@ export function SidePanelApp() {
           </>
         )}
       </main>
+
+      {/*
+        FE-27 drawer overlays the whole panel (absolute within the relative
+        panel root). The active conversation id comes straight from the chat
+        store so the drawer can highlight it and route deletes of the ACTIVE
+        conversation to the tab cleanup handler.
+      */}
+      {view && (
+        <ConversationHistoryDrawer
+          open={historyOpen}
+          activeConversationId={activeConversationId}
+          onClose={() => {
+            setHistoryOpen(false);
+            setThread(null);
+          }}
+          onOpenConversation={handleOpenConversation}
+          onActiveConversationDeleted={handleActiveConversationDeleted}
+        />
+      )}
+
+      {toast && (
+        <div
+          data-rh-panel-toast=""
+          role="status"
+          style={{
+            position: "absolute",
+            left: 12,
+            right: 12,
+            bottom: 12,
+            zIndex: 50,
+            padding: "8px 12px",
+            borderRadius: 10,
+            border: "1px solid hsl(var(--rh-border))",
+            backgroundColor: "hsl(var(--rh-card))",
+            color: "hsl(var(--rh-foreground))",
+            fontSize: 12,
+            boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+          }}
+        >
+          {toast}
+        </div>
+      )}
 
       <ConversationBusyModal />
       <ReconnectToast />

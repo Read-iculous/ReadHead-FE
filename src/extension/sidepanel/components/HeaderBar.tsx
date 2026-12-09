@@ -3,7 +3,7 @@
  * selector and the clear-conversation button. Per ADR-15 the panel may show
  * a "streaming in background tab" badge here later (FE-12 owns streams).
  */
-import { BookOpenCheck, Globe, RotateCcw, Square } from "lucide-react";
+import { BookOpenCheck, Globe, History, RotateCcw, Square } from "lucide-react";
 import type { TabView } from "@/extension/sidepanel/tabIsolation";
 import { ModelSelector } from "./ModelSelector";
 
@@ -30,12 +30,14 @@ export function HeaderBar(props: {
   onClear: () => void;
   /** FE-13: toggles the quiz card ("Test Comprehension" quick action). */
   onQuizToggle?: () => void;
+  /** FE-27: opens the conversation history drawer (explicit bind entry). */
+  onHistoryToggle?: () => void;
   /** A stream is running in a NON-active tab (ADR-15 badge). */
   streamingInBackground?: boolean;
   /** Explicit Stop for the ACTIVE tab's stream (the only client abort). */
   onStop?: () => void;
 }) {
-  const { view, online, authed, onClear, onQuizToggle, streamingInBackground, onStop } = props;
+  const { view, online, authed, onClear, onQuizToggle, onHistoryToggle, streamingInBackground, onStop } = props;
   const status: ConnectionStatus = !online ? "offline" : authed ? "connected" : "signed-out";
 
   return (
@@ -136,6 +138,29 @@ export function HeaderBar(props: {
           </span>
         )}
         <ModelSelector />
+        {onHistoryToggle && (
+          <button
+            type="button"
+            aria-label="Lịch sử hội thoại"
+            title="Lịch sử hội thoại"
+            data-rh-history-trigger=""
+            onClick={onHistoryToggle}
+            disabled={!view}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 6,
+              borderRadius: 8,
+              border: "1px solid hsl(var(--rh-border))",
+              backgroundColor: "transparent",
+              color: "hsl(var(--rh-foreground))",
+              cursor: view ? "pointer" : "not-allowed",
+            }}
+          >
+            <History size={14} aria-hidden />
+          </button>
+        )}
         {onQuizToggle && (
           <button
             type="button"
