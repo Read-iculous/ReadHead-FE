@@ -1,0 +1,101 @@
+# Kịch bản Test E2E thực chiến (Real Backend, Zero-Mock)
+
+Cập nhật 2026-12-09. Nguyên tắc: **mọi request đi tới BE thật, PostgreSQL/Redis thật, AI provider thật (Gemini BYOK), Chrome thật (Playwright `chromium` channel)**. Không dùng `route()` interception cho bất kỳ kịch bản nào dưới đây. Unit/Vitest mock suite (777 test) chỉ giữ vai trò regression nhanh — KHÔNG phải bằng chứng chấp nhận.
+
+## Môi trường thật
+
+| Thành phần | Địa chỉ | Ghi chú |
+|---|---|---|
+| BE — JWT (portal/admin) | `http://localhost:8000` | `DEV_USER_ID_AUTH_ENABLED=false` |
+| BE — X-User-ID (extension profile) | `http://localhost:8001` | env `DEV_USER_ID_AUTH_ENABLED=true` |
+| PostgreSQL + Redis | docker compose | `readhead_postgres`, `readhead_redis` |
+| Web Portal | `http://localhost:5174` | `npm run dev:web` |
+| Extension | `dist-extension/` (Load unpacked) | build thật, không stub |
+| AI | Gemini `gemini-3.1-flash-lite-preview` | BYOK seed vào vault user test |
+| Email | Resend, from `noreply@resend.dev` | inbox test: `23021716@vnu.edu.vn` |
+
+Tài khoản: `admin@readhead.test` / `Admin#2026Test` (role admin, verified) — `reader@readhead.test` / `User#2026Test` (role user, verified).
+
+Quy ước seed/dọn dẹp: tạo data qua API thật; giữa các test dùng `docker exec readhead_postgres psql` truncate bảng nghiệp vụ (reading_history, conversations, quiz, ai_feedback…) — không bao giờ đụng schema.
+
+---
+
+## A. Onboarding & Auth — FE-25, FE-37, FE-11
+
+| ID | Kịch bản | Bước chính | Kết quả mong đợi |
+|---|---|---|---|
+| A1 | Wizard: Đăng nhập qua portal (handoff chính) | Load extension → popup bật → wizard bước **Đăng nhập** → deep-link portal `/login` → login `reader@readhead.test` | Portal phát `READHEAD_TOKEN_HANDOFF`; worker verify `GET /users/me`; wizard **tự chuyển** bước Hồ sơ; refresh token nằm trong `chrome.storage.local` (`readhead_ext_refresh`) |
+| A2 | Wizard: Người dùng mới (X-User-ID) | Bước Hồ sơ → server `http://localhost:8001` → "Người dùng mới" → tên + Tạo hồ sơ | `POST /profiles` 201; Recovery ID (UUID) hiển thị bước Recovery; `GET /users/me` bằng X-User-ID OK |
+| A3 | Khôi phục hồ sơ | "Đã có hồ sơ" → dán Recovery ID + server | Identity ghi local; panel vào thẳng workspace, không wizard lại |
+| A4 | Session bền vững | Đóng-mở Chrome (reload context) | Vẫn authed; không flash login; access token refresh single-flight |
+| A5 | Fallback handoff | Block đường chính (simulate mất SW) → portal điều hướng `chrome-extension://<id>/src/extension/handoff/index.html#…` | Trang tải có style; applyHandoff thành công; tab **tự đóng** |
+| A6 | Tách biệt 2 client | Logout portal | Extension vẫn authed; login portal khác không đổi session extension |
+| A7 | Anti-enumeration | Login sai email/mật khẩu | 401, thông báo trung tính, form giữ giá trị |
+
+## B. BYOK Vault — FE-15, FE-38
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| B1 | Seed key Gemini thật (API) | `POST /api-keys` 201, `key_hint` chỉ hiện 3 ký tự đầu/cuối |
+| B2 | Test connection thật | `POST /api-keys/test` 200 `valid: true` (đã chạy — PASS) |
+| B3 | Key sai | `POST /api-keys/test` với key rác → lỗi hợp đồng (không 500), vault không đổi |
+| B4 | Không bao giờ đọc lại key | `GET /api-keys` không chứa plaintext key ở bất kỳ field nào |
+| B5 | Xóa key | `DELETE /api-keys/gemini` 204 → `POST /ai/stream` sau đó → 401/422 hướng dẫn thêm key |
+
+## C. Đọc & AI — SSE thật — FE-04, 07, 08, 11, 12, 33, 34, 35, 36
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| C1 | Summarize stream (API thật) | `POST /ai/stream` 200; chuỗi `start → token* → citation → done`; text tiếng Việt hợp lệ (đã chạy — PASS) |
+| C2 | Bubble quick-action trên trang thật | Chọn đoạn văn trên trang web thật → chip nổi → Explain → toast kết quả stream thật, có citations |
+| C3 | Chat Side Panel + context trang | Mở panel trên trang thật → chat → câu trả lời引用 nội dung trang; conversation lưu DB |
+| C4 | Tab rebind giữa stream | Bật stream tab A → chuyển tab B → stream vẫn render vào conversation tab A (header đúng tab gốc) |
+| C5 | Quiz generate + grade | Chọn ≥300 từ → Quiz → stream thật → nộp bài → graded + lưu `GET /quiz` |
+| C6 | Draft offline | Tắt BE (stop uvicorn) → chat vẫn soạn được, draft autosave; bật BE → draft còn, gửi được |
+| C7 | SSE đứt giữa chừng | Kill BE giữa stream → panel hiển thị lỗi mạng, không treo spinner |
+
+## D. Nội dung & Privacy — FE-09, 10, 16, 19, 29
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| D1 | Bionic/OpenDyslexic re-render | Bật trong panel → trang thật chuyển đổi render; tắt → DOM khôi phục, không mất text |
+| D2 | Highlight + SPA re-hydration | Bôi đen → Highlight → `<mark data-highlight-id>`; điều hướng SPA rồi quay lại → highlight re-hydrate |
+| D3 | Preflight dữ liệu nhạy cảm | Trang chứa chuỗi `sk-...` → gửi AI → preflight chặn + cảnh báo |
+| D4 | Domain blacklist | Thêm domain → mở trang đó → không inject gì (chip/bubble vắng mặt) |
+| D5 | Dwell → reading history | Đọc > ngưỡng trên trang thật → `POST /reading/history` trong DB → thấy trong portal `/dashboard` |
+
+## E. Web Portal user — FE-20, 26, 38, 39, 42
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| E1 | Login thật | `/login` → dashboard; user thường về `/`, admin về `/admin` |
+| E2 | Register + verify email (Resend thật) | Đăng ký `23021716@vnu.edu.vn` → mail thật đến inbox test → link verify → login được |
+| E3 | Settings PATCH + 409 | PATCH version đúng → 200; PATCH version cũ → `409 SETTINGS_VERSION_CONFLICT` → refetch + resolve |
+| E4 | Quiz history | `/quiz` bảng + filter from/to/status + chart accuracy khớp dữ liệu thật |
+| E5 | Export data | `/me` export → JSON tải về chứa dữ liệu thật của user |
+| E6 | Privacy Center delete | Xóa history/quiz thật → 200 → dữ liệu biến mất khỏi DB |
+| E7 | Permission panel | 4 checkbox tổng hợp; toggle gọi API thật và phản chiếu trạng thái |
+
+## F. Admin — FE-21
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| F1 | Gate | `reader` vào `/admin` → bị chặn; `admin` → vào được |
+| F2 | Telemetry | `/admin/telemetry` hiện provider split/error rate từ dữ liệu thật vừa sinh ở nhóm C |
+| F3 | User moderation | Danh sách user (thấy reader + admin) → ban/unban thật → user bị ban bị chặn ở login/API |
+| F4 | Feedback review | Feedback thumbs từ FE-14/C2 hiện trong `/admin/feedback` |
+
+## G. Sync & Conflict — FE-18
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| G1 | Sync 2 chiều | Đổi setting trên portal → extension sync về (cùng user); cursor opaque |
+| G2 | Conflict 409 | Sửa settings đồng thời 2 nơi → một bên nhận 409 → refetch → hội tụ |
+
+---
+
+## Trạng thái tự động hóa
+
+- **Chạy full-auto được** (Playwright + API thật + psql cleanup): A1–A7, B1–B5, C1, C4 (API-level rebind), C6, C7, D2–D5, E1, E3–E7, F1–F3, G1–G2.
+- **Cần trình duyệt thật có nội dung động** (vẫn auto được nhưng flakier): C2, C3, C5, D1.
+- **Cần người thật**: E2 (đọc hộ inbox — tôi có thể xác nhận mail đã GỬI qua API Resend), cảm nhận UI, camera gaze (đang pause).

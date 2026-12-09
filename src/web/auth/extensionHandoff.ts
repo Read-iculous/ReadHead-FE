@@ -70,7 +70,17 @@ export function detectExtension(timeoutMs = 800): Promise<string | null> {
  * Primary path: `chrome.runtime.sendMessage(EXTENSION_ID, …)`. Resolves
  * `true` only when the extension answered `{ ok: true }` (tokens stored +
  * verified). Never logs the payload.
+ *
+ * Real-E2E discovery (2026-12-09): Chromium does not deliver
+ * `externally_connectable` messages to unpacked extensions loaded with
+ * `--load-extension` — the `sendMessage` promise NEVER settles (no resolve,
+ * no reject, callback never fires either). Without a timeout the login page
+ * awaited this forever and the user was frozen on the login form after a
+ * successful sign-in. The handoff is best-effort (§2.6): a hung send must
+ * degrade to the fallback URL path after a short grace period.
  */
+const SEND_TIMEOUT_MS = 3_000;
+
 export async function sendTokenHandoff(
   extensionId: string,
   payload: {
@@ -81,16 +91,22 @@ export async function sendTokenHandoff(
 ): Promise<boolean> {
   const runtime = externalChrome();
   if (!runtime) return false;
-  try {
-    const response = (await runtime.sendMessage(extensionId, {
-      type: "READHEAD_TOKEN_HANDOFF",
-      ...payload,
-    })) as { ok?: unknown } | undefined;
-    return response?.ok === true;
-  } catch {
-    // wrong extension id, listener absent, or the handoff was rejected
-    return false;
-  }
+  const attempt = (async (): Promise<boolean> => {
+    try {
+      const response = (await runtime.sendMessage(extensionId, {
+        type: "READHEAD_TOKEN_HANDOFF",
+        ...payload,
+      })) as { ok?: unknown } | undefined;
+      return response?.ok === true;
+    } catch {
+      // wrong extension id, listener absent, or the handoff was rejected
+      return false;
+    }
+  })();
+  return Promise.race([
+    attempt,
+    new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), SEND_TIMEOUT_MS)),
+  ]);
 }
 
 /**

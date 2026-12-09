@@ -109,6 +109,21 @@ describe("sendTokenHandoff (primary path)", () => {
       sendTokenHandoff("ext-x", { access_token: ACCESS, refresh_token: REFRESH, expires_in: 3600 }),
     ).resolves.toBe(false);
   });
+
+  it("degrades to false when sendMessage NEVER settles (real-E2E 2026-12-09: Chromium does not deliver externally_connectable messages to unpacked --load-extension extensions — the promise hung and froze the login page)", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("chrome", {
+      runtime: { sendMessage: vi.fn(() => new Promise<never>(() => undefined)) },
+    });
+    const pending = sendTokenHandoff("ext-1", {
+      access_token: ACCESS,
+      refresh_token: REFRESH,
+      expires_in: 3600,
+    });
+    const expectation = expect(pending).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await expectation;
+  });
 });
 
 describe("buildHandoffFallbackUrl (§2.6 fallback)", () => {
