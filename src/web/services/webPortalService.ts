@@ -8,6 +8,23 @@ import { api, apiEnvelope, ApiError } from "@/shared/services/apiClient";
 import { getAccessToken } from "@/web/auth/tokenStore";
 import type { User } from "@/shared/types/auth";
 import type {
+  ApiKeyCreateRequest,
+  ApiKeyMeta,
+  ApiKeyTestRequest,
+  ApiKeyTestResult,
+  Settings,
+  SettingsPatch,
+} from "@/shared/types/settings";
+import type { Provider } from "@/shared/types/api";
+import type {
+  ConversationMessage,
+  ConversationSummary,
+  Page,
+  QuizDetailView,
+  QuizHistoryRow,
+  QuizStatusFilter,
+} from "@/web/types/portal";
+import type {
   DomainInsight,
   HistoryPage,
   QuizStats,
@@ -171,5 +188,139 @@ export async function deleteWebHighlight(id: string): Promise<void> {
 /** UTC `YYYY-MM-DD` for a Date (the portal's date-range convention). */
 export function utcDate(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+// ---------------------------------------------------------------------------
+// Conversations (§4.6, FE-38 — full PageData counters via BE `paginate()`)
+// ---------------------------------------------------------------------------
+
+export async function fetchConversations(params: {
+  page?: number;
+  search?: string;
+}): Promise<Page<ConversationSummary>> {
+  return api<Page<ConversationSummary>>("/conversations", {
+    ...bearer(),
+    query: { page: params.page ?? 1, page_size: 20, search: params.search || undefined },
+  });
+}
+
+/** `order=asc` pages are fetched progressively for the "load older" scroll. */
+export async function fetchConversationMessages(
+  id: string,
+  params: { page?: number; order?: "asc" | "desc" },
+): Promise<Page<ConversationMessage>> {
+  return api<Page<ConversationMessage>>(`/conversations/${id}/messages`, {
+    ...bearer(),
+    query: { page: params.page ?? 1, page_size: 50, order: params.order ?? "asc" },
+  });
+}
+
+/** `PATCH /conversations/{id}` — title 1-255; deliberately NO version. */
+export async function renameConversation(id: string, title: string): Promise<ConversationSummary> {
+  return api<ConversationSummary>(`/conversations/${id}`, {
+    method: "PATCH",
+    ...bearer(),
+    json: { title },
+  });
+}
+
+/** `204`; an in-flight conversation stream answers `409 CONVERSATION_BUSY`. */
+export async function deleteConversation(id: string): Promise<void> {
+  await api(`/conversations/${id}`, { method: "DELETE", ...bearer() });
+}
+
+/** Bulk wipe — history is NOT affected; the result reports skipped streams. */
+export async function deleteAllConversations(): Promise<{
+  deleted_count: number;
+  skipped_streaming: number;
+}> {
+  const result = await apiEnvelope<{
+    deleted_count: number;
+    skipped_streaming: number;
+  }>("/conversations", { method: "DELETE", ...bearer() });
+  return result.data ?? { deleted_count: 0, skipped_streaming: 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Quiz (§4.7, FE-38 — history + review; NEVER fabricate a retry button)
+// ---------------------------------------------------------------------------
+
+/** `from`/`to` must be sent TOGETHER or both omitted (BE validation rule). */
+export async function fetchQuizHistory(params: {
+  page?: number;
+  from?: string;
+  to?: string;
+  status?: QuizStatusFilter;
+  domain?: string;
+}): Promise<Page<QuizHistoryRow>> {
+  const pair = params.from && params.to ? { from: params.from, to: params.to } : {};
+  return api<Page<QuizHistoryRow>>("/quiz", {
+    ...bearer(),
+    query: {
+      page: params.page ?? 1,
+      page_size: 20,
+      ...pair,
+      domain: params.domain || undefined,
+      status: params.status && params.status !== "all" ? params.status : undefined,
+    },
+  });
+}
+
+/**
+ * `GET /quiz/{id}` — unsubmitted reviews hide the answer key (BE omits the
+ * fields); `404 QUIZ_NOT_FOUND` (Privacy TTL) propagates for the empty state.
+ */
+export async function fetchQuizDetail(quizId: string): Promise<QuizDetailView> {
+  return api<QuizDetailView>(`/quiz/${quizId}`, { ...bearer() });
+}
+
+// ---------------------------------------------------------------------------
+// BYOK vault (§4.3 — fetched SEPARATELY, never part of /sync; last-write-wins)
+// ---------------------------------------------------------------------------
+
+export async function fetchApiKeys(): Promise<ApiKeyMeta[]> {
+  return api<ApiKeyMeta[]>("/api-keys", { ...bearer() });
+}
+
+export async function createApiKey(request: ApiKeyCreateRequest): Promise<ApiKeyMeta> {
+  return api<ApiKeyMeta>("/api-keys", { method: "POST", ...bearer(), json: request });
+}
+
+/** Probe WITHOUT saving anything (BE-34) — the "Test Key" button. */
+export async function testApiKey(request: ApiKeyTestRequest): Promise<ApiKeyTestResult> {
+  return api<ApiKeyTestResult>("/api-keys/test", { method: "POST", ...bearer(), json: request });
+}
+
+/** Re-validate an ALREADY-SAVED key (stale-badge action, §4.3). */
+export async function validateApiKey(provider: Provider): Promise<ApiKeyTestResult> {
+  return api<ApiKeyTestResult>(`/api-keys/${provider}/validate`, { method: "POST", ...bearer() });
+}
+
+/**
+ * `204`; deleting the default provider resets `default_provider` to null on
+ * the BE (streams then fail `400 NO_ACTIVE_API_KEY` until a new key lands).
+ */
+export async function deleteApiKey(provider: Provider): Promise<void> {
+  await api(`/api-keys/${provider}`, { method: "DELETE", ...bearer() });
+}
+
+// ---------------------------------------------------------------------------
+// Cloud settings (§4.3/§4.4 — direct Bearer writes; the extension-side
+// useSettingsStore store is X-User-ID identity-gated, so the portal drives
+// GET/PATCH /users/me/settings itself with the same version discipline)
+// ---------------------------------------------------------------------------
+
+export async function fetchMySettings(): Promise<Settings> {
+  return api<Settings>("/users/me/settings", { ...bearer() });
+}
+
+/**
+ * `{version, ...patch}` — no `id`/`updated_at`, no nulls; the accessibility
+ * profile is always sent as the FULL merged object. `409
+ * SETTINGS_VERSION_CONFLICT` (with `server_record`) propagates for the
+ * resolve dialog — the portal NEVER overwrites silently.
+ */
+export async function patchMySettings(patch: SettingsPatch): Promise<Settings> {
+  return api<Settings>("/users/me/settings", { method: "PATCH", ...bearer(), json: patch });
 }
 

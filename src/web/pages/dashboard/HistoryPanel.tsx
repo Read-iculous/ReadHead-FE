@@ -1,11 +1,12 @@
 /**
- * `/dashboard/history` (§4.2, FE-20) — searchable reading history.
- * Filters are QUERY PARAMS (`search`, `from`, `to`, `domain` — BE-28 server
- * side, inclusive UTC `YYYY-MM-DD` bounds, never client-side filtering of a
- * page). Pagination via the envelope's `total_pages`.
+ * Reading-history section of `/dashboard` (§4.2, FE-38 — moved from the old
+ * standalone `/dashboard/history` route). Filters are QUERY PARAMS (`search`,
+ * `from`, `to`, `domain` — BE-28 server side, inclusive UTC `YYYY-MM-DD`
+ * bounds, never client-side filtering of a page); `from > to` is blocked
+ * client-side; a page beyond `total_pages` returns `items: []` → empty state
+ * + a Clear-filters button whenever a filter is active.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
@@ -16,47 +17,44 @@ import { toApiErrorView } from "@/web/lib/errorMessages";
 
 const PAGE_SIZE = 20;
 
-export function HistoryPage(): ReactNode {
+export function HistoryPanel(): ReactNode {
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [domain, setDomain] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
 
+  const rangeInvalid = Boolean(from && to && from > to);
+
   const query = useQuery({
     queryKey: ["web", "history", { search, domain, from, to, page }],
     queryFn: () => fetchHistory({ search, domain, from, to, page }),
     placeholderData: keepPreviousData,
+    enabled: !rangeInvalid,
   });
 
   function onSubmit(event: FormEvent): void {
     event.preventDefault();
+    if (from && to && from > to) return; // from > to → blocked client-side
+    setSearch(searchInput);
     setPage(1); // new filters always restart at page 1
   }
 
+  const filtersActive = Boolean(search || domain || from || to);
   const items = query.data?.items ?? [];
   const totalPages = query.data?.total_pages ?? 1;
 
   return (
-    <main className="mx-auto max-w-4xl px-6 py-10">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">Lịch sử đọc</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {query.data ? `${query.data.total} mục` : "Đang tải…"}
-          </p>
-        </div>
-        <Link to="/dashboard" className="text-sm text-primary underline">
-          ← Dashboard
-        </Link>
-      </header>
+    <section aria-label="Lịch sử duyệt web" className="rounded-lg border border-border bg-card p-4" data-rh-history>
+      <h2 className="text-sm font-semibold text-foreground">Lịch sử duyệt web</h2>
 
-      <form onSubmit={onSubmit} className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-5" aria-label="Bộ lọc lịch sử">
+      <form onSubmit={onSubmit} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-5" aria-label="Bộ lọc lịch sử">
         <input
-          aria-label="Tìm kiếm"
+          aria-label="Tìm kiếm lịch sử"
           placeholder="Tìm theo tiêu đề / URL"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
           className="rounded-md border border-input bg-background px-3 py-2 text-sm sm:col-span-2"
         />
         <input
@@ -84,9 +82,14 @@ export function HistoryPage(): ReactNode {
           Áp dụng bộ lọc
         </Button>
       </form>
+      {from && to && from > to ? (
+        <p className="mt-2 text-sm text-destructive" role="alert">
+          Khoảng ngày không hợp lệ: "Từ" phải trước "Đến".
+        </p>
+      ) : null}
 
       {query.isError ? (
-        <div className="mt-6">
+        <div className="mt-4">
           <ErrorBanner
             title="Không tải được lịch sử"
             description={toApiErrorView(query.error).detail}
@@ -95,8 +98,8 @@ export function HistoryPage(): ReactNode {
         </div>
       ) : null}
 
-      <section aria-label="Danh sách lịch sử" className="mt-6 space-y-2">
-        {query.isPending ? (
+      <div className="mt-4 space-y-2">
+        {query.isPending || rangeInvalid ? (
           <>
             <Skeleton className="h-14" />
             <Skeleton className="h-14" />
@@ -105,7 +108,28 @@ export function HistoryPage(): ReactNode {
         ) : items.length === 0 ? (
           <EmptyState
             title="Không có mục nào"
-            description="Chưa có mục nào khớp bộ lọc — hoặc lịch sử chưa được ghi (Privacy Mode / domain bị chặn)."
+            description={
+              filtersActive
+                ? "Chưa có mục nào khớp bộ lọc."
+                : "Chưa có lịch sử đọc — hoặc dữ liệu chưa được ghi (Privacy Mode / domain bị chặn)."
+            }
+            action={
+              filtersActive ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearchInput("");
+                    setSearch("");
+                    setDomain("");
+                    setFrom("");
+                    setTo("");
+                    setPage(1);
+                  }}
+                >
+                  Xóa bộ lọc
+                </Button>
+              ) : undefined
+            }
           />
         ) : (
           items.map((item) => (
@@ -119,6 +143,7 @@ export function HistoryPage(): ReactNode {
                 >
                   {item.page_title ?? item.page_url}
                 </a>
+                {/* UTC on the wire, rendered in the user's local time (§4.2). */}
                 <time dateTime={item.visited_at} className="shrink-0 text-xs text-muted-foreground">
                   {new Date(item.visited_at).toLocaleString()}
                 </time>
@@ -129,9 +154,9 @@ export function HistoryPage(): ReactNode {
             </article>
           ))
         )}
-      </section>
+      </div>
 
-      <nav aria-label="Phân trang" className="mt-6 flex items-center justify-center gap-4 text-sm">
+      <nav aria-label="Phân trang lịch sử" className="mt-4 flex items-center justify-center gap-4 text-sm">
         <Button variant="outline" disabled={page <= 1 || query.isFetching} onClick={() => setPage((p) => Math.max(1, p - 1))}>
           Trang trước
         </Button>
@@ -147,6 +172,6 @@ export function HistoryPage(): ReactNode {
         </Button>
       </nav>
       <p className="mt-2 text-center text-xs text-muted-foreground">Tối đa {PAGE_SIZE} mục mỗi trang.</p>
-    </main>
+    </section>
   );
 }

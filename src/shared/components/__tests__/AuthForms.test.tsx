@@ -39,6 +39,8 @@ function renderLogin(): void {
       <MemoryRouter initialEntries={["/login"]}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          {/* FE-38: regular users land on the Help Center home after login. */}
+          <Route path="/" element={<p>HOME-PAGE</p>} />
           <Route path="/dashboard" element={<p>DASHBOARD-PAGE</p>} />
           <Route path="/admin" element={<p>ADMIN-PAGE</p>} />
         </Routes>
@@ -62,7 +64,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("LoginPage (AuthForms)", () => {
-  it("submits the trimmed credentials and navigates to /dashboard", async () => {
+  it("submits the trimmed credentials and navigates to the Help Center home", async () => {
     loginTokensMock.mockResolvedValue(900);
     fetchMeMock.mockResolvedValue({ role: "user" });
     const user = userEvent.setup();
@@ -71,7 +73,7 @@ describe("LoginPage (AuthForms)", () => {
     await user.type(screen.getByLabelText("Email"), "  reader@example.test  ");
     await user.type(screen.getByLabelText("Mật khẩu"), "secret-pass");
     await user.click(screen.getByRole("button", { name: "Đăng nhập" }));
-    await screen.findByText("DASHBOARD-PAGE");
+    await screen.findByText("HOME-PAGE");
     expect(loginTokensMock).toHaveBeenCalledWith("reader@example.test", "secret-pass");
     expect(useWebAuthStore.getState().status).toBe("authed");
   });

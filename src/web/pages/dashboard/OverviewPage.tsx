@@ -37,6 +37,7 @@ import {
   fetchUsage,
 } from "@/web/services/webPortalService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
+import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
 import type { UsageItem } from "@/shared/types/analytics";
 
 function formatDuration(totalSeconds: number): string {
@@ -124,14 +125,23 @@ export function OverviewPage(): ReactNode {
           <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
           <p className="mt-1 text-sm text-muted-foreground">Tổng quan hoạt động đọc và AI của bạn.</p>
         </div>
-        <nav className="flex gap-3 text-sm">
-          {/* FE-37 (§2.6): post-login install case — hand the session to a
-              freshly installed extension without signing in again. */}
-          <Link to="/connect-extension" className="text-primary underline" data-rh-connect-link="">
-            Kết nối với extension
+        <nav className="flex flex-wrap gap-3 text-sm">
+          {/* FE-38: sub-page nav — the connect-extension card moved to the
+              Help Center home page (§3). */}
+          <Link to="/" className="text-primary underline" data-rh-home-link="">
+            Trang chủ
           </Link>
-          <Link to="/dashboard/history" className="text-primary underline">
-            Lịch sử đọc
+          <Link to="/conversations" className="text-primary underline">
+            Hội thoại
+          </Link>
+          <Link to="/quiz" className="text-primary underline">
+            Quiz
+          </Link>
+          <Link to="/settings" className="text-primary underline">
+            Cài đặt
+          </Link>
+          <Link to="/preferences" className="text-primary underline">
+            Hệ thống
           </Link>
           <Link to="/highlights" className="text-primary underline">
             Highlights
@@ -305,6 +315,12 @@ export function OverviewPage(): ReactNode {
           </div>
         )}
       </section>
+
+      {/* FE-38 (§4.2): the browsing-history table merged into the dashboard
+          (the standalone /dashboard/history route redirects here). */}
+      <div className="mt-8">
+        <HistoryPanel />
+      </div>
 
       <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label="Dữ liệu và quyền riêng tư">
         <h2 className="text-sm font-semibold text-foreground">Dữ liệu của bạn</h2>

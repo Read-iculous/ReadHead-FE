@@ -1,0 +1,338 @@
+/**
+ * BYOK vault section (§4.3, FE-38) — keys are fetched SEPARATELY from
+ * `/api-keys` (never part of /sync). Save validates ATOMICALLY on the BE
+ * (`400 KEY_VALIDATION_FAILED` keeps the old key and the form values);
+ * `502 UPSTREAM_AI_ERROR` is "temporarily unreachable" — the key is NOT
+ * marked invalid. The "Test Key" button probes via `POST /api-keys/test`
+ * without saving anything (BE-34). Stale keys (`last_validated_at` null or
+ * older than 30 days) get a badge + Re-validate action. Deleting the default
+ * provider warns that the default resets to "None" (streams then fail
+ * `400 NO_ACTIVE_API_KEY`).
+ */
+import { useState, type FormEvent, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
+import { Skeleton } from "@/shared/components/feedback/skeleton";
+import { toast } from "@/shared/components/ui/use-toast";
+import { ApiError } from "@/shared/services/apiClient";
+import type { Provider } from "@/shared/types/api";
+import type { ApiKeyMeta } from "@/shared/types/settings";
+import {
+  createApiKey,
+  deleteApiKey,
+  fetchApiKeys,
+  testApiKey,
+  validateApiKey,
+} from "@/web/services/webPortalService";
+
+/** FE-26/§4.3 — the three built-in providers + custom (BE-35). */
+const PROVIDERS: Array<{ value: Provider; label: string }> = [
+  { value: "gemini", label: "Google Gemini" },
+  { value: "openai", label: "OpenAI" },
+  { value: "claude", label: "Anthropic Claude" },
+  { value: "custom", label: "Custom (OpenAI-compatible)" },
+];
+
+const STALE_DAYS = 30;
+
+export function isStaleKey(meta: ApiKeyMeta): boolean {
+  if (!meta.last_validated_at) return true;
+  const ageDays = (Date.now() - new Date(meta.last_validated_at).getTime()) / 86_400_000;
+  return ageDays > STALE_DAYS;
+}
+
+function providerLabel(provider: string): string {
+  return PROVIDERS.find((p) => p.value === provider)?.label ?? provider;
+}
+
+export function ByokSection(): ReactNode {
+  const queryClient = useQueryClient();
+  const keysQuery = useQuery({ queryKey: ["web", "api-keys"], queryFn: fetchApiKeys });
+
+  // Add-key form state — values are KEPT on failure (inline error below).
+  const [provider, setProvider] = useState<Provider>("gemini");
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [makeActive, setMakeActive] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [testNote, setTestNote] = useState<string | null>(null);
+  const [confirmOverwrite, setConfirmOverwrite] = useState<null | (() => void)>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ApiKeyMeta | null>(null);
+
+  const invalidate = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ["web", "api-keys"] });
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      createApiKey({
+        provider,
+        api_key: apiKey,
+        base_url: provider === "custom" ? baseUrl.trim() || undefined : undefined,
+        model: model.trim() || undefined,
+        set_active: makeActive,
+      }),
+    onSuccess: () => {
+      setApiKey("");
+      setBaseUrl("");
+      setModel("");
+      setFormError(null);
+      invalidate();
+      toast({ title: "Đã lưu API key", description: "Key đã được xác thực và lưu vào vault." });
+    },
+    onError: (error) => {
+      // 400 KEY_VALIDATION_FAILED → inline, form values preserved; the OLD
+      // key stays in the vault (atomic replace on the BE).
+      if (error instanceof ApiError && error.status === 400 && error.code === "KEY_VALIDATION_FAILED") {
+        setFormError("Key không hợp lệ — nhà cung cấp từ chối xác thực. Giá trị cũ vẫn còn nguyên.");
+        return;
+      }
+      if (error instanceof ApiError && error.status === 502) {
+        setFormError("Nhà cung cấp tạm thời không truy cập được. Thử lại sau — key chưa bị đánh dấu sai.");
+        return;
+      }
+      setFormError(error instanceof ApiError ? error.code : "Không lưu được key.");
+    },
+  });
+
+  const probe = useMutation({
+    mutationFn: () =>
+      testApiKey({
+        provider,
+        api_key: apiKey,
+        base_url: provider === "custom" ? baseUrl.trim() || undefined : undefined,
+        model: model.trim() || undefined,
+      }),
+    onSuccess: (result) => {
+      setTestNote(result.valid ? `Key hợp lệ: ${result.message}` : `Key chưa đạt: ${result.message}`);
+    },
+    onError: (error) => {
+      setTestNote(
+        error instanceof ApiError && error.status === 502
+          ? "Nhà cung cấp tạm thời không truy cập được."
+          : "Không probe được key.",
+      );
+    },
+  });
+
+  const revalidate = useMutation({
+    mutationFn: (meta: ApiKeyMeta) => validateApiKey(meta.provider as Provider),
+    onSuccess: () => {
+      invalidate();
+      toast({ title: "Đã xác thực lại key" });
+    },
+    onError: () => toast({ title: "Không xác thực lại được key", variant: "destructive" }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (meta: ApiKeyMeta) => deleteApiKey(meta.provider as Provider),
+    onSuccess: () => {
+      setConfirmDelete(null);
+      invalidate();
+      toast({ title: "Đã xóa key", description: "Nếu đây là provider mặc định, default sẽ về \"None\"." });
+    },
+    onError: () => toast({ title: "Không xóa được key", variant: "destructive" }),
+  });
+
+  function onSubmit(event: FormEvent): void {
+    event.preventDefault();
+    setFormError(null);
+    setTestNote(null);
+    if (!apiKey.trim()) {
+      setFormError("Nhập API key.");
+      return;
+    }
+    if (provider === "custom" && !baseUrl.trim()) {
+      setFormError("Provider custom bắt buộc có Base URL (endpoint OpenAI-compatible).");
+      return;
+    }
+    // Overwrite confirm: a key for this provider already exists.
+    const existing = keysQuery.data?.find((meta) => meta.provider === provider);
+    const run = (): void => {
+      setConfirmOverwrite(null);
+      save.mutate();
+    };
+    if (existing) setConfirmOverwrite(run);
+    else run();
+  }
+
+  if (keysQuery.isLoading) {
+    return (
+      <section className="space-y-3" aria-label="API keys">
+        <Skeleton className="h-6 w-52" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </section>
+    );
+  }
+
+  const keys = keysQuery.data ?? [];
+
+  return (
+    <section className="space-y-4" aria-label="API keys" data-rh-byok>
+      <div>
+        <h3 className="text-base font-semibold">API keys (BYOK)</h3>
+        <p className="text-xs text-muted-foreground">
+          Key được mã hóa trên backend, không bao giờ hiển thị lại đầy đủ.
+        </p>
+      </div>
+
+      {/* Saved keys */}
+      {keys.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Chưa có key nào. Thêm key để bật các tính năng AI.</p>
+      ) : (
+        <ul className="space-y-2">
+          {keys.map((meta) => (
+            <li
+              key={meta.id}
+              className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm"
+              data-rh-key-row={meta.provider}
+            >
+              <span className="font-medium">{providerLabel(meta.provider)}</span>
+              <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{meta.key_hint}</code>
+              {meta.is_active ? <Badge>Đang dùng</Badge> : null}
+              {meta.base_url ? <span className="text-xs text-muted-foreground">{meta.base_url}</span> : null}
+              {isStaleKey(meta) ? (
+                <>
+                  <Badge variant="outline">Chưa xác thực gần đây</Badge>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={revalidate.isPending}
+                    onClick={() => revalidate.mutate(meta)}
+                  >
+                    Xác thực lại
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="ml-auto text-destructive"
+                onClick={() => setConfirmDelete(meta)}
+              >
+                Xóa
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Add / replace key */}
+      <form className="space-y-3 rounded-md border p-4" onSubmit={onSubmit} noValidate>
+        <h4 className="text-sm font-semibold">Thêm key</h4>
+        <label className="block text-sm">
+          Nhà cung cấp
+          <select
+            className="mt-1 w-full rounded-md border bg-background p-2"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as Provider)}
+          >
+            {PROVIDERS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm">
+          API key
+          <input
+            type="password"
+            className="mt-1 w-full rounded-md border bg-background p-2"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            autoComplete="off"
+          />
+        </label>
+        {provider === "custom" ? (
+          <label className="block text-sm">
+            Base URL (bắt buộc với custom)
+            <input
+              type="url"
+              placeholder="https://…/v1"
+              className="mt-1 w-full rounded-md border bg-background p-2"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+          </label>
+        ) : null}
+        <label className="block text-sm">
+          Model (tùy chọn)
+          <input
+            type="text"
+            className="mt-1 w-full rounded-md border bg-background p-2"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={makeActive} onChange={(e) => setMakeActive(e.target.checked)} />
+          Đặt làm key mặc định
+        </label>
+        {formError ? (
+          <p className="text-sm text-destructive" role="alert">
+            {formError}
+          </p>
+        ) : null}
+        {testNote ? <p className="text-xs text-muted-foreground">{testNote}</p> : null}
+        <div className="flex gap-2">
+          <Button type="submit" disabled={save.isPending}>
+            {save.isPending ? "Đang xác thực…" : "Lưu key"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={probe.isPending || !apiKey.trim()}
+            onClick={() => probe.mutate()}
+          >
+            {probe.isPending ? "Đang kiểm tra…" : "Test Key"}
+          </Button>
+        </div>
+      </form>
+
+      {/* Overwrite confirm */}
+      <Dialog open={confirmOverwrite !== null} onOpenChange={(open) => !open && setConfirmOverwrite(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Ghi đè key hiện có?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Đã có key cho nhà cung cấp này. Lưu key mới sẽ thay thế key cũ (atomic — giữ key cũ nếu xác thực thất bại).
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmOverwrite(null)}>
+              Hủy
+            </Button>
+            <Button onClick={() => confirmOverwrite?.()}>Ghi đè</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirm — warn when the provider is the active/default one */}
+      <Dialog open={confirmDelete !== null} onOpenChange={(open) => !open && setConfirmDelete(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Xóa key {confirmDelete ? providerLabel(confirmDelete.provider) : ""}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {confirmDelete?.is_active
+              ? "Đây là provider mặc định — sau khi xóa, mặc định về \"None\" và các tính năng AI sẽ báo thiếu key cho đến khi thêm key mới."
+              : "Key sẽ bị xóa khỏi vault."}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDelete(null)}>
+              Hủy
+            </Button>
+            <Button variant="destructive" onClick={() => confirmDelete && remove.mutate(confirmDelete)}>
+              Xóa key
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}

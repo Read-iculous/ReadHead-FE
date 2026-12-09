@@ -80,6 +80,8 @@
 
 ## 3. Trang chủ (= Help Center, `/`)
 
+> **ĐÃ TRIỂN KHAI (FE-38, 2026-12-09)**: route `/` thật sau khi login (user thường; admin → `/admin`). Thẻ hướng dẫn dựng từ docs bundle FE-22 (offline), search + empty state, drift banner MAJOR-only, card "Kết nối với extension" (chỉ phát token khi bấm nút). Public `/docs` giữ nguyên cho deep-link.
+
 - Sau login, user thường redirect về đây; **admin redirect về `/admin`** (§5).
 - **Hướng dẫn chi tiết từng tính năng**: giải thích từng tính năng của ReadHead (bubble 5 action, highlight, hint chips, chat 2 chế độ, quiz, gaze, dwell…), mỗi mục có hướng dẫn từng bước + ảnh chụp.
 - **Hướng dẫn config**: cài đặt extension (load unpacked / CWS), BYOK setup (lấy key Google AI Studio / OpenAI Platform / Anthropic Console + validate), kết nối extension ↔ portal (handoff §2.6), privacy/blacklist.
@@ -91,6 +93,8 @@
 ---
 
 ## 4. Trang cá nhân — 7 sub-page
+
+> **ĐÃ TRIỂN KHAI (FE-38, 2026-12-09)**: cả 7 route thật — `/account` (FE-20 giữ nguyên), `/dashboard` (+ HistoryPanel gộp vào), `/settings` full rebuild (BYOK vault + toàn bộ nhóm §4.3 trừ nhóm Quyền truy cập interactive = FE-39; Privacy Center riêng), `/preferences` (theme + ui_language), `/highlights` (FE-20), `/conversations`, `/quiz`. PATCH settings kèm `version` + 409 resolve-dialog; hydration gate skeleton mọi control.
 
 Navigation: sidebar/vertical tabs; URL dạng `/account`, `/dashboard`, `/settings`, `/preferences`, `/highlights`, `/conversations`, `/quiz` (đề xuất; tên route chi tiết chốt khi build).
 

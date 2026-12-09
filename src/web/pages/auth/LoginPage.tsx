@@ -45,7 +45,9 @@ export function LoginPage(): ReactNode {
       }
       const admin = useWebAuthStore.getState().user?.role === "admin";
       const redirect = safeInternalRedirect(searchParams.get("redirect"));
-      navigate(admin && !redirect ? "/admin" : (redirect ?? "/dashboard"), { replace: true });
+      // FE-38 (§3/§5): regular users land on the Help Center home; admins go
+      // straight to the admin portal.
+      navigate(admin && !redirect ? "/admin" : (redirect ?? "/"), { replace: true });
     } catch (error) {
       const view = toApiErrorView(error);
       if (view.code === "VALIDATION_ERROR") {

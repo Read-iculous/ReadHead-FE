@@ -1,27 +1,31 @@
 /**
- * Web portal router (FE-20, Spec v2 route map — ui/web-dashboard.md §7).
- * FE-38 consolidates the full 7-sub-page portal on top of this structure;
- * the FE-20 logic pages land at their Spec v2 paths directly:
+ * Web portal router (FE-38, Spec v2 route map — ui/web-dashboard.md §7):
  *   public: /register /login /forgot-password /reset-password /verify-email
  *           /goodbye /connect-extension (FE-37)
- *   user:   /account /dashboard /settings /preferences /highlights
- *           /conversations /quiz
- *   admin:  /admin (FE-21 fills the pages; the guard ships here)
+ *   user:   / (= Help Center home, §3) /account /dashboard /settings
+ *           /preferences /highlights /conversations /quiz
+ *   admin:  /admin (FE-21 pages)
+ * The old standalone `/dashboard/history` and the docs-only home redirect
+ * into their FE-38 counterparts.
  */
 import { Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./guards/RequireAuth";
 import { RequireAdmin } from "./guards/RequireAdmin";
 import { LoginPage } from "./pages/auth/LoginPage";
+import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ConnectExtensionPage } from "./pages/auth/ConnectExtensionPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { GoodbyePage } from "./pages/GoodbyePage";
+import { HomePage } from "./pages/home/HomePage";
 import { OverviewPage } from "./pages/dashboard/OverviewPage";
-import { HistoryPage } from "./pages/dashboard/HistoryPage";
 import { HighlightsPage } from "./pages/dashboard/HighlightsPage";
 import { AccountSettingsPage } from "./pages/account/AccountSettingsPage";
-import { SettingsPage } from "./pages/dashboard/SettingsPage";
+import { SettingsPage } from "./pages/settings/SettingsPage";
+import { PreferencesPage } from "./pages/settings/PreferencesPage";
+import { ConversationsPage } from "./pages/conversations/ConversationsPage";
+import { QuizPage } from "./pages/quiz/QuizPage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { AdminLayout } from "./pages/admin/AdminLayout";
 import { TelemetryDashboard } from "./pages/admin/TelemetryDashboard";
@@ -39,7 +43,7 @@ export function WebRouter() {
     <Routes>
       {/* Public auth flow (§2) */}
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<PlaceholderPage title="Đăng ký" note="FE-38/FE-37" />} />
+      <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
@@ -49,7 +53,8 @@ export function WebRouter() {
         element={<ConnectExtensionPage />}
       />
 
-      {/* Public static docs (FE-22) — no auth, zero backend dependency */}
+      {/* Public static docs (FE-22) — no auth, zero backend dependency; the
+          Help Center home (§3) links into these articles. */}
       <Route path="/docs" element={<DocsLayout />}>
         <Route index element={<DocsIndexPage />} />
         <Route path="installation" element={<InstallationGuide />} />
@@ -58,7 +63,15 @@ export function WebRouter() {
         <Route path="troubleshooting" element={<TroubleshootingPage />} />
       </Route>
 
-      {/* Authenticated portal (§4) */}
+      {/* Authenticated portal (§3/§4) — Trang chủ = Help Center */}
+      <Route
+        path="/"
+        element={
+          <RequireAuth>
+            <HomePage />
+          </RequireAuth>
+        }
+      />
       <Route
         path="/account"
         element={
@@ -75,11 +88,21 @@ export function WebRouter() {
           </RequireAuth>
         }
       />
+      {/* FE-38: history merged into the dashboard (§4.2). */}
+      <Route path="/dashboard/history" element={<Navigate to="/dashboard" replace />} />
       <Route
-        path="/dashboard/history"
+        path="/settings"
         element={
           <RequireAuth>
-            <HistoryPage />
+            <SettingsPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/preferences"
+        element={
+          <RequireAuth>
+            <PreferencesPage />
           </RequireAuth>
         }
       />
@@ -92,26 +115,21 @@ export function WebRouter() {
         }
       />
       <Route
-        path="/settings"
+        path="/conversations"
         element={
           <RequireAuth>
-            <SettingsPage />
+            <ConversationsPage />
           </RequireAuth>
         }
       />
       <Route
-        path="/preferences"
-        element={<RequireAuth><PlaceholderPage title="Cài đặt hệ thống" note="FE-38 (theme + ngôn ngữ UI)" /></RequireAuth>}
-      />
-      <Route
-        path="/conversations"
-        element={<RequireAuth><PlaceholderPage title="Quản lý Conversations" note="FE-27" /></RequireAuth>}
-      />
-      <Route
         path="/quiz"
-        element={<RequireAuth><PlaceholderPage title="Quản lý Quiz" note="FE-26" /></RequireAuth>}
+        element={
+          <RequireAuth>
+            <QuizPage />
+          </RequireAuth>
+        }
       />
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
 
       {/* Admin (§5) — RequireAuth (boot splash) THEN RequireAdmin + shared layout (FE-21 pages) */}
       <Route

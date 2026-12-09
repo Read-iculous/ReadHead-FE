@@ -20,6 +20,9 @@ interface VerifyResponse {
 export function VerifyEmailPage(): ReactNode {
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token");
+  // Register success (FE-38 §2.1) deep-links here with the address so the
+  // pending view can name the inbox to check; resend then targets it.
+  const email = searchParams.get("email") ?? "";
 
   const [state, setState] = useState<"verifying" | "ok" | "failed" | "pending">(
     token ? "verifying" : "pending",
@@ -50,7 +53,11 @@ export function VerifyEmailPage(): ReactNode {
     if (resends >= RESEND_LIMIT) return;
     setResendNote(null);
     try {
-      await apiEnvelope("/auth/verify-email/resend", { method: "POST", public: true, json: {} });
+      await apiEnvelope("/auth/verify-email/resend", {
+        method: "POST",
+        public: true,
+        json: email ? { email } : {},
+      });
       setResends((n) => n + 1);
       setResendNote("Đã gửi lại email xác thực (nếu tài khoản tồn tại).");
     } catch (error) {
@@ -76,7 +83,9 @@ export function VerifyEmailPage(): ReactNode {
           <p className="mt-2 text-sm text-muted-foreground">
             {state === "failed"
               ? "Liên kết xác thực không hợp lệ hoặc đã hết hạn."
-              : "Chúng tôi đã gửi một email xác thực. Nhấp vào liên kết trong email để kích hoạt tài khoản."}
+              : email
+                ? `Chúng tôi đã gửi một email xác thực tới ${email}. Nhấp vào liên kết trong email để kích hoạt tài khoản.`
+                : "Chúng tôi đã gửi một email xác thực. Nhấp vào liên kết trong email để kích hoạt tài khoản."}
           </p>
           {banner ? (
             <div className="mt-4 w-full">

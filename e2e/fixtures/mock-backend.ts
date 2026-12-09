@@ -40,7 +40,15 @@ export const FIXTURE_SETTINGS = {
   target_language: "vi",
   ui_language: "vi",
   explanation_level: "standard",
-  accessibility_profile: "none",
+  // FE-38 §4.3: the REAL accessibility-profile object (the old "none" string
+  // predates the settings sub-page).
+  accessibility_profile: {
+    dyslexia_font: false,
+    font_size_delta: 0,
+    line_spacing: 1,
+    bionic_reading: false,
+    high_contrast: false,
+  },
   proactive_assistance_enabled: true,
   proactive_sensitivity: "medium",
   data_protection_mode: false,
@@ -48,7 +56,9 @@ export const FIXTURE_SETTINGS = {
   personalization_consent: true,
   persona: "general",
   dwell_tracking_enabled: true,
+  auto_quiz_enabled: false,
   gaze_assist_enabled: false,
+  presentation_mode: "bubble",
   blacklisted_domains: [],
   version: 5,
   updated_at: "2026-12-08T00:00:00.000Z",
