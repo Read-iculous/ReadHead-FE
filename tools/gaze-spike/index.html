@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<title>ReadHead GZ-001 — Gaze demo (MediaPipe + iris heuristic)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #101014; color: #e8e8ee; display: flex; min-height: 100vh; }
+  aside { width: 320px; padding: 16px 18px; border-right: 1px solid #2a2a33; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; position: relative; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .sub { font-size: 11px; color: #9a9aa6; margin-bottom: 14px; line-height: 1.5; }
+  .stat { display: flex; justify-content: space-between; font-size: 12px; padding: 5px 0; border-bottom: 1px dashed #2a2a33; }
+  .stat b { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; background: #2a2a33; }
+  .badge.ok { background: #14532d; color: #86efac; }
+  .badge.warn { background: #713f12; color: #fde68a; }
+  .badge.err { background: #7f1d1d; color: #fecaca; }
+  button { padding: 8px 12px; border-radius: 8px; border: 1px solid #3a3a44; background: #1c1c22; color: #e8e8ee; font-size: 12px; cursor: pointer; width: 100%; margin-top: 10px; }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  .note { font-size: 10.5px; color: #7a7a86; margin-top: 14px; line-height: 1.55; }
+  #stage { position: relative; max-width: 960px; width: 100%; }
+  video, canvas.overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  video { position: relative; width: 100%; border-radius: 12px; border: 1px solid #2a2a33; }
+  canvas.overlay { pointer-events: none; }
+  #gazebox { position: absolute; top: 14px; right: 14px; width: 180px; height: 120px; border: 1px solid #3a3a44; border-radius: 10px; background: rgba(16,16,20,0.72); }
+  #dot { position: absolute; width: 14px; height: 14px; border-radius: 999px; background: #38bdf8; box-shadow: 0 0 12px #38bdf8; transform: translate(-50%, -50%); left: 50%; top: 50%; transition: left 60ms linear, top 60ms linear; }
+  #gazebox label { position: absolute; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 9px; color: #9a9aa6; }
+  #errbox { display: none; margin-top: 12px; padding: 10px; border-radius: 8px; background: #7f1d1d; color: #fecaca; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <aside>
+    <h1>GZ-001 — Gaze demo <span id="status" class="badge">đang tải model…</span></h1>
+    <p class="sub">
+      Demo test tay cho pipeline gaze của ReadHead (ADR-18). Webcam chạy
+      <b>hoàn toàn cục bộ</b> — không có ảnh hay frame nào rời khỏi máy.
+    </p>
+    <div class="stat"><span>Trạng thái</span><b id="st-face">chưa thấy mặt</b></div>
+    <div class="stat"><span>FPS inference</span><b id="st-fps">—</b></div>
+    <div class="stat"><span>Thời lượng/bước</span><b id="st-ms">—</b></div>
+    <div class="stat"><span>Head yaw / pitch / roll</span><b id="st-head">—</b></div>
+    <div class="stat"><span>Iris offset H / V</span><b id="st-iris">—</b></div>
+    <button id="btn-start" disabled>▶ Bật camera</button>
+    <button id="btn-center" disabled>Tạm căn giữa (đặt điểm nhìn hiện tại = 0,0)</button>
+    <button id="btn-stop" disabled>⏹ Dừng</button>
+    <div id="errbox"></div>
+    <p class="note">
+      <b>Giới hạn demo:</b> điểm xanh di chuyển theo <i>offset iris trong lòng mắt</i>
+      (heuristic, chưa calibration thật) — chỉ để cảm nhận ánh sáng, góc quay, đeo kính.
+      Model CNN thật (GazeMap → ONNX, sai số ~1.9cm sau calibration 13 điểm) thuộc GZ-001.
+      <br><br>Cần Internet lần đầu (tải MediaPipe WASM + model từ CDN).
+    </p>
+  </aside>
+  <main>
+    <div id="stage">
+      <video id="cam" playsinline muted width="960" height="720"></video>
+      <canvas id="overlay" class="overlay"></canvas>
+      <div id="gazebox"><div id="dot"></div><label>điểm nhìn (demo)</label></div>
+    </div>
+  </main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const status = $("status");
+const errbox = $("errbox");
+
+const CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+// Landmark indices (MediaPipe FaceMesh topology).
+const L = { iris: 468, outer: 33, inner: 133, top: 159, bottom: 145 };
+const R = { iris: 473, outer: 263, inner: 362, top: 386, bottom: 374 };
+
+let landmarker = null;
+let running = false;
+let lastVideoTime = -1;
+let fpsWindow = [];
+const smooth = { h: 0, v: 0, ready: false };
+const neutral = { h: 0, v: 0, set: false };
+const EMA = 0.25;
+
+function setBadge(kind, text) {
+  status.className = "badge " + kind;
+  status.textContent = text;
+}
+function fail(message) {
+  errbox.style.display = "block";
+  errbox.textContent = String(message);
+  setBadge("err", "lỗi");
+  $("btn-start").disabled = false;
+}
+
+async function loadModel() {
+  try {
+    setBadge("", "đang tải model…");
+    const vision = await import(`${CDN}/vision_bundle.mjs`);
+    const fileset = await vision.FilesetResolver.forVisionTasks(`${CDN}/wasm`);
+    const make = (delegate) =>
+      vision.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        runningMode: "VIDEO",
+        numFaces: 1,
+        outputFacialTransformationMatrixes: true,
+        outputFaceBlendshapes: false,
+      });
+    try {
+      landmarker = await make("GPU");
+    } catch {
+      landmarker = await make("CPU"); // headless / no-WebGPU fallback
+    }
+    setBadge("ok", "model sẵn sàng");
+    $("btn-start").disabled = false;
+  } catch (error) {
+    fail(`Không tải được MediaPipe/model từ CDN: ${error?.message ?? error}`);
+  }
+}
+
+async function startCamera() {
+  try {
+    $("btn-start").disabled = true;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 960, height: 720, facingMode: "user" },
+      audio: false,
+    });
+    const video = $("cam");
+    video.srcObject = stream;
+    await video.play();
+    $("btn-center").disabled = false;
+    $("btn-stop").disabled = false;
+    running = true;
+    loop();
+  } catch (error) {
+    fail(`Không mở được camera: ${error?.message ?? error}`);
+  }
+}
+
+function stopCamera() {
+  running = false;
+  const stream = $("cam").srcObject;
+  stream?.getTracks().forEach((track) => track.stop());
+  $("cam").srcObject = null;
+  $("btn-start").disabled = false;
+  $("btn-center").disabled = true;
+  $("btn-stop").disabled = true;
+  $("st-face").textContent = "chưa thấy mặt";
+  setBadge("ok", "model sẵn sàng");
+}
+
+function headEuler(matrix) {
+  // Matrix data is column-major; extract yaw/pitch/roll in degrees.
+  const m = matrix.data;
+  const r00 = m[0], r10 = m[1], r20 = m[2], r21 = m[6], r22 = m[10];
+  const pitch = Math.atan2(-r21, r22);
+  const yaw = Math.atan2(r20, Math.hypot(r00, r10));
+  const roll = Math.atan2(r10, r00);
+  const deg = (rad) => Math.round((rad * 180) / Math.PI);
+  return [deg(yaw), deg(pitch), deg(roll)];
+}
+
+function irisOffsets(lm) {
+  const midX = (a, b) => (lm[a].x + lm[b].x) / 2;
+  const eye = (e) => {
+    const width = Math.abs(lm[e.outer].x - lm[e.inner].x);
+    const height = Math.abs(lm[e.bottom].y - lm[e.top].y);
+    if (width < 1e-6 || height < 1e-6) return null;
+    return {
+      h: (lm[e.iris].x - midX(e.outer, e.inner)) / width,
+      v: (lm[e.iris].y - (lm[e.top].y + lm[e.bottom].y) / 2) / height,
+    };
+  };
+  const l = eye(L);
+  const r = eye(R);
+  if (!l || !r) return null;
+  return { h: (l.h + r.h) / 2, v: (l.v + r.v) / 2 };
+}
+
+function drawOverlay(lm) {
+  const canvas = $("overlay");
+  const video = $("cam");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const e of [L, R]) {
+    const corners = [e.outer, e.inner, e.top, e.bottom];
+    ctx.strokeStyle = "rgba(56,189,248,0.9)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(lm[e.outer].x * canvas.width, lm[e.outer].y * canvas.height);
+    for (const i of corners.slice(1)) ctx.lineTo(lm[i].x * canvas.width, lm[i].y * canvas.height);
+    ctx.closePath();
+    ctx.stroke();
+    const iris = lm[e.iris];
+    ctx.fillStyle = "#f472b6";
+    ctx.beginPath();
+    ctx.arc(iris.x * canvas.width, iris.y * canvas.height, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function loop() {
+  if (!running) return;
+  const video = $("cam");
+  if (landmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const t0 = performance.now();
+    let result;
+    try {
+      result = landmarker.detectForVideo(video, t0);
+    } catch (error) {
+      fail(`Inference lỗi: ${error?.message ?? error}`);
+      stopCamera();
+      return;
+    }
+    const ms = performance.now() - t0;
+    fpsWindow.push(ms);
+    if (fpsWindow.length > 30) fpsWindow.shift();
+    const avgMs = fpsWindow.reduce((a, b) => a + b, 0) / fpsWindow.length;
+
+    const face = result.faceLandmarks?.[0];
+    if (face) {
+      $("st-face").textContent = "đang theo dõi";
+      drawOverlay(face);
+      const offsets = irisOffsets(face);
+      if (offsets) {
+        smooth.h = smooth.ready ? smooth.h + EMA * (offsets.h - smooth.h) : offsets.h;
+        smooth.v = smooth.ready ? smooth.v + EMA * (offsets.v - smooth.v) : offsets.v;
+        smooth.ready = true;
+        const relH = smooth.h - (neutral.set ? neutral.h : 0);
+        const relV = smooth.v - (neutral.set ? neutral.v : 0);
+        $("st-iris").textContent = `${relH >= 0 ? "+" : ""}${(relH * 100).toFixed(1)}% / ${relV >= 0 ? "+" : ""}${(relV * 100).toFixed(1)}%`;
+        const box = $("gazebox");
+        const dot = $("dot");
+        const gain = 900; // qualitative demo gain — NOT the calibrated CNN
+        dot.style.left = `${Math.min(96, Math.max(4, 50 + relH * gain))}%`;
+        dot.style.top = `${Math.min(92, Math.max(8, 50 + relV * gain))}%`;
+      }
+    } else {
+      $("st-face").textContent = "chưa thấy mặt";
+      smooth.ready = false;
+      const ctx = $("overlay").getContext("2d");
+      ctx.clearRect(0, 0, $("overlay").width, $("overlay").height);
+    }
+    if (result.facialTransformationMatrixes?.[0]) {
+      const [yaw, pitch, roll] = headEuler(result.facialTransformationMatrixes[0]);
+      $("st-head").textContent = `${yaw}° / ${pitch}° / ${roll}°`;
+    }
+    $("st-fps").textContent = (1000 / Math.max(avgMs, 1)).toFixed(1);
+    $("st-ms").textContent = `${avgMs.toFixed(1)} ms`;
+  }
+  requestAnimationFrame(loop);
+}
+
+$("btn-start").addEventListener("click", () => void startCamera());
+$("btn-stop").addEventListener("click", stopCamera);
+$("btn-center").addEventListener("click", () => {
+  if (!smooth.ready) return;
+  neutral.h = smooth.h;
+  neutral.v = smooth.v;
+  neutral.set = true;
+});
+
+loadModel();
+</script>
+</body>
+</html>

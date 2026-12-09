@@ -24,6 +24,7 @@
     "e2e:web": "npm run build:web && playwright test --config e2e/playwright.config.ts --project=web",
     "e2e:staging": "playwright test --config e2e/playwright.config.ts",
     "spike:pretext": "vite build --config vite.spike.config.ts && node scripts/spike-pretext.mjs",
+    "gaze:demo": "node tools/gaze-spike/server.mjs",
     "format": "prettier --write src *.ts *.js *.json",
     "format:check": "prettier --check src *.ts *.js *.json",
     "test:coverage": "vitest run --coverage",
