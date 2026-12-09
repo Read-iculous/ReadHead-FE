@@ -14,7 +14,7 @@
 import type { ApiErrorBody, ApiResult, ApiResponse } from "@/shared/types/api";
 import { API_ORIGIN, tunnelHeaders } from "./config";
 import { reportApiError } from "./errorTelemetry";
-import { currentIdentity, resolveApiOrigin, type Identity } from "./identity";
+import { currentIdentity, getIdentityStore, resolveApiOrigin, type Identity } from "./identity";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -183,7 +183,11 @@ async function request(
     if (identity && isSessionEndedError(error)) {
       // Session ended server-side: purge local identity so later requests fail
       // fast instead of acting as a stale profile (§12, no refresh exists here).
-      const { getIdentityStore } = await import("./identity");
+      // Static import — a dynamic import here let Vite's preload helper into
+      // the MV3 service-worker graph, whose error handler references `window`
+      // and crashed the worker with "window is not defined" (real-E2E bug,
+      // 2026-12-09). `identity.ts` imports only config + storageAdapter, so
+      // there is no import cycle.
       await getIdentityStore().clear();
     }
     throw error;
