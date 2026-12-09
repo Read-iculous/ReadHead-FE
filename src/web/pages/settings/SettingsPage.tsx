@@ -199,7 +199,10 @@ export function SettingsPage(): ReactNode {
       </Section>
 
       <Section title="AI & hỗ trợ">
-        <Row title="Persona" hint={PERSONAS.find((p) => p.value === settings.persona)?.hint}>
+        <Row
+          title="Hồ sơ hỗ trợ (Persona)"
+          hint={`${PERSONAS.find((p) => p.value === settings.persona)?.hint ?? ""} — áp dụng cho các yêu cầu AI tiếp theo (BE điều phối prompt từ settings đã sync), không áp dụng hồi tố.`}
+        >
           <select
             aria-label="Persona"
             className="w-44 rounded-md border bg-background p-2 text-sm"
