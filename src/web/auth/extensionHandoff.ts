@@ -10,9 +10,9 @@
  *     — available on the page because the manifest declares
  *     `externally_connectable` for this origin.
  *  2. Fallback: if the message cannot be delivered, navigate to
- *     `chrome-extension://<id>/handoff.html#…` (web-accessible, portal
- *     origin only) — the page reads the fragment, stores the session and
- *     closes the tab.
+ *     `chrome-extension://<id>/src/extension/handoff/index.html#…`
+ *     (web-accessible, portal origin only) — the page reads the fragment,
+ *     stores the session and closes the tab.
  *
  * Security (§2.6 caveat, mirrored in the UI copy): tokens travel through
  * first-party portal JS — acceptable because the handoff ONLY happens
@@ -94,7 +94,7 @@ export async function sendTokenHandoff(
 }
 
 /**
- * Fallback URL (§2.6): `chrome-extension://<id>/handoff.html#access=…&…`.
+ * Fallback URL (§2.6): `chrome-extension://<id>/src/extension/handoff/index.html#access=…&…`.
  * The fragment never reaches any server; the extension page consumes it and
  * closes the tab.
  */
@@ -107,7 +107,7 @@ export function buildHandoffFallbackUrl(
     refresh: payload.refresh_token,
     expires_in: String(payload.expires_in),
   }).toString();
-  return `chrome-extension://${extensionId}/handoff.html#${fragment}`;
+  return `chrome-extension://${extensionId}/src/extension/handoff/index.html#${fragment}`;
 }
 
 export interface HandoffAttemptResult {

@@ -5,7 +5,7 @@
  *    portal then HIDES the handoff UI — "extension chưa cài" scenario);
  *  - primary delivery: `chrome.runtime.sendMessage(EXTENSION_ID, …)` with
  *    the handoff payload, resolved by `{ ok: true }`;
- *  - fallback URL: `chrome-extension://<id>/handoff.html#access=…`;
+ *  - fallback URL: `chrome-extension://<id>/src/extension/handoff/index.html#access=…`;
  *  - full attempt outcomes for the login page (sent / fallback / null);
  *  - TOKENS ARE NEVER LOGGED.
  */
@@ -118,7 +118,11 @@ describe("buildHandoffFallbackUrl (§2.6 fallback)", () => {
       refresh_token: REFRESH,
       expires_in: 3600,
     });
-    expect(url.startsWith("chrome-extension://ext-9/handoff.html#")).toBe(true);
+    expect(
+      url.startsWith(
+        "chrome-extension://ext-9/src/extension/handoff/index.html#",
+      ),
+    ).toBe(true);
     const fragment = new URLSearchParams(url.split("#")[1]);
     expect(fragment.get("access")).toBe(ACCESS);
     expect(fragment.get("refresh")).toBe(REFRESH);
@@ -157,7 +161,9 @@ describe("attemptHandoffToExtension (login-page outcomes)", () => {
       const result = await attemptHandoffToExtension(500);
       expect(result?.outcome).toBe("fallback");
       if (result?.outcome === "fallback") {
-        expect(result.fallbackUrl).toContain("chrome-extension://ext-fallback/handoff.html#");
+        expect(result.fallbackUrl).toContain(
+          "chrome-extension://ext-fallback/src/extension/handoff/index.html#",
+        );
       }
     } finally {
       stop();

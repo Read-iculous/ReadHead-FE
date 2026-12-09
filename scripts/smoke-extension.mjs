@@ -90,6 +90,31 @@ try {
     await page.screenshot({ path: path.join(reportDir, `${surface}-scaffold.png`) });
     await page.close();
   }
+
+  // FE-37 fallback page: CRXJS copies WAR HTML verbatim, so this page depends
+  // on `scripts/patch-handoff.mjs` bundling `main.ts` → `main.js`. Regression
+  // guard: the page must EXECUTE (error branch renders its guidance text
+  // without a token fragment) — a blank body means the script never ran.
+  {
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    await page.goto(`chrome-extension://${extensionId}/src/extension/handoff/index.html`);
+    let ran = false;
+    try {
+      await page.waitForFunction(
+        () => (document.getElementById("root")?.textContent ?? "").length > 0,
+        undefined,
+        { timeout: 10_000 },
+      );
+      ran = true;
+    } catch {
+      ran = false;
+    }
+    const text = (await page.textContent("#root"))?.trim() ?? "";
+    check("handoff fallback page executes (script bundled, not raw TS)", ran && errors.length === 0, text.slice(0, 80) || "BLANK PAGE");
+    await page.close();
+  }
 } finally {
   await context.close();
 }

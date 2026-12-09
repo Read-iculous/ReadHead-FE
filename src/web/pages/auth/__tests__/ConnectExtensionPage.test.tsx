@@ -82,12 +82,12 @@ describe("ConnectExtensionPage", () => {
     });
   });
 
-  it("offers the handoff.html fallback when delivery fails", async () => {
+  it("offers the handoff page fallback when delivery fails", async () => {
     useWebAuthStore.setState({ status: "authed", user: null });
     handoffMock.detectExtension.mockResolvedValue("ext-2");
     handoffMock.sendTokenHandoff.mockResolvedValue(false);
     handoffMock.buildHandoffFallbackUrl.mockReturnValue(
-      "chrome-extension://ext-2/handoff.html#access=…",
+      "chrome-extension://ext-2/src/extension/handoff/index.html#access=…",
     );
     const assign = vi.fn();
     const originalLocation = window.location;
@@ -102,7 +102,7 @@ describe("ConnectExtensionPage", () => {
       fireEvent.click(button);
       await waitFor(() => expect(screen.getByText(/Cần một bước cuối cùng/)).toBeTruthy());
       fireEvent.click(screen.getByRole("button", { name: /Mở ReadHand để hoàn tất/ }));
-      await waitFor(() => expect(assign).toHaveBeenCalledWith("chrome-extension://ext-2/handoff.html#access=…"));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("chrome-extension://ext-2/src/extension/handoff/index.html#access=…"));
     } finally {
       Object.defineProperty(window, "location", {
         value: originalLocation,

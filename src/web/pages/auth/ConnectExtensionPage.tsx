@@ -6,7 +6,8 @@
  * token handoff to an installed extension:
  *  - extension detected  → primary `chrome.runtime.sendMessage` path;
  *    on delivery failure → fallback link to the web-accessible
- *    `chrome-extension://<id>/handoff.html#…` page (closes its tab).
+ *    `chrome-extension://<id>/src/extension/handoff/index.html#…` page
+ *    (closes its tab).
  *  - NOT detected        → install guidance; the token UI stays HIDDEN
  *    (Spec v2 scenario "extension chưa cài → portal ẩn handoff UI").
  *

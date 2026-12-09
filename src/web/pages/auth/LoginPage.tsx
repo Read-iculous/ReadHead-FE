@@ -37,7 +37,8 @@ export function LoginPage(): ReactNode {
       // FE-37 (§2.6): right after a successful sign-in, hand the token pair
       // to the extension. Best-effort + short timeout; a missing extension
       // stays SILENT (no handoff UI), a delivery failure with the extension
-      // present lands on the handoff.html fallback instead of the portal.
+      // present lands on the web-accessible handoff page instead of the
+      // portal (restricted to the portal origin in the manifest).
       const handoff = await attemptHandoffToExtension();
       if (handoff?.outcome === "fallback") {
         window.location.assign(handoff.fallbackUrl);

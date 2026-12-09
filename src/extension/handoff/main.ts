@@ -1,7 +1,7 @@
 /**
  * FE-37 handoff fallback page (Spec v2 §2.6).
  *
- * `chrome-extension://<id>/handoff.html#access=…&refresh=…&expires_in=…`
+ * `chrome-extension://<id>/src/extension/handoff/index.html#access=…&refresh=…&expires_in=…`
  * — opened ONLY by the Web Portal (manifest `web_accessible_resources`
  * restricts it to the portal origin) when `externally_connectable`
  * messaging could not be delivered. The page reads the fragment (it never
