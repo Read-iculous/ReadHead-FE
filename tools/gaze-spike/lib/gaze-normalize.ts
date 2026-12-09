@@ -304,19 +304,28 @@ export interface EyeEstimate {
   rot: Mat3;
 }
 
+export interface ModelInputs {
+  /** uint8 [2][36][60] — right eye then PRE-MIRRORED left eye. */
+  eyes: Uint8Array;
+  /** float [2][2] — (pitch, yaw), left yaw pre-negated. */
+  heads: Float32Array;
+  /** normalized-camera rotations, aligned with [right, left]. */
+  rots: [Mat3, Mat3];
+}
+
 /**
- * One frame -> both-eye estimates. `infer(eyes, heads)` runs the ONNX
- * ensemble: eyes uint8 [2][36][60] (right then pre-mirrored left),
- * heads float [2][2]. Mirrors GazeMap estimate_gaze exactly.
+ * Step 1 of estimate_gaze: normalize both eyes and pack the exact model
+ * inputs (mirroring + head-angle conventions included). Split from
+ * `estimatesFromAngles` so async runtimes (onnxruntime-web) can await
+ * inference between the two steps without duplicating conventions.
  */
-export function estimateGazePair(
+export function buildModelInputs(
   image: BgrImage,
   cameraMatrix: Mat3,
   headRotation: Mat3,
   rightCenter: Vec3,
   leftCenter: Vec3,
-  infer: (eyes: Uint8Array, heads: Float32Array) => Float32Array,
-): [EyeEstimate, EyeEstimate] {
+): ModelInputs {
   const centers: Array<["right" | "left", Vec3]> = [["right", rightCenter], ["left", leftCenter]];
   const eyes = new Uint8Array(2 * EYE_HEIGHT * EYE_WIDTH);
   const heads = new Float32Array(4);
@@ -337,9 +346,16 @@ export function estimateGazePair(
     rots.push(normalized.rot);
   });
 
-  const angles = infer(eyes, heads);
+  return { eyes, heads, rots: [rots[0], rots[1]] };
+}
 
-  const out = centers.map(([name], index) => {
+/**
+ * Step 2 of estimate_gaze: raw ensemble output angles -> per-eye estimates
+ * (un-mirrors the left-eye yaw and rotates the gaze vector into camera
+ * space). `angles` is the flattened [2][2] model output.
+ */
+export function estimatesFromAngles(angles: ArrayLike<number>, rots: [Mat3, Mat3]): [EyeEstimate, EyeEstimate] {
+  const out = (["right", "left"] as const).map((name, index) => {
     const raw: Vec2 = [angles[index * 2], angles[index * 2 + 1]];
     if (name === "left") raw[1] = -raw[1];
     const vector = anglesToVector(raw[0], raw[1]);
@@ -352,6 +368,24 @@ export function estimateGazePair(
     return { name, raw, gaze, rot };
   });
   return [out[0], out[1]];
+}
+
+/**
+ * One frame -> both-eye estimates. `infer(eyes, heads)` runs the ONNX
+ * ensemble synchronously on the inputs from `buildModelInputs`. For async
+ * runtimes call the two steps separately instead. Mirrors GazeMap
+ * estimate_gaze exactly.
+ */
+export function estimateGazePair(
+  image: BgrImage,
+  cameraMatrix: Mat3,
+  headRotation: Mat3,
+  rightCenter: Vec3,
+  leftCenter: Vec3,
+  infer: (eyes: Uint8Array, heads: Float32Array) => ArrayLike<number>,
+): [EyeEstimate, EyeEstimate] {
+  const { eyes, heads, rots } = buildModelInputs(image, cameraMatrix, headRotation, rightCenter, leftCenter);
+  return estimatesFromAngles(infer(eyes, heads), rots);
 }
 
 export function mirrorHorizontal(eye: Uint8Array, width: number, height: number): Uint8Array {

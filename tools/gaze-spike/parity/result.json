@@ -4,10 +4,10 @@
   "preprocessing": {
     "uint8_mae": 0.7888120370370371,
     "uint8_max": 172,
-    "ms_per_frame": 0.785
+    "ms_per_frame": 0.674
   },
   "inference": {
-    "ms_per_sample_both_eyes": 18.888
+    "ms_per_sample_both_eyes": 14.584
   },
   "end_to_end": {
     "angle_mae_deg": 0.1839,

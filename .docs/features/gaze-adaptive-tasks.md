@@ -1,6 +1,6 @@
 # Gaze-Adaptive Assistance — Phân rã Task
 
-> Đặc tả mẹ: [gaze-adaptive-assistance.md](gaze-adaptive-assistance.md). Trạng thái: **chưa triển khai**. Các task dùng dải ID mới `GZ` (không chiếm số FE-33+ để tránh xung đột với roadmap FE gốc). Thứ tự phụ thuộc: GZ-001 chặn mọi thứ; GZ-002/003 song song được sau khi 001 đạt; GZ-004 sau 002+003; GZ-005/006/007/008 sau 004.
+> Đặc tả mẹ: [gaze-adaptive-assistance.md](gaze-adaptive-assistance.md). Trạng thái: **GZ-001 GO ✅ (2026-12-09); bước demo model thật của GZ-002 ✅; GZ-002 engine + GZ-003..009 chưa triển khai**. Các task dùng dải ID mới `GZ` (không chiếm số FE-33+ để tránh xung đột với roadmap FE gốc). Thứ tự phụ thuộc: GZ-001 chặn mọi thứ; GZ-002/003 song song được sau khi 001 đạt; GZ-004 sau 002+003; GZ-005/006/007/008 sau 004.
 
 ## Roadmap
 
@@ -58,6 +58,12 @@ Giai đoạn 2 — Hỗ trợ thích ứng
 - **Xác nhận**:
   - Vitest: state machine transitions đầy đủ; throttle; chất lượng sample flags.
   - Chromium thật: bật 10 phút ổn định, CPU < 15% (i5), không rò rỉ memory (heap ổn định ±10%).
+- **Delivery note (2026-12-09) — bước demo model thật: DONE ✅ (engine offscreen vẫn mở)**:
+  - Trang demo `tools/gaze-spike/index.html` (`npm run gaze:demo`) giờ có 2 chế độ: iris-heuristic và **model CNN thật** — chạy đúng code đã parity (`lib/gaze-normalize.ts` được serve thẳng thành browser module qua esbuild, không bản sao lệch), inference qua `onnxruntime-web` WASM với ensemble ONNX 109MB.
+  - Head pose lấy từ MediaPipe `facialTransformationMatrixes`; tâm mắt 3D từ canonical eye-corner landmarks (33/133/362/263, chuẩn 90mm) transform qua matrix — đây là đường tích hợp extension sẽ dùng, chờ test tay xác nhận độ chính xác.
+  - **Self-test parity ngay trong browser: PASS, MAE 0.1675°** (20 mẫu committed, gate <1°) — chứng minh cả chuỗi browser (esbuild lib + ort-web WASM + ONNX) tái tạo đúng pipeline Python. `smoke-demo.mjs` kiểm headless toàn flow (MediaPipe → model → self-test → camera loop fake webcam, 0 page error).
+  - Công cụ tinh chỉnh cho test tay: slider FOV/khoảng cách/rộng màn hình/gain X-Y, nút "Căn giữa", 2 toggle lật X/Y gaze (nếu convention bị ngược), hiển thị pitch/yaw gaze + khoảng cách ước tính.
+  - **Còn lại của GZ-002**: offscreen document + state machine + GAZE_SAMPLE/STATE router + edge cases (camera bị chiếm, không face, lock, CPU guard) — chưa làm.
 
 ---
 
