@@ -71,4 +71,24 @@ describe("spaInterceptor (FE-08)", () => {
     // History still functional (original preserved).
     expect(() => originalPush({}, "", "/")).not.toThrow();
   });
+
+  it("requests the MAIN-world patch at install (bug #9) and honors its event", () => {
+    uninstall();
+    const requestMainWorldPatch = vi.fn();
+    uninstall = installSpaInterceptor({
+      onUrlChange: (url) => urlChanges.push(url),
+      debounceMs: 250,
+      requestMainWorldPatch,
+    });
+
+    // The main-world patch request goes out exactly once, at install.
+    expect(requestMainWorldPatch).toHaveBeenCalledTimes(1);
+
+    // The page world mirrors a pushState back as a DOM CustomEvent — that
+    // crosses the world boundary and must drive onUrlChange.
+    window.history.pushState({}, "", "/main-world-nav"); // patched world: fires once
+    document.dispatchEvent(new CustomEvent("readhead:spa-url")); // main-world mirror
+    vi.advanceTimersByTime(300);
+    expect(urlChanges).toEqual([window.location.origin + "/main-world-nav"]);
+  });
 });

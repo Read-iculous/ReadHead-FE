@@ -74,10 +74,31 @@ export function ModelSelector() {
   }, [authed]);
 
   const selected = useMemo(
-    () => MODEL_CATALOG.find((option) => option.provider === provider) ?? null,
-    [provider],
+    () =>
+      MODEL_CATALOG.find((option) => option.provider === provider && option.model === model) ?? {
+        // The active model may come from the BE default (settings.default_model)
+        // which is not in the static catalog — show it honestly instead of
+        // silently falling back to a (possibly retired) catalog entry.
+        provider,
+        model,
+        label: PROVIDER_LABEL[provider] ?? provider,
+      },
+    [provider, model],
   );
-  const missingKey = options !== null && selected !== null && !options.includes(selected);
+  // Merge the active model into the offered options ONLY when its provider
+  // already has an active key but the specific model string is outside the
+  // static catalog (e.g. a BE-seeded default_model). A provider WITHOUT a
+  // key keeps the FE-11 warning path — never silently offered here.
+  const selectOptions = useMemo(() => {
+    if (options === null) return null;
+    const providerOffered = options.some((option) => option.provider === provider);
+    if (providerOffered && !options.some((option) => option.model === model)) {
+      return [...options, { provider, model, label: PROVIDER_LABEL[provider] ?? provider }];
+    }
+    return options;
+  }, [options, provider, model]);
+  const missingKey =
+    selectOptions !== null && !selectOptions.some((option) => option.provider === selected.provider);
 
   if (!authed) {
     return (
@@ -93,7 +114,7 @@ export function ModelSelector() {
         <select
           aria-label="Chọn model AI"
           value={model}
-          disabled={options !== null && options.length === 0}
+          disabled={selectOptions !== null && selectOptions.length === 0}
           onChange={(event) => {
             const option = MODEL_CATALOG.find((entry) => entry.model === event.target.value);
             if (option) setModel(option.provider, option.model);
@@ -109,12 +130,12 @@ export function ModelSelector() {
             cursor: "pointer",
           }}
         >
-          {options === null ? (
+          {selectOptions === null ? (
             <option value={model}>Đang tải…</option>
-          ) : options.length === 0 ? (
+          ) : selectOptions.length === 0 ? (
             <option value={model}>Chưa có key nào</option>
           ) : (
-            options.map((option) => (
+            selectOptions.map((option) => (
               <option key={option.model} value={option.model}>
                 {option.label} · {option.model}
               </option>

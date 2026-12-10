@@ -16,6 +16,7 @@ import { currentIdentity } from "@/shared/services/identity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { setAccessibilityPrefs } from "@/shared/services/accessibilityPrefs";
 import { enqueue } from "@/shared/services/outboxQueue";
+import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 
 /** Thrown when a protected write happens without a session (Auth Gate). */
 export class AuthRequiredError extends Error {
@@ -23,6 +24,19 @@ export class AuthRequiredError extends Error {
     super(`Đăng nhập để ${operation}.`);
     this.name = "AuthRequiredError";
   }
+}
+
+/**
+ * FE-11/FE-18 mirror: every BE-confirmed settings record carries the
+ * account's default provider/model — the active-model store adopts it unless
+ * the reader already picked a model themselves (explicit choice wins there).
+ * Same pattern as the accessibility-profile mirror below.
+ */
+function mirrorDefaultModel(settings: Settings): void {
+  void useActiveModelStore.getState().adoptServerDefault(
+    settings.default_provider,
+    settings.default_model,
+  );
 }
 
 export interface SettingsState {
@@ -61,7 +75,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     }
     // Cache-first paint (instant boot AC), then server revalidation.
     const cached = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
-    if (cached && !get().settings) set({ settings: cached });
+    if (cached && !get().settings) {
+      set({ settings: cached });
+      mirrorDefaultModel(cached);
+    }
 
     set({ isLoading: true });
     try {
@@ -71,6 +88,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       // FE-09: mirror the server's accessibility profile into the local-first
       // prefs store so content scripts pick it up without any session/BE.
       await setAccessibilityPrefs(settings.accessibility_profile);
+      mirrorDefaultModel(settings);
     } catch (error) {
       // Keep serving the cache on network failure; surface for a banner.
       set({ error });
@@ -94,6 +112,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
       // FE-09: a successful PATCH is the BE-confirmed truth — mirror it.
       await setAccessibilityPrefs(settings.accessibility_profile);
+      mirrorDefaultModel(settings);
     } catch (error) {
       // FE-18 offline outbox: while offline the change is QUEUED as a sync
       // update mutation (version-aware push on reconnect) and applied
@@ -112,6 +131,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
         set({ settings: merged, error: null });
         await getStorageAdapter().set(STORAGE_KEYS.settings, merged);
         await setAccessibilityPrefs(merged.accessibility_profile);
+        mirrorDefaultModel(merged);
         return;
       }
       if (error instanceof ApiError && error.status === 409 && error.code === "SETTINGS_VERSION_CONFLICT") {
@@ -138,5 +158,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
     // FE-09: the pull delivered a BE-confirmed accessibility profile — mirror.
     await setAccessibilityPrefs(settings.accessibility_profile);
+    mirrorDefaultModel(settings);
   },
 }));

@@ -6,6 +6,12 @@
  * `hashchange`, and watches `document.title` via MutationObserver. URL
  * changes are debounced (250ms AC) and deduplicated; the uninstall returns
  * every hook to its original so HMR/teardown never leaks handlers.
+ *
+ * Worlds (bug #9, real-stack E2E 2026-12-10): the wrapper patch here lives
+ * in the content script's ISOLATED world and is invisible to the page, so
+ * the caller also requests the MAIN-world patch (SW `INJECT_SPA_PATCH` →
+ * `chrome.scripting`, MV3-compliant). The page mirrors navigations back as
+ * a "readhead:spa-url" CustomEvent, which this interceptor listens for.
  */
 
 export interface SpaInterceptorOptions {
@@ -13,6 +19,16 @@ export interface SpaInterceptorOptions {
   debounceMs?: number;
   doc?: Document;
   win?: Window;
+  /**
+   * Bug #9 (real-stack E2E 2026-12-10): the isolated-world wrapper patch
+   * above is INVISIBLE to the page, and MV3 blocks inline `<script>`
+   * injection (extension CSP). The caller supplies a main-world patch
+   * request (content → SW `INJECT_SPA_PATCH` → `chrome.scripting` `world:
+   * "MAIN"`) that mirrors navigations back as a "readhead:spa-url" DOM
+   * CustomEvent. Best-effort: hosts that block it still get popstate/
+   * hashchange/title coverage.
+   */
+  requestMainWorldPatch?: () => void;
 }
 
 export function installSpaInterceptor(options: SpaInterceptorOptions): () => void {
@@ -21,6 +37,7 @@ export function installSpaInterceptor(options: SpaInterceptorOptions): () => voi
     debounceMs = 250,
     doc = document,
     win = window,
+    requestMainWorldPatch,
   } = options;
 
   let lastUrl = win.location.href;
@@ -39,6 +56,8 @@ export function installSpaInterceptor(options: SpaInterceptorOptions): () => voi
     }, debounceMs);
   };
 
+  // Isolated-world patch: covers content-script-initiated navigations and the
+  // single-world test DOM.
   history.pushState = ((...args: Parameters<History["pushState"]>) => {
     const result = originalPush(...args);
     schedule();
@@ -49,6 +68,15 @@ export function installSpaInterceptor(options: SpaInterceptorOptions): () => voi
     schedule();
     return result;
   }) as History["replaceState"];
+
+  const onSpaEvent = (): void => schedule();
+  doc.addEventListener("readhead:spa-url", onSpaEvent, true);
+  // Ask for the MAIN-world history patch (see SpaInterceptorOptions).
+  try {
+    requestMainWorldPatch?.();
+  } catch {
+    // Never block the boot on the patch round-trip.
+  }
 
   win.addEventListener("popstate", schedule, true);
   win.addEventListener("hashchange", schedule, true);
@@ -64,6 +92,7 @@ export function installSpaInterceptor(options: SpaInterceptorOptions): () => voi
   return () => {
     clearTimeout(timer);
     observer.disconnect();
+    doc.removeEventListener("readhead:spa-url", onSpaEvent, true);
     win.removeEventListener("popstate", schedule, true);
     win.removeEventListener("hashchange", schedule, true);
     // Restore the pristine History methods (nested installs / HMR safe).

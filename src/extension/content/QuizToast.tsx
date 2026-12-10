@@ -88,6 +88,10 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
         right: "20px",
         bottom: "20px",
         zIndex: 2_147_483_000,
+        // The overlay host is pointer-events:none — the quiz options, submit
+        // and close buttons are interactive and must re-enable hit-testing
+        // (real-stack E2E 2026-12-10: answers/submit were unclickable).
+        pointerEvents: "auto",
         width: "min(380px, calc(100vw - 40px))",
         maxHeight: "min(520px, calc(100vh - 60px))",
         display: "flex",

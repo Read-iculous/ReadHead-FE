@@ -12,6 +12,7 @@ import { sendToTab } from "./messageBus";
 import type { MessageHandlers } from "./messageBus";
 import { handleReadingDwellTick } from "./readingHistoryRecorder";
 import { proxyApi } from "./apiProxy";
+import { spaMainWorldPatch } from "@/extension/content/spaMainWorldPatch";
 
 /** Schemes a content script can never be injected into. */
 export function isInjectableUrl(url: string | undefined): boolean {
@@ -146,6 +147,24 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
     },
     /** Content scripts cannot read their own tab id — echo sender.tab.id. */
     GET_TAB_INFO: async (_message, sender) => sender.tab?.id ?? null,
+    /**
+     * Bug #9 (real-stack E2E 2026-12-10): the SPA interceptor needs the
+     * PAGE's history patched, but content scripts are isolated-world (their
+     * patch is invisible to the page) and inline `<script>` injection
+     * violates the MV3 extension CSP. The browser-sanctioned route is a
+     * MAIN-world executeScript from the worker — CSP-exempt, same-origin
+     * host permissions already declared.
+     */
+    INJECT_SPA_PATCH: async (_message, sender) => {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined) throw new Error("INJECT_SPA_PATCH requires a tab sender");
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        world: "MAIN",
+        func: spaMainWorldPatch,
+      });
+      return true;
+    },
     /**
      * FE-29: content-side visible-dwell delta → the reading history
      * recorder (background-owned accumulation + fire-and-forget POST).

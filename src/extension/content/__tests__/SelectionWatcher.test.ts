@@ -199,6 +199,42 @@ describe("SelectionWatcher — selection detection (FE-07)", () => {
     watcher.dispose();
   });
 
+  it("mid-drag selectionchange never reports; mouseup does (bug #7: focus-steal killed drag-select)", () => {
+    const p = document.createElement("p");
+    p.textContent = "drag select a long passage of text";
+    document.body.appendChild(p);
+    const callback = vi.fn();
+    const watcher = new SelectionWatcher(callback);
+
+    // A drag: mousedown, growing selection, selectionchange storm mid-drag.
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    selectText(p, "drag select a long");
+    document.dispatchEvent(new Event("selectionchange"));
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(callback).not.toHaveBeenCalled(); // menu must NOT mount mid-drag
+
+    // mouseup ends the gesture — exactly one report, with the final text.
+    p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback.mock.calls[0][0].text).toBe("drag select a long");
+    watcher.dispose();
+  });
+
+  it("blur (drag ends outside the window) resets the drag gate", () => {
+    const p = document.createElement("p");
+    p.textContent = "selection after a stray blur still reports";
+    document.body.appendChild(p);
+    const callback = vi.fn();
+    const watcher = new SelectionWatcher(callback);
+
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    window.dispatchEvent(new Event("blur")); // drag left the window
+    selectText(p, "selection after");
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(callback).toHaveBeenCalledTimes(1);
+    watcher.dispose();
+  });
+
   it("dispose removes all listeners (no zombie handlers)", () => {
     const spy = vi.spyOn(document, "removeEventListener");
     const watcher = new SelectionWatcher(vi.fn());

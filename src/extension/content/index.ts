@@ -784,7 +784,12 @@ function bootSurfaces(): void {
   // FE-09: typography reverts immediately (stale anchors) and re-applies
   // after a 300ms DOM settle, so bionic never wraps around React's
   // mid-reconciliation nodes.
+  // Bug #9 (real-stack E2E 2026-12-10): the page's own history methods must
+  // be patched in the MAIN world — the isolated-world patch above is
+  // invisible to the page and inline <script> injection violates the MV3
+  // extension CSP. The worker injects the patch via chrome.scripting.
   installSpaInterceptor({
+    requestMainWorldPatch: () => void sendMessage({ type: "INJECT_SPA_PATCH" }).catch(() => undefined),
     onUrlChange: (url) => {
       menu?.dismiss();
       cachedExtraction = null;

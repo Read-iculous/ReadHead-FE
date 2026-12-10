@@ -89,7 +89,10 @@ export function mountChatBubbleSurface(options: {
   container.dataset.rhChatBubble = "";
   container.style.cssText =
     "position:fixed;right:20px;bottom:20px;z-index:2147482000;display:flex;" +
-    "align-items:flex-end;gap:0;font-family:system-ui,-apple-system,sans-serif;";
+    // The overlay host is pointer-events:none — the launcher button, iframe
+    // and collapse button are interactive and must re-enable hit-testing
+    // (real-stack E2E 2026-12-10: the in-page chat launcher never opened).
+    "align-items:flex-end;gap:0;font-family:system-ui,-apple-system,sans-serif;pointer-events:auto;";
   shadow.appendChild(container);
   const root: Root = createRoot(container);
 

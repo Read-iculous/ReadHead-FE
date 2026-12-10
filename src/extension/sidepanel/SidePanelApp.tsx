@@ -59,6 +59,45 @@ import {
 } from "@/shared/services/conversationUrlIndex";
 
 /**
+ * FE-06/FE-08: pull the active tab's article snapshot into the tab-context
+ * store so composer turns carry REAL page context (`runTurn`'s `pageContent`
+ * comes from `useTabContextStore.article`). The content script answers
+ * `EXTRACT_PAGE_CONTENT` with its cached-or-fresh extraction; protected or
+ * non-extractable pages clear the snapshot (the panel shows its guidance
+ * banner instead). A stale reply — the reader switched tabs mid-flight — is
+ * dropped by the `isCurrent` guard (per-tab isolation, AGENTS.md Rule 4).
+ */
+async function extractArticleIntoContext(tabId: number, isCurrent: () => boolean): Promise<void> {
+  try {
+    // The bus wraps every handler reply in the Result envelope: the value is
+    // the content script's ExtractionOutcome.
+    const envelope = (await chrome.tabs.sendMessage(tabId, {
+      type: "EXTRACT_PAGE_CONTENT",
+    })) as
+      | {
+          ok: true;
+          value: { ok: true; article: { textContent: string } } | { ok: false; reason: string };
+        }
+      | { ok: false; error: string }
+      | undefined;
+    if (!isCurrent()) return;
+    const outcome = envelope?.ok === true ? envelope.value : undefined;
+    if (outcome?.ok && outcome.article.textContent) {
+      void useTabContextStore.getState().setArticle({
+        textContent: outcome.article.textContent,
+        extractedAt: new Date().toISOString(),
+      });
+    } else {
+      void useTabContextStore.getState().setArticle(null);
+    }
+  } catch {
+    // No content script in that tab (chrome://, extension page, crashed
+    // frame) — no page context for this view; never surface as an error.
+    if (isCurrent()) void useTabContextStore.getState().setArticle(null);
+  }
+}
+
+/**
  * FE-35 session-per-URL resumption: a freshly-activated tab session with NO
  * conversation yet rebinds to the conversation remembered for this exact
  * page URL (local index → POST bind → backfill recent messages). Every
@@ -222,6 +261,12 @@ export function SidePanelApp() {
         });
         // FE-35: auto-rebind a fresh session to the URL's old conversation.
         void maybeResumeConversation(view);
+        // FE-08: real page context for the composer — extract now that this
+        // tab is the panel's active view (stale replies dropped by tabId).
+        void extractArticleIntoContext(view.tabId, () => {
+          const current = coordinatorRef.current?.view;
+          return current?.tabId === view.tabId && current?.pageUrl === view.pageUrl;
+        });
       },
     });
     coordinatorRef.current = coordinator;

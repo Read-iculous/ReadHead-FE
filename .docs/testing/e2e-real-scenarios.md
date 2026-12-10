@@ -119,7 +119,29 @@ Probe nội dung thật (`scripts/probe-content.mjs`, vượt qua unit/E2E thôn
 4. **FE — crash module-graph giết SW router (P0)**: `identity.ts` đánh giá `window.localStorage` là **default parameter tại import-time** — trong SW (không có `window`) module graph nổ → SW boot xong mà **0 onMessage listener** → mọi `chrome.runtime.sendMessage` từ content/popup treo vĩnh viễn (không reject). Fix: `defaultIdentityStore()` lazy + window-safe; kèm `bootStep()` trong `background/index.ts` để một step hỏng không kéo chết các step còn lại, lỗi persist vào `chrome.storage.local["rh_boot_error"]` để chẩn đoán.
 5. **FE — overlay host bị tái tạo, giết surface cũ**: `attachOverlay()` gọi lại tạo host closed-shadow mới mỗi lần → floating menu mount trước đó thành orphan (menu im lặng sau khi quiz-prompt boot). Fix: cache module-level `activeOverlay` trong `shadowRoot.ts` — mount lại trên cùng shadow root.
 6. **FE — `/sync/pull` bản ghi shape lệch hợp đồng (§10)**: FE kỳ vọng `{payload}`-wrapper và `updated_settings` là mảng, BE trả bản ghi **flat** và `updated_settings` là **một object hoặc null** → panel sync crash `TypeError: e.updated_settings is not iterable`. Fix `types/sync.ts` + `syncClient.ts` + tests (hợp đồng §10 là chuẩn).
-7. **FE — `Port.postMessage` JSON-hóa Uint8Array**: chunk byte qua port bị serialize thành plain object (`{0:..,1:..}`) mất type → content nhận stream rỗng dù SW gửi đủ 1616 bytes. Fix: SW gửi `Array.from(value)` (number array), content dựng lại `new Uint8Array(...)`; error-body cũng chuẩn hóa cùng kiểu.
+7. **FE - `Port.postMessage` JSON-hóa Uint8Array**: chunk byte qua port bị serialize thành plain object (`{0:..,1:..}`) mất type → content nhận stream rỗng dù SW gửi đủ 1616 bytes. Fix: SW gửi `Array.from(value)` (number array), content dựng lại `new Uint8Array(...)`; error-body cũng chuẩn hóa cùng kiểu.
+
+### Bug thật được phát hiện bởi suite extension round-2 (đã fix - commit cùng đợt này)
+
+8. **FE - drag-select của người dùng bị đóng băng (P1)**: `SelectionWatcher` report selection trên **mỗi** `selectionchange` giữa đường kéo chuột → floating menu mount giữa drag → `focus()` nút đầu tiên **phá vỡ native drag-select** (selection đóng băng sau vài ký tự — người dùng thật không thể quét chọn đoạn dài; bắt được bởi C5 khi drag chỉ chọn được 5 từ). Fix: gate `pointerDown` — chỉ report ở `mouseup`; kèm reset khi `blur` (kéo ra ngoài cửa sổ) + unit tests.
+9. **FE - surface tương tác không click được dưới host `pointer-events: none` (P0)**: chỉ `FloatingActionMenu` đặt `pointerEvents: "auto"` — QuizToast (option/submit/close), QuickActionToast, HighlightPopover, ChatBubbleSurface **hoàn toàn vô hiệu với chuột** (submit quiz.disabled vĩnh viễn). Fix: bật `pointer-events: auto` trên 4 surface tương tác.
+10. **FE - SPA interceptor không bao giờ bắt được pushState trên Chrome thật (P1)**: content script patch `history.pushState` trong **isolated world** — main world vẫn là native (verify bằng diag); inject `<script>` inline cũng bị chặn bởi **CSP của chính extension** (MV3 `script-src 'self'`). Fix: message `INJECT_SPA_PATCH` → SW `chrome.scripting.executeScript({world: "MAIN"})` (`spaMainWorldPatch.ts` tự chứa) → trang mirror điều hướng về content qua CustomEvent `"readhead:spa-url"`; D2 SPA re-hydration giờ pass thật.
+11. **FE - panel gửi model fallback cứng, provider từ chối (P1)**: `useActiveModelStore` khởi tạo `gemini-1.5-flash` hardcoded và không bao giờ nhận `settings.default_model` đã seed → `UPSTREAM_AI_ERROR`. Fix: `adoptServerDefault()` mirror từ settings store (hydrate/PATCH/applyServerSettings), explicit choice (persisted hoặc trong phiên) luôn thắng; ModelSelector merge model ngoài catalog khi provider còn key.
+
+### Kết quả extension round-2 (2026-12-10, suite `e2e/real/extension-round2.spec.ts` - **8/8 PASS**)
+
+| Test | Luồng thật | Bằng chứng BE |
+|---|---|---|
+| C0 | onboarding wizard → portal login → handoff → profile :8001 → seed BYOK Gemini + PATCH default_model → article rig :8901 + panel re-bind | `api_keys` + `users.settings` |
+| C3 | panel chat hỏi về nội dung trang → trích xuất thật → Gemini stream thật | row `conversations` theo recoveryId |
+| C5 | drag chọn ≥20 từ → chip Quiz → generate thật → trả lời 4 câu (re-walk CDP từng click, `DOM.scrollIntoViewIfNeeded`) → submit → review | row `quiz_records` có `submitted_at` |
+| D1 | write `readhead_accessibility` → bionic wrappers `data-rh-bionic-rest` + OpenDyslexic font → revert phục hồi nguyên văn text | storage.onChanged local-first |
+| D2 | Highlight chip → `<mark data-highlight-id>` + POST → pushState `/spa-away` gỡ mark → quay lại re-hydrate từ BE | row `highlights` |
+| D3 | trang riêng chứa khóa `sk-…` → chip Giải thích → preflight chặn trong trang, không stream | audit log |
+| D5 | dwell nhìn thấy ≥10s → SW POST `/reading/history` (heartbeat 5s, flush pagehide) | row `reading_history` ≥10s |
+| D4 | PATCH `blacklisted_domains:["localhost"]` → zero DOM injection → unblock → injection quay lại | `users.settings` |
+
+Tổng suite thật: **34/34 PASS** (api 14, portal 11, extension 1 + round-2 8). Lưu ý vận hành: E4 portal từng fail 1 lần do Gemini 502 nhất thời (UPSTREAM_AI_ERROR) — rerun pass; không phải regression.
 
 ### Phân loại còn lại
 

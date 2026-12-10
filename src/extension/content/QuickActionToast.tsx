@@ -63,6 +63,11 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
         right: "20px",
         bottom: "20px",
         zIndex: 2_147_483_000,
+        // The overlay host is pointer-events:none (click-through by design) —
+        // interactive surfaces must re-enable it or every click lands on the
+        // host PAGE instead (real-stack E2E 2026-12-10: quiz options and
+        // submit were silently unclickable).
+        pointerEvents: "auto",
         width: "min(360px, calc(100vw - 40px))",
         display: "flex",
         flexDirection: "column",

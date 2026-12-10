@@ -92,6 +92,15 @@ export class SelectionWatcher {
   private readonly doc: Document;
   private disposed = false;
   private lastReportedText: string | null = null;
+  /**
+   * A mouse drag is in progress. Chrome fires `selectionchange` on EVERY
+   * mousemove during a drag — reporting mid-drag mounts the floating menu,
+   * whose focus-steal on mount KILLS the native drag-select (the selection
+   * freezes after the first few characters; real-user bug caught by the
+   * 2026-12-10 real-stack E2E: users could never drag-select long passages).
+   * The menu shows once, on mouseup, when the gesture is complete.
+   */
+  private pointerDown = false;
 
   constructor(onSelection: SelectionCallback, doc: Document = document) {
     this.onSelection = onSelection;
@@ -99,13 +108,25 @@ export class SelectionWatcher {
 
     // Capture phase everywhere (host stopPropagation blockers, ADR-03).
     doc.addEventListener("selectionchange", this.handleSelectionChange, true);
+    doc.addEventListener("mousedown", this.handleMouseDown, true);
     doc.addEventListener("mouseup", this.handleMouseUp, true);
     doc.addEventListener("keyup", this.handleKeyUp, true);
+    // A drag ending outside the window never sees mouseup — reset the gate.
+    doc.defaultView?.addEventListener("blur", this.handleBlur);
   }
+
+  private handleMouseDown = (): void => {
+    this.pointerDown = true;
+  };
 
   private handleMouseUp = (event: MouseEvent): void => {
     lastClickDetail = event.detail || 1;
+    this.pointerDown = false;
     this.evaluate();
+  };
+
+  private handleBlur = (): void => {
+    this.pointerDown = false;
   };
 
   private handleKeyUp = (event: KeyboardEvent): void => {
@@ -115,6 +136,7 @@ export class SelectionWatcher {
   };
 
   private handleSelectionChange = (): void => {
+    if (this.pointerDown) return; // mid-drag: the mouseup report shows the menu
     this.evaluate();
   };
 
@@ -134,7 +156,9 @@ export class SelectionWatcher {
   dispose(): void {
     this.disposed = true;
     this.doc.removeEventListener("selectionchange", this.handleSelectionChange, true);
+    this.doc.removeEventListener("mousedown", this.handleMouseDown, true);
     this.doc.removeEventListener("mouseup", this.handleMouseUp, true);
     this.doc.removeEventListener("keyup", this.handleKeyUp, true);
+    this.doc.defaultView?.removeEventListener("blur", this.handleBlur);
   }
 }

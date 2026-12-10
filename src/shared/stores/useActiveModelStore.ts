@@ -20,14 +20,27 @@ export interface ActiveModelState extends ActiveModel {
   setModel: (provider: Provider, model: string) => void;
   /** Rehydrate the persisted selection (boot). */
   hydrate: () => Promise<void>;
+  /**
+   * FE-18 mirror (settings → active model): adopt the BE-confirmed default
+   * (`settings.default_provider`/`default_model`) when the reader has NEVER
+   * picked a model themselves. An explicit choice — persisted from an earlier
+   * session or made this session — always wins (FE-11: the picker is the
+   * source of truth for the next prompt; settings only seed the first one).
+   */
+  adoptServerDefault: (provider: Provider | null, model: string | null) => Promise<void>;
 }
 
 const INITIAL: ActiveModel = { provider: "gemini", model: "gemini-1.5-flash" };
+
+/** True once the reader explicitly picked a model THIS session — the BE
+ *  default must never clobber an in-session choice. */
+let explicitThisSession = false;
 
 export const useActiveModelStore = create<ActiveModelState>()((set) => ({
   ...INITIAL,
 
   setModel: (provider, model) => {
+    explicitThisSession = true;
     set({ provider, model });
     void getStorageAdapter()
       .set<ActiveModel>(STORAGE_KEYS.activeModel, { provider, model })
@@ -43,5 +56,19 @@ export const useActiveModelStore = create<ActiveModelState>()((set) => ({
     } catch {
       // Cache hiccup → keep the default; never block the panel boot.
     }
+  },
+
+  adoptServerDefault: async (provider, model) => {
+    if (!provider || !model || explicitThisSession) return;
+    try {
+      const persisted = await getStorageAdapter().get<ActiveModel>(
+        STORAGE_KEYS.activeModel,
+      );
+      // An explicit persisted choice wins over the server default.
+      if (persisted?.provider && persisted?.model) return;
+    } catch {
+      // Cache hiccup → still adopt the server default below.
+    }
+    set({ provider, model });
   },
 }));

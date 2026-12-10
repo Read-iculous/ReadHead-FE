@@ -100,6 +100,9 @@ export function HighlightPopover({
         ...style,
         width: "280px",
         padding: "10px",
+        // The overlay host is pointer-events:none — the popover's color/note
+        // controls are interactive and must re-enable hit-testing.
+        pointerEvents: "auto",
         borderRadius: "12px",
         backgroundColor: "hsl(var(--rh-card))",
         border: "1px solid hsl(var(--rh-border))",
