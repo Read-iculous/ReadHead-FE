@@ -128,6 +128,12 @@ Probe nội dung thật (`scripts/probe-content.mjs`, vượt qua unit/E2E thôn
 10. **FE - SPA interceptor không bao giờ bắt được pushState trên Chrome thật (P1)**: content script patch `history.pushState` trong **isolated world** — main world vẫn là native (verify bằng diag); inject `<script>` inline cũng bị chặn bởi **CSP của chính extension** (MV3 `script-src 'self'`). Fix: message `INJECT_SPA_PATCH` → SW `chrome.scripting.executeScript({world: "MAIN"})` (`spaMainWorldPatch.ts` tự chứa) → trang mirror điều hướng về content qua CustomEvent `"readhead:spa-url"`; D2 SPA re-hydration giờ pass thật.
 11. **FE - panel gửi model fallback cứng, provider từ chối (P1)**: `useActiveModelStore` khởi tạo `gemini-1.5-flash` hardcoded và không bao giờ nhận `settings.default_model` đã seed → `UPSTREAM_AI_ERROR`. Fix: `adoptServerDefault()` mirror từ settings store (hydrate/PATCH/applyServerSettings), explicit choice (persisted hoặc trong phiên) luôn thắng; ModelSelector merge model ngoài catalog khi provider còn key.
 
+### Bug BE phát hiện qua log :8000 khi chạy thật (đã fix — commit cùng đợt này)
+
+12. **BE - `test-connection` kèm `model` crash 500 với gemini/claude (P1)**: `api_key_service.test_connection` gọi `provider.probe_model(data.model)` nhưng chỉ `OpenAIProvider` có method đó (thêm từ BE-33) → `POST /api/v1/api-keys/test` với provider `gemini` + model trả **500 `AttributeError: 'GeminiProvider' object has no attribute 'probe_model'`** (bắt được trong log :8000 thật). Fix: default `probe_model()` trong `BaseAIProvider` — drain một ping tối thiểu qua streaming pipeline của từng adapter, lỗi map qua `provider_error` chung; OpenAI giữ override completion 1-token. 4 unit tests mới (mọi adapter có probe_model; drain gemini/claude; model bị từ chối → `UPSTREAM_AI_ERROR`). Verify thật (:8000 thật + key Gemini thật): gemini + `gemini-3.5-flash-lite` → **200** "Connection test passed for model gemini-3.5-flash-lite"; không model → 200; model bogus → **502 UPSTREAM_AI_ERROR** kèm message (không còn 500).
+
+Lưu ý vận hành provider (không phải bug của ta): `gemini-2.5-flash-lite` bị Google ngừng cấp cho user mới (404 "no longer available to new users"); `gemini-3.1-flash-lite(-preview)` đang 503 "high demand" theo từng đợt — `GEMINI_MODEL=gemini-3.1-flash-lite-preview` trong `e2e/real/helpers.ts` có thể flake tạm thời; 503 map đúng thành 502 UPSTREAM_AI_ERROR.
+
 ### Kết quả extension round-2 (2026-12-10, suite `e2e/real/extension-round2.spec.ts` - **8/8 PASS**)
 
 | Test | Luồng thật | Bằng chứng BE |
