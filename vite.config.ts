@@ -51,7 +51,14 @@ export default defineConfig(({ isPreview, mode }) => ({
       mode === "production" && !isPreview
         ? {
             output: {
-              minify: { compress: { dropConsole: true, dropDebugger: true } },
+              minify: {
+                compress: {
+                  // RH_KEEP_CONSOLE=1 → debug build for real-stack E2E probes
+                  // (production keeps the FE-24 strip).
+                  dropConsole: !process.env.RH_KEEP_CONSOLE,
+                  dropDebugger: true,
+                },
+              },
               codeSplitting: {
                 groups: [
                   {

@@ -86,26 +86,24 @@ export async function hydrateSyncCache(): Promise<void> {
 }
 
 function recordToConversation(record: SyncRecord): SyncedConversation {
-  const payload = record.payload ?? {};
   return {
     id: record.id,
     version: record.version,
-    title: typeof payload.title === "string" ? payload.title : null,
-    page_url: typeof payload.page_url === "string" ? payload.page_url : null,
-    page_title: typeof payload.page_title === "string" ? payload.page_title : null,
+    title: typeof record.title === "string" ? record.title : null,
+    page_url: typeof record.page_url === "string" ? record.page_url : null,
+    page_title: typeof record.page_title === "string" ? record.page_title : null,
     updated_at: record.updated_at,
   };
 }
 
 function recordToHighlight(record: SyncRecord): SyncedHighlight {
-  const payload = record.payload ?? {};
   return {
     id: record.id,
     version: record.version,
-    page_url: typeof payload.page_url === "string" ? payload.page_url : null,
-    highlighted_text: typeof payload.highlighted_text === "string" ? payload.highlighted_text : "",
-    user_note: typeof payload.user_note === "string" ? payload.user_note : null,
-    color: typeof payload.color === "string" ? payload.color : null,
+    page_url: typeof record.page_url === "string" ? record.page_url : null,
+    highlighted_text: typeof record.highlighted_text === "string" ? record.highlighted_text : "",
+    user_note: typeof record.user_note === "string" ? record.user_note : null,
+    color: typeof record.color === "string" ? record.color : null,
     updated_at: record.updated_at,
   };
 }
@@ -156,12 +154,15 @@ function isRecordUnderEdit(kind: "conversations" | "highlights", record: SyncRec
 // ---------------------------------------------------------------------------
 
 function applySettingsRecord(record: SyncRecord): void {
-  const payload = record.payload as Partial<Settings> | null;
-  if (!payload || typeof payload !== "object") return;
-  const incoming = { ...payload, version: payload.version ?? record.version } as Settings;
+  // Contract §10: the settings row IS the settings object (flat columns +
+  // version) — there is no nested payload.
+  const incoming = { ...record, version: record.version } as unknown as Partial<Settings> & {
+    version: number;
+  };
+  if (typeof incoming !== "object" || incoming === null) return;
   const current = useSettingsStore.getState().settings;
   if (current && incoming.version <= current.version) return; // never regress
-  void useSettingsStore.getState().applyServerSettings(incoming);
+  void useSettingsStore.getState().applyServerSettings(incoming as Settings);
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +236,9 @@ function applyPullPage(page: SyncPullResponse): void {
     }
     applyRecordToCache("highlights", record);
   }
-  for (const record of page.updated_settings) applySettingsRecord(record);
+  for (const record of page.updated_settings ? [page.updated_settings] : []) {
+    applySettingsRecord(record);
+  }
   void persistCache();
 }
 
@@ -279,7 +282,7 @@ export async function fullResync(): Promise<void> {
     for (const record of page.updated_highlights) {
       if (!record.is_deleted) staging.highlights[record.id] = recordToHighlight(record);
     }
-    const latestSettings = page.updated_settings.at(-1);
+    const latestSettings = page.updated_settings;
     if (latestSettings && !latestSettings.is_deleted) settingsStaging = latestSettings;
     if (page.next_cursor) cursor = page.next_cursor; // verbatim
     if (!page.has_more) break;

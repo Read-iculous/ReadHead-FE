@@ -90,6 +90,19 @@ export type ExtensionMessage =
       title: string | null;
       seconds: number;
       flush: boolean;
+    }
+  // Content script → background API proxy (extension-backend-contract.md:
+  // "content script không tự gọi backend" — Chrome 85+ enforces page-origin
+  // CORS on content-script fetches, so the worker executes them from its
+  // CORS-exempt extension origin). Carries the fully-formed request; the
+  // worker never reads credentials — X-User-ID identity is NOT a secret
+  // (ADR-17) and the header is built by the caller.
+  | {
+      type: "API_PROXY";
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+      body?: string;
     };
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
@@ -108,7 +121,8 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "QUIZ_OPEN_REQUESTED" ||
     type === "ACTION_PURGE_SESSION" ||
     type === "AUTH_HANDOFF_COMPLETED" ||
-    type === "READING_DWELL_TICK"
+    type === "READING_DWELL_TICK" ||
+    type === "API_PROXY"
   );
 }
 

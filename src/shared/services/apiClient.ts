@@ -16,6 +16,56 @@ import { API_ORIGIN, tunnelHeaders } from "./config";
 import { reportApiError } from "./errorTelemetry";
 import { currentIdentity, getIdentityStore, resolveApiOrigin, type Identity } from "./identity";
 
+/**
+ * Content-script context detector (extension-backend-contract.md: content
+ * scripts must not call the backend directly). Chrome 85+ enforces the host
+ * page's CORS on content-script fetches — `host_permissions` only exempts
+ * extension-origin contexts — so in a content script every request is handed
+ * to the service worker (`API_PROXY`, background/apiProxy.ts) which runs it
+ * from the extension's CORS-exempt origin. Web pages have no chrome.runtime;
+ * extension pages sit on chrome-extension:// origins and fetch directly.
+ */
+function isContentScriptContext(): boolean {
+  return (
+    typeof chrome !== "undefined" &&
+    typeof chrome.runtime?.id === "string" &&
+    typeof location !== "undefined" &&
+    !location.protocol.startsWith("chrome-extension")
+  );
+}
+
+interface ProxiedResponse {
+  status: number;
+  bodyText: string;
+  retryAfter: string | null;
+  requestId: string | null;
+}
+
+/** One-shot proxy round-trip (messageBus Result envelope). */
+async function proxiedFetch(spec: {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body?: string;
+}): Promise<ProxiedResponse> {
+  const result = (await chrome.runtime.sendMessage({ type: "API_PROXY", ...spec })) as
+    | { ok: true; value: ProxiedResponse }
+    | { ok: false, error: string }
+    | undefined;
+  if (!result || result.ok === false) {
+    throw new Error("PROXY_NETWORK_ERROR");
+  }
+  return result.value;
+}
+
+/** Materialize a proxied reply as the Response surface request() consumes. */
+function responseFromProxy(result: ProxiedResponse): Response {
+  const headers = new Headers();
+  if (result.retryAfter !== null) headers.set("Retry-After", result.retryAfter);
+  if (result.requestId !== null) headers.set("X-Request-ID", result.requestId);
+  return new Response(result.bodyText, { status: result.status, headers });
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -151,21 +201,37 @@ async function request(
   for (const [key, value] of Object.entries(tunnelHeaders(origin))) headers.set(key, value);
 
   let response: Response;
+  const url = buildUrl(origin, path, query);
+  const body = json === undefined ? undefined : JSON.stringify(json);
   try {
-    // FE-17: bind the master purge signal so a session purge aborts every
-    // in-flight call. Caller-supplied signals combine with it (Chrome ≥116).
-    const callerSignal = init.signal;
-    const signal =
-      typeof AbortSignal.any === "function"
-        ? AbortSignal.any([callerSignal, purgeSignal()].filter(Boolean) as AbortSignal[])
-        : (callerSignal ?? purgeSignal());
-    response = await fetch(buildUrl(origin, path, query), {
-      ...init,
-      signal,
-      headers,
-      body: json === undefined ? undefined : JSON.stringify(json),
-      credentials: "omit",
-    });
+    if (isContentScriptContext()) {
+      // Contract: content scripts never fetch the backend directly — the
+      // worker proxies from its CORS-exempt origin. Caller abort signals are
+      // honored only up to dispatch (JSON calls are short-lived).
+      response = responseFromProxy(
+        await proxiedFetch({
+          method: init.method ?? "GET",
+          url,
+          headers: Object.fromEntries(headers.entries()),
+          body,
+        }),
+      );
+    } else {
+      // FE-17: bind the master purge signal so a session purge aborts every
+      // in-flight call. Caller-supplied signals combine with it (Chrome ≥116).
+      const callerSignal = init.signal;
+      const signal =
+        typeof AbortSignal.any === "function"
+          ? AbortSignal.any([callerSignal, purgeSignal()].filter(Boolean) as AbortSignal[])
+          : (callerSignal ?? purgeSignal());
+      response = await fetch(url, {
+        ...init,
+        signal,
+        headers,
+        body,
+        credentials: "omit",
+      });
+    }
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     // Network drop / offline: single safe error, no retry storm here (§12).

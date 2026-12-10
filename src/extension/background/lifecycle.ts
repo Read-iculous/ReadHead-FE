@@ -11,6 +11,7 @@
 import { sendToTab } from "./messageBus";
 import type { MessageHandlers } from "./messageBus";
 import { handleReadingDwellTick } from "./readingHistoryRecorder";
+import { proxyApi } from "./apiProxy";
 
 /** Schemes a content script can never be injected into. */
 export function isInjectableUrl(url: string | undefined): boolean {
@@ -130,6 +131,12 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
     OPEN_SIDE_PANEL: async (message) => {
       await chrome.sidePanel.open({ tabId: message.tabId });
       return message.tabId;
+    },
+    /** Content scripts cannot execute cross-origin fetches (Chrome 85+ CORS)
+     *  — the worker runs them from its CORS-exempt extension origin. */
+    API_PROXY: async (message, sender) => {
+      if (sender.id !== chrome.runtime.id) throw new Error("API_PROXY foreign sender");
+      return proxyApi(message);
     },
     /** Side Panel asks for extraction: route to the requesting tab's frames. */
     EXTRACT_PAGE_CONTENT: async (_message, sender) => {

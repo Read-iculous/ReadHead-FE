@@ -119,7 +119,7 @@ test.describe("round2 — portal on real data", () => {
           const r = await fetch(`${JWT_BASE}/api/v1/users/me/settings`, { headers: authHeader(reader) });
           return ((await r.json()).data as Record<string, unknown>).dwell_tracking_enabled;
         },
-        { timeout: 15_000, interval: 1_000 },
+        { timeout: 15_000, intervals: [1_000] },
       )
       .toBe(!initial);
 
@@ -136,7 +136,7 @@ test.describe("round2 — portal on real data", () => {
           const r = await fetch(`${JWT_BASE}/api/v1/users/me/settings`, { headers: authHeader(reader) });
           return ((await r.json()).data as Record<string, unknown>).dwell_tracking_enabled;
         },
-        { timeout: 15_000, interval: 1_000 },
+        { timeout: 15_000, intervals: [1_000] },
       )
       .toBe(initial);
   });

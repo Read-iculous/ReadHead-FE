@@ -19,6 +19,156 @@ import { ApiError, responseError, SESSION_END_CODES } from "./apiClient";
 import { streamUrlFor, tunnelHeaders } from "./config";
 import { currentIdentity, getIdentityStore, resolveApiOrigin } from "./identity";
 
+/**
+ * Content-script context: Chrome 85+ enforces page-origin CORS on content
+ * script fetches, so the SSE handshake rides a Port to the service worker
+ * ("sse-proxy", background/apiProxy.ts) which streams chunks back. The
+ * parser/watchdog/concurrency logic below is unchanged — only the byte
+ * source differs.
+ */
+function isContentScriptContext(): boolean {
+  return (
+    typeof chrome !== "undefined" &&
+    typeof chrome.runtime?.id === "string" &&
+    typeof location !== "undefined" &&
+    !location.protocol.startsWith("chrome-extension")
+  );
+}
+
+interface StreamHandshake {
+  ok: boolean;
+  status: number;
+  headers: Headers;
+  body: ReadableStream<Uint8Array> | null;
+  json(): Promise<unknown>;
+}
+
+/** Open the proxied stream and adapt Port messages to a Response-like shape. */
+function openProxiedStream(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+  controller: AbortController,
+): Promise<StreamHandshake> {
+  return new Promise((resolve, reject) => {
+    const port = chrome.runtime.connect({ name: "sse-proxy" });
+    const decoder = new TextDecoder();
+    const errorChunks: Uint8Array[] = [];
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let handshakeDone = false;
+
+    const cleanup = () => {
+      port.onMessage.removeListener(onMessage);
+      port.onDisconnect.removeListener(onDisconnect);
+    };
+    const fail = (message: string) => {
+      if (handshakeDone) return;
+      handshakeDone = true;
+      cleanup();
+      reject(new Error(message));
+    };
+    const onDisconnect = () => {
+      if (streamController) {
+        try {
+          streamController.close();
+        } catch {
+          // already closed/errored
+        }
+      }
+      fail("PROXY_DISCONNECTED");
+    };
+    const onMessage = (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return;
+      const m = raw as {
+        status?: number;
+        contentType?: string | null;
+        chunk?: Uint8Array;
+        done?: boolean;
+        error?: string;
+      };
+      if (typeof m.status === "number") {
+        handshakeDone = true;
+        cleanup();
+        const responseHeaders = new Headers();
+        if (m.contentType) responseHeaders.set("Content-Type", m.contentType);
+        const ok = m.status >= 200 && m.status < 300;
+        let jsonResolve: (v: unknown) => void = () => undefined;
+        const jsonPromise = new Promise<unknown>((r) => (jsonResolve = r));
+        const bodyStream = ok
+          ? new ReadableStream<Uint8Array>({
+              start(sc) {
+                streamController = sc;
+              },
+              cancel() {
+                port.disconnect();
+              },
+            })
+          : null;
+        controller.signal.addEventListener("abort", () => port.disconnect(), { once: true });
+        // Continue listening for body bytes / termination on this port.
+        port.onMessage.addListener((next: unknown) => {
+          const n = next as { chunk?: Uint8Array; done?: boolean; error?: string };
+          if (n?.chunk) {
+            const bytes = new Uint8Array(n.chunk);
+            if (ok && streamController) streamController.enqueue(bytes);
+            else if (!ok) errorChunks.push(bytes);
+            return;
+          }
+          if (n?.done) {
+            if (ok && streamController) {
+              try {
+                streamController.close();
+              } catch {
+                // already closed
+              }
+            }
+            jsonResolve(null);
+            port.disconnect();
+            return;
+          }
+          if (n?.error) {
+            if (ok && streamController) streamController.error(new Error(n.error));
+            jsonResolve(null);
+            port.disconnect();
+          }
+        });
+        resolve({
+          ok,
+          status: m.status,
+          headers: responseHeaders,
+          body: bodyStream,
+          json: async () => {
+            await jsonPromise;
+            const text = decoder.decode(mergeChunks(errorChunks));
+            if (!text) return null;
+            try {
+              return JSON.parse(text);
+            } catch {
+              return null;
+            }
+          },
+        });
+        return;
+      }
+      if (m.error) fail(m.error ?? "PROXY_ERROR");
+    };
+    port.onMessage.addListener(onMessage);
+    port.onDisconnect.addListener(onDisconnect);
+    port.postMessage({ method: "POST", url, headers, body });
+  });
+}
+
+function mergeChunks(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, c) => sum + c.length, 0);
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return merged;
+}
+
 const IDLE_WATCHDOG_MS = 30_000;
 const MAX_FRAME_BYTES = 1_048_576;
 const EVENT_TYPES = ["start", "token", "citation", "done", "error"] as const;
@@ -196,21 +346,30 @@ export async function streamAI(
     };
     resetWatchdog();
 
-    const response = await fetch(streamUrlFor(origin), {
-      method: "POST",
-      credentials: "omit",
-      headers: {
-        ...tunnelHeaders(origin),
-        "X-User-ID": identity.userId,
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-      },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
+    const streamHeaders = {
+      ...tunnelHeaders(origin),
+      "X-User-ID": identity.userId,
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    };
+    const streamUrl = streamUrlFor(origin);
+    const streamBody = JSON.stringify(payload);
+
+    // Content scripts cannot fetch the backend cross-origin (Chrome 85+ page
+    // CORS) — the handshake rides the worker's sse-proxy Port; every other
+    // context opens the stream in this document (ADR-05).
+    const response = isContentScriptContext()
+      ? await openProxiedStream(streamUrl, streamHeaders, streamBody, controller)
+      : await fetch(streamUrl, {
+          method: "POST",
+          credentials: "omit",
+          headers: streamHeaders,
+          body: streamBody,
+          signal: controller.signal,
+        });
 
     if (!response.ok) {
-      const error = await responseError(response);
+      const error = await responseError(response as unknown as Response);
       if (SESSION_END_CODES.has(error.code)) await getIdentityStore().clear();
       throw error;
     }

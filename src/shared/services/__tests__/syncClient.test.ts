@@ -59,7 +59,7 @@ function page(partial: Partial<SyncPullResponse>): SyncPullResponse {
   return {
     updated_conversations: [],
     updated_highlights: [],
-    updated_settings: [],
+    updated_settings: null,
     next_cursor: null,
     has_more: false,
     total_items_in_page: 0,
@@ -67,8 +67,9 @@ function page(partial: Partial<SyncPullResponse>): SyncPullResponse {
   };
 }
 
-function record(id: string, version: number, payload: Record<string, unknown>, isDeleted = false): SyncRecord {
-  return { id, version, is_deleted: isDeleted, updated_at: "2026-12-08T00:00:00Z", payload };
+/** Contract §10: a pulled row IS the flat entity (no payload wrapper). */
+function record(id: string, version: number, fields: Record<string, unknown>, isDeleted = false): SyncRecord {
+  return { id, version, is_deleted: isDeleted, updated_at: "2026-12-08T00:00:00Z", ...fields };
 }
 
 async function storedCursor(): Promise<string | null> {
@@ -127,14 +128,14 @@ describe("pullChanges — opaque cursor paging", () => {
   it("applies updated_settings monotonically into the settings store", async () => {
     useSettingsStore.setState({ settings: { id: "s", version: 4 } as never });
     apiMock.mockResolvedValueOnce(
-      page({ updated_settings: [record("s", 5, { id: "s", version: 5, target_language: "en" })] }),
+      page({ updated_settings: record("s", 5, { id: "s", target_language: "en" }) }),
     );
     await pullChanges();
     expect(useSettingsStore.getState().settings?.version).toBe(5);
     expect(useSettingsStore.getState().settings?.target_language).toBe("en");
     // An OLDER server record never regresses the local version.
     apiMock.mockResolvedValueOnce(
-      page({ updated_settings: [record("s", 3, { id: "s", version: 3, target_language: "ja" })] }),
+      page({ updated_settings: record("s", 3, { id: "s", target_language: "ja" }) }),
     );
     await pullChanges();
     expect(useSettingsStore.getState().settings?.version).toBe(5);

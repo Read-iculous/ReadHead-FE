@@ -61,8 +61,12 @@ test("A1+A2: wizard → portal login → handoff → profile on :8001 → recove
     await portal!.fill("#login-password", "User#2026Test");
     await portal!.click("button[type=submit]");
 
-    // 4. REAL evidence #1: the fallback page applied the handoff — the tab
-    //    self-closed AND the refresh token persisted in chrome.storage.local
+    // 4. REAL evidence #1: the handoff landed — the refresh token persisted in
+    //    chrome.storage.local AND the session resolved via one of the two real
+    //    §2.6 paths: the fallback page (tab self-closes after verify) OR the
+    //    primary external-message channel (handled by the service worker —
+    //    alive since the SW boot fix; the login tab then simply stays on the
+    //    portal). Both converge to the same persisted session.
     const refreshStored = panel
       .waitForFunction(
         () =>
@@ -84,17 +88,31 @@ test("A1+A2: wizard → portal login → handoff → profile on :8001 → recove
     })();
     const [stored, tabClosed] = [await refreshStored, await closed];
     expect(stored, "refresh token must persist in chrome.storage.local").toBe(true);
-    expect(tabClosed, "fallback handoff tab must self-close after verify").toBe(true);
+    if (!tabClosed) {
+      // Primary channel: the login tab must still be on the portal (it never
+      // navigated to the fallback handoff page), and the SW verified it.
+      expect(portal!.url()).not.toContain("handoff");
+    }
 
     // 5. the wizard resumes the persisted session (reload — same state the
-    //    broadcast would have advanced in real Chrome)
+    //    broadcast would have advanced in real Chrome). With the SW alive the
+    //    AUTH_HANDOFF_COMPLETED broadcast now DOES reach the panel, so the
+    //    wizard may already sit on the profile step after the reload.
     await panel.reload();
-    await expect(
-      panel
-        .locator("[data-rh-onboarding-auth-next], [data-rh-onboarding-auth-connected]")
-        .first(),
-    ).toBeVisible({ timeout: 15_000 });
-    await panel.click("[data-rh-onboarding-auth-next]");
+    const resumedAtProfile =
+      (await panel.locator("[data-rh-onboarding-profile]").count()) > 0 ||
+      (await panel
+        .waitForSelector("[data-rh-onboarding-profile]", { timeout: 2_000 })
+        .then(() => true)
+        .catch(() => false));
+    if (!resumedAtProfile) {
+      await expect(
+        panel
+          .locator("[data-rh-onboarding-auth-next], [data-rh-onboarding-auth-connected]")
+          .first(),
+      ).toBeVisible({ timeout: 15_000 });
+      await panel.click("[data-rh-onboarding-auth-next]");
+    }
 
     // 6. profile step — "Người dùng mới" on the X-User-ID backend
     await expect(panel.locator("[data-rh-onboarding-profile]")).toBeVisible();

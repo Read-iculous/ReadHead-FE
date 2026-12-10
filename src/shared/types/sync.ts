@@ -31,22 +31,25 @@ export interface OutboxItem extends SyncMutation {
 }
 
 /**
- * One synced record row from `/sync/pull`. `is_deleted: true` marks a
- * tombstone — the client removes the local row immediately.
+ * One synced record row from `/sync/pull` (contract §10: the row IS the flat
+ * entity — conversations carry title/page_url/…, highlights carry
+ * highlighted_text/color/…, settings carries its own columns; there is NO
+ * `{payload}` wrapper). `is_deleted: true` marks a tombstone — the client
+ * removes the local row immediately.
  */
 export interface SyncRecord {
   id: string;
   version: number;
   is_deleted: boolean;
   updated_at: string;
-  /** Conversation fields (title, page_url, …) or highlight fields. */
-  payload: Record<string, unknown>;
+  [entityField: string]: unknown;
 }
 
 export interface SyncPullResponse {
   updated_conversations: SyncRecord[];
   updated_highlights: SyncRecord[];
-  updated_settings: SyncRecord[];
+  /** Contract §10: ONE settings object or null — never an array. */
+  updated_settings: SyncRecord | null;
   /** Opaque — echoed verbatim on the next pull; null when no history. */
   next_cursor: string | null;
   has_more: boolean;

@@ -90,15 +90,19 @@ test.describe("F — admin portal on real data", () => {
     await page.fill("#login-password", ADMIN.password);
     await page.click("button[type=submit]");
     await page.waitForURL(/\/admin/);
-    // the telemetry API behind this page must be the REAL one
+    // the telemetry API behind this page must be the REAL one. The literal
+    // `search` param (BE-27 §9.2) keeps this deterministic regardless of how
+    // many probe/profile accounts share the instance.
     const admin = await login(ADMIN.email, ADMIN.password);
-    const r = await fetch(`${JWT_BASE}/api/v1/admin/users`, { headers: authHeader(admin) });
-    expect(r.status).toBe(200);
-    const body = await r.json();
-    const items = (body.data?.items ?? body.data) as Array<{ email: string }>;
-    const emails = items.map((u) => u.email);
-    expect(emails).toContain(READER.email);
-    expect(emails).toContain(ADMIN.email);
+    for (const email of [READER.email, ADMIN.email]) {
+      const r = await fetch(`${JWT_BASE}/api/v1/admin/users?search=${encodeURIComponent(email)}`, {
+        headers: authHeader(admin),
+      });
+      expect(r.status).toBe(200);
+      const body = await r.json();
+      const items = (body.data?.items ?? body.data) as Array<{ email: string }>;
+      expect(items.map((u) => u.email)).toContain(email);
+    }
   });
 });
 

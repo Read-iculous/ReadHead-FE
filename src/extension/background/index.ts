@@ -27,32 +27,60 @@ import { registerExternalHandoff } from "./externalHandoff";
 import { registerTabTracker } from "./tabTracker";
 import { initDomainGate } from "./domainGate";
 import { initReadingHistoryRecorder } from "./readingHistoryRecorder";
+import { registerSseProxy } from "./apiProxy";
+import { createAdapterIdentityStore, setIdentityStore } from "@/shared/services/identity";
+
+// Surface module-graph boot failures (RH_KEEP_CONSOLE debug builds).
+self.addEventListener("error", (e) => {
+  console.error("[RH-SW] boot error:", (e as ErrorEvent).message);
+});
+self.addEventListener("unhandledrejection", (e) => {
+  console.error("[RH-SW] unhandledrejection:", String((e as PromiseRejectionEvent).reason).slice(0, 300));
+});
+
+/** E2E diagnostics: each boot step isolated so one failure never kills the rest. */
+function bootStep(name: string, fn: () => void): void {
+  try {
+    fn();
+  } catch (error) {
+    const message = `${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`;
+    console.error("[RH-SW] boot step failed:", message.slice(0, 500));
+    void chrome.storage.local.set({ rh_boot_error: message.slice(0, 1000) });
+  }
+}
+
+// FE-06/FE-25: extension surfaces persist identity in chrome.storage so the
+// content script (isolated world) and this worker read the same identity.
+bootStep("identity", () => setIdentityStore(createAdapterIdentityStore()));
+
+// SSE proxy: content-script streams ride a Port (see apiProxy.ts).
+bootStep("sse-proxy", () => registerSseProxy());
 
 // Message bus: discriminator router shared by content scripts, Side Panel
 // and the popup. Unknown types are dropped, never thrown.
-registerMessageBus(backgroundMessageHandlers());
+bootStep("message-bus", () => registerMessageBus(backgroundMessageHandlers()));
 
 // FE-37: Web Portal token handoff (externally_connectable) — sender-origin
 // validated; foreign origins are ignored silently.
-registerExternalHandoff();
+bootStep("external-handoff", () => registerExternalHandoff());
 
 // FE-10: open storage.session writes to content scripts (dwell dismissal
 // state) — content scripts are untrusted contexts by default.
-void ensureSessionAccessLevel();
+bootStep("session-access", () => void ensureSessionAccessLevel());
 
 // Tab context broadcasting (onActivated / onUpdated / onRemoved).
-registerTabTracker();
+bootStep("tab-tracker", () => registerTabTracker());
 
 // FE-16: blacklisted-domain toolbar badge (⊘ graying) per tab.
-initDomainGate();
+bootStep("domain-gate", () => initDomainGate());
 
 // FE-29: reading-history dwell aggregation (boot retry queue drained first).
-initReadingHistoryRecorder();
+bootStep("reading-history", () => initReadingHistoryRecorder());
 
 // Auxiliary Side Panel openers + background-sync alarm handler.
-ensureContextMenus();
-registerCommandHandler();
-registerAlarmHandler();
+bootStep("context-menus", () => ensureContextMenus());
+bootStep("commands", () => registerCommandHandler());
+bootStep("alarms", () => registerAlarmHandler());
 
 chrome.runtime.onInstalled.addListener((details) => {
   console.info("[ReadHead] service worker installed", {

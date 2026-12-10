@@ -58,17 +58,78 @@ export function createLocalStorageIdentityStore(storage: Storage = window.localS
  * Adapter-backed store — unified with the FE-05 storage abstraction so the
  * extension persists identity in `chrome.storage.local` (survives service
  * worker restarts) while web uses the same normalized `readhead_auth` key.
+ *
+ * Migration: builds before the extension-wide swap (FE-32 note) wrote the
+ * identity into the extension page's localStorage — invisible to content
+ * scripts (their localStorage is the HOST page's) and to the service worker
+ * (which has none). The read path therefore promotes a localStorage identity
+ * into chrome.storage exactly once; service workers skip the localStorage
+ * probe entirely (no window there).
  */
 export function createAdapterIdentityStore(): IdentityStore {
   const adapter = getStorageAdapter();
   return {
-    read: () => adapter.get<Identity>(STORAGE_KEYS.auth),
+    read: async () => {
+      const stored = await adapter.get<Identity>(STORAGE_KEYS.auth);
+      if (stored) return stored;
+      if (typeof window === "undefined" || !window.localStorage) return null;
+      try {
+        const raw = window.localStorage.getItem(IDENTITY_KEY);
+        if (!raw) return null;
+        const identity = JSON.parse(raw) as Identity;
+        if (!identity || typeof identity.userId !== "string" || identity.userId.length === 0) {
+          return null;
+        }
+        await adapter.set(STORAGE_KEYS.auth, identity);
+        return identity;
+      } catch {
+        return null;
+      }
+    },
     write: (identity) => adapter.set(STORAGE_KEYS.auth, identity),
-    clear: () => adapter.remove(STORAGE_KEYS.auth),
+    clear: async () => {
+      await adapter.remove(STORAGE_KEYS.auth);
+      if (typeof window !== "undefined" && window.localStorage) {
+        try {
+          window.localStorage.removeItem(IDENTITY_KEY);
+        } catch {
+          // best-effort — chrome.storage is the source of truth
+        }
+      }
+    },
   };
 }
 
-let activeStore: IdentityStore = createLocalStorageIdentityStore();
+/**
+ * Module-eval safety (real-stack E2E 2026-12-10): the previous module-level
+ * `createLocalStorageIdentityStore()` call evaluated `window.localStorage`
+ * as a default parameter the moment this module was imported — inside the
+ * service worker (no `window`) that ReferenceError killed the ENTIRE module
+ * graph, so the SW booted with zero message listeners and every proxied
+ * request hung. The default store is therefore created lazily and only
+ * touches `window` where one exists.
+ */
+let activeStore: IdentityStore | null = null;
+
+function defaultIdentityStore(): IdentityStore {
+  if (typeof window !== "undefined" && window.localStorage) {
+    return createLocalStorageIdentityStore(window.localStorage);
+  }
+  // Service worker / non-window context: the extension boot swaps in the
+  // chrome.storage-backed adapter before any real read; until then an inert
+  // store keeps module evaluation alive instead of crashing it.
+  return {
+    async read() {
+      return null;
+    },
+    async write() {
+      return undefined;
+    },
+    async clear() {
+      return undefined;
+    },
+  };
+}
 
 /** Extension bootstrap swaps this for the chrome.storage-backed store. */
 export function setIdentityStore(store: IdentityStore): void {
@@ -76,11 +137,11 @@ export function setIdentityStore(store: IdentityStore): void {
 }
 
 export function getIdentityStore(): IdentityStore {
-  return activeStore;
+  return (activeStore ??= defaultIdentityStore());
 }
 
 export async function currentIdentity(): Promise<Identity | null> {
-  return activeStore.read();
+  return getIdentityStore().read();
 }
 
 /** Origin the next request should target: per-profile override > default. */

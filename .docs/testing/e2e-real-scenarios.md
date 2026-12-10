@@ -101,15 +101,25 @@ Quy ước seed/dọn dẹp: tạo data qua API thật; giữa các test dùng `
 | Project | Spec | Kết quả |
 |---|---|---|
 | `api` | A7, B2–B5, C1, C7, E3, F2, F3, G1, G2 | 14/14 PASS |
-| `portal` | E1a–c, E2a, E5, F1a, F1b+F2 | 7/7 PASS |
+| `portal` | E1a–c, E2a, E4, E5, E6, E7, F1a, F1b+F2, F4 | 11/11 PASS |
 | `extension` | A1+A2+A4 (wizard → portal login → handoff thật → profile :8001 → Recovery ID → workspace) | 1/1 PASS |
 
-Chạy: `npx playwright test --config e2e/real/playwright.real.config.ts` (yêu cầu BE :8000/:8001, portal :5174, docker `readhead_postgres`).
+Chạy: `npx playwright test --config e2e/real/playwright.real.config.ts` (yêu cầu BE :8000/:8001, portal :5174, docker `readhead_postgres`). Tổng **26/26 PASS** (round 2, 2026-12-10).
+
+Probe nội dung thật (`scripts/probe-content.mjs`, vượt qua unit/E2E thông thường): onboarding wizard thật → seed BYOK Gemini key qua `POST /api/v1/api-keys` + PATCH settings → bài viết :8899 → drag-select → click chip "Giải thích" (CDP pierce closed shadow) → **SSE thật start→token*→done** hiển thị in-page toast + turn ghi vào `readhead.chat.*` với citations + conversationId BE thật.
 
 ### Bug thật được phát hiện bởi E2E thật (đã fix + commit)
 
 1. **BE — key Gemini sai trả 502 thay vì 400** (`40b416b`): Google báo key không hợp lệ bằng HTTP 400 "API key not valid" (không phải 401/403) → rơi vào nhánh `UPSTREAM_AI_ERROR` 502 "retry manually" thay vì `400 KEY_VALIDATION_FAILED` theo hợp đồng FE-38. Fix trong `app/core/ai/errors.py` + 2 unit test.
 2. **FE — portal login bị đóng băng vĩnh viễn** (`c594605`): Chromium không deliver `externally_connectable` messages tới extension unpacked (`--load-extension`) — `chrome.runtime.sendMessage` **không bao giờ settle** (không resolve/reject, callback cũng không chạy) → `await attemptHandoffToExtension()` treo → không điều hướng sau đăng nhập. Fix: race timeout 3s trong `sendTokenHandoff`, degrade xuống fallback URL (đã chứng minh hoạt động thật). Lưu ý môi trường test: `chrome.runtime.onMessage` trong panel tab của Playwright persistent context cũng không nhận broadcast — E2E dùng resume path (reload → `hasSession()`), cùng store state.
+
+### Bug thật được phát hiện bởi đợt probe nội dung round-2 (đã fix — commit cùng đợt này)
+
+3. **FE — content script fetch bị CORS của trang chặn (P0)**: content-script `fetch` tới BE phải tuân theo CORS của **page origin** — `host_permissions` chỉ miễn trừ extension-origin contexts, BE whitelist không chứa trang tùy ý → mọi call JSON từ content chết với network error. Fix theo hợp đồng (`extension-backend-contract.md`): content script không gọi backend trực tiếp — JSON đi qua message `API_PROXY` (SW fetch từ origin CORS-exempt rồi trả `{status, bodyText, retryAfter, requestId}`), SSE đi qua Port `"sse-proxy"` (`background/apiProxy.ts` mới + nhánh `isContentScriptContext()` trong `apiClient.ts` / `sseStreamReader.ts`).
+4. **FE — crash module-graph giết SW router (P0)**: `identity.ts` đánh giá `window.localStorage` là **default parameter tại import-time** — trong SW (không có `window`) module graph nổ → SW boot xong mà **0 onMessage listener** → mọi `chrome.runtime.sendMessage` từ content/popup treo vĩnh viễn (không reject). Fix: `defaultIdentityStore()` lazy + window-safe; kèm `bootStep()` trong `background/index.ts` để một step hỏng không kéo chết các step còn lại, lỗi persist vào `chrome.storage.local["rh_boot_error"]` để chẩn đoán.
+5. **FE — overlay host bị tái tạo, giết surface cũ**: `attachOverlay()` gọi lại tạo host closed-shadow mới mỗi lần → floating menu mount trước đó thành orphan (menu im lặng sau khi quiz-prompt boot). Fix: cache module-level `activeOverlay` trong `shadowRoot.ts` — mount lại trên cùng shadow root.
+6. **FE — `/sync/pull` bản ghi shape lệch hợp đồng (§10)**: FE kỳ vọng `{payload}`-wrapper và `updated_settings` là mảng, BE trả bản ghi **flat** và `updated_settings` là **một object hoặc null** → panel sync crash `TypeError: e.updated_settings is not iterable`. Fix `types/sync.ts` + `syncClient.ts` + tests (hợp đồng §10 là chuẩn).
+7. **FE — `Port.postMessage` JSON-hóa Uint8Array**: chunk byte qua port bị serialize thành plain object (`{0:..,1:..}`) mất type → content nhận stream rỗng dù SW gửi đủ 1616 bytes. Fix: SW gửi `Array.from(value)` (number array), content dựng lại `new Uint8Array(...)`; error-body cũng chuẩn hóa cùng kiểu.
 
 ### Phân loại còn lại
 
