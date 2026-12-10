@@ -33,7 +33,7 @@ export default defineConfig({
   },
   projects: [
     { name: "api", testMatch: /api\.spec\.ts/ },
-    { name: "portal", testMatch: /portal\.spec\.ts/ },
-    { name: "extension", testMatch: /extension\.spec\.ts/ },
+    { name: "portal", testMatch: /portal.*\.spec\.ts/ },
+    { name: "extension", testMatch: /extension.*\.spec\.ts/ },
   ],
 });
