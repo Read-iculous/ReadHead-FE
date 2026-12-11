@@ -11,6 +11,10 @@ export function GoodbyePage() {
       <p className="mt-3 text-sm text-muted-foreground">
         Toàn bộ dữ liệu của bạn đã được xóa khỏi ReadHead. Cảm ơn bạn đã từng sử dụng.
       </p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Nếu bạn chưa tải dữ liệu dự phòng (Xuất dữ liệu trên Dashboard), dữ liệu này đã không thể
+        khôi phục.
+      </p>
       <Link to="/register" className="mt-6 text-sm font-medium text-primary underline">
         Tạo tài khoản mới
       </Link>

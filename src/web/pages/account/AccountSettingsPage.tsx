@@ -81,8 +81,13 @@ export function AccountSettingsPage(): ReactNode {
   const removeAccount = useMutation({
     mutationFn: () => deleteAccount(isPasswordAccount(user) ? deletePassword : null),
     onSuccess: () => {
-      forceSignOut();
+      // F-L8 (validation F06-C1): the router commits navigations inside a
+      // transition while the auth store re-renders synchronously — signing
+      // out in the same tick lets RequireAuth bounce the still-mounted
+      // /account route to /login BEFORE /goodbye ever renders. Commit the
+      // (public) /goodbye location first, THEN flip the store to `anon`.
       navigate("/goodbye", { replace: true });
+      setTimeout(() => forceSignOut(), 0);
     },
     onError: (error: unknown) => {
       toast({ variant: "destructive", title: accountChangeMessage(toApiErrorView(error)) });
@@ -219,7 +224,11 @@ export function AccountSettingsPage(): ReactNode {
         <h2 className="text-sm font-semibold text-destructive">Vùng nguy hiểm</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Xóa tài khoản xóa toàn bộ dữ liệu (history, highlights, conversations, quizzes). Hành động
-          này không thể hoàn tác.
+          này không thể hoàn tác. Chưa tải dữ liệu dự phòng? Hãy dùng{" "}
+          <Link to="/dashboard" className="underline">
+            Xuất dữ liệu trên Dashboard
+          </Link>{" "}
+          trước khi tiếp tục.
         </p>
         {confirmDelete ? (
           <form onSubmit={onDeleteSubmit} className="mt-3 space-y-3">
