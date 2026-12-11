@@ -15,6 +15,7 @@
  * user.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
@@ -29,6 +30,7 @@ import {
 } from "@/web/auth/oauth";
 
 export function OAuthCallbackPage(): ReactNode {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const adopt = useWebAuthStore((state) => state.adoptOAuthSession);
@@ -78,39 +80,39 @@ export function OAuthCallbackPage(): ReactNode {
     <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 text-center">
       {denied ? (
         <>
-          <h1 className="text-2xl font-semibold text-foreground">Đăng nhập GitHub đã bị hủy</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Bạn có thể thử lại hoặc đăng nhập bằng email và mật khẩu.
-          </p>
+          <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.oauth.deniedTitle")}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{t("web.auth.oauth.deniedBody")}</p>
           <Link to="/login" className="mt-6 text-sm font-medium text-primary underline">
-            Quay lại đăng nhập
+            {t("web.auth.backToLogin")}
           </Link>
         </>
       ) : mismatch ? (
         <>
-          <h1 className="text-2xl font-semibold text-foreground">Đăng nhập GitHub chưa thành công</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Phiên đăng nhập ngoài không hợp lệ hoặc đã hết hạn — hãy thử lại từ trang đăng nhập.
-          </p>
+          <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.oauth.failedTitle")}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">{t("web.auth.oauth.mismatchBody")}</p>
           <Link to="/login" className="mt-6 text-sm font-medium text-primary underline">
-            Quay lại đăng nhập
+            {t("web.auth.backToLogin")}
           </Link>
         </>
       ) : outcome === "failed" ? (
         <>
-          <h1 className="text-2xl font-semibold text-foreground">Đăng nhập GitHub chưa thành công</h1>
+          <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.oauth.failedTitle")}</h1>
           {banner ? (
             <div className="mt-4 w-full">
-              <ErrorBanner title="Lỗi" description={banner} onDismiss={() => setBanner(null)} />
+              <ErrorBanner
+                title={t("web.auth.errorBannerTitle")}
+                description={banner}
+                onDismiss={() => setBanner(null)}
+              />
             </div>
           ) : null}
           <Link to="/login" className="mt-6 text-sm font-medium text-primary underline">
-            Quay lại đăng nhập
+            {t("web.auth.backToLogin")}
           </Link>
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {window.opener ? "Đang hoàn tất đăng nhập…" : "Đang xác thực với GitHub…"}
+          {window.opener ? t("web.auth.oauth.handingOff") : t("web.auth.oauth.exchanging")}
         </p>
       )}
     </main>

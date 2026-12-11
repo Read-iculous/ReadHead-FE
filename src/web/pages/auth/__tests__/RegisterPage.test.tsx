@@ -25,6 +25,9 @@ vi.mock("@/shared/services/apiClient", async (importOriginal) => {
 });
 
 import { ApiError } from "@/shared/services/apiClient";
+// errorMessages resolves through i18next — initialize the shared instance
+// (vi default) before asserting mapped copy.
+import "@/shared/i18n";
 import { RegisterPage } from "@/web/pages/auth/RegisterPage";
 
 afterEach(cleanup);
@@ -145,12 +148,70 @@ describe("RegisterPage (FE-38)", () => {
 
   it("keeps the form values after a failed submit", async () => {
     const user = userEvent.setup();
-    mocks.apiEnvelope.mockRejectedValue(new ApiError(422, { code: "VALIDATION_ERROR", detail: "bad input" }));
+    mocks.apiEnvelope.mockRejectedValue(
+      new ApiError(422, { code: "VALIDATION_ERROR", detail: "Request validation failed", field: "email" }),
+    );
     renderRegister();
     await fill(user);
     await user.click(screen.getByRole("button", { name: "Tạo tài khoản" }));
     await waitFor(() => expect(screen.getByText("Kiểm tra định dạng email.")).toBeTruthy());
     expect((screen.getByLabelText("Mật khẩu") as HTMLInputElement).value).toBe("Sup3r-secret!");
     expect((screen.getByRole("button", { name: "Tạo tài khoản" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("attributes a field-less 422 to the banner, never to both inputs (F-R2)", async () => {
+    const user = userEvent.setup();
+    mocks.apiEnvelope.mockRejectedValue(
+      new ApiError(422, { code: "VALIDATION_ERROR", detail: "Request validation failed", field: null }),
+    );
+    renderRegister();
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Tạo tài khoản" }));
+    await waitFor(() => expect(screen.getByText("Dữ liệu chưa hợp lệ — kiểm tra lại các trường.")).toBeTruthy());
+    // No inline field slot lit up — the BE named no field.
+    expect(screen.queryByText("Kiểm tra định dạng email.")).toBeNull();
+    expect(screen.queryByText("Mật khẩu chưa đạt yêu cầu (8–72 byte).")).toBeNull();
+  });
+
+  it("attributes a 422 to the single BE-named field only (F-R2)", async () => {
+    const user = userEvent.setup();
+    mocks.apiEnvelope.mockRejectedValue(
+      new ApiError(422, { code: "VALIDATION_ERROR", detail: "Request validation failed", field: "password" }),
+    );
+    renderRegister();
+    await fill(user);
+    await user.click(screen.getByRole("button", { name: "Tạo tài khoản" }));
+    await waitFor(() => expect(screen.getByText("Mật khẩu chưa đạt yêu cầu (8–72 byte).")).toBeTruthy());
+    expect(screen.queryByText("Kiểm tra định dạng email.")).toBeNull();
+  });
+
+  it("toggles the password visibility (show/hide, symmetric with /login)", async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    const input = screen.getByLabelText("Mật khẩu") as HTMLInputElement;
+    // two toggles (password + confirm) — target the first one
+    const toggle = screen.getAllByRole("button", { name: "Hiện mật khẩu" })[0];
+    expect(input.type).toBe("password");
+    await user.click(toggle);
+    expect(input.type).toBe("text");
+    expect(screen.getAllByRole("button", { name: "Ẩn mật khẩu" })[0]).toBeTruthy();
+    await user.click(screen.getAllByRole("button", { name: "Ẩn mật khẩu" })[0]);
+    expect(input.type).toBe("password");
+  });
+
+  it("renders in English after switching the interface language (C18/F-R4)", async () => {
+    const user = userEvent.setup();
+    renderRegister();
+    await user.click(screen.getByRole("button", { name: "EN" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Create your ReadHead account" })).toBeTruthy(),
+    );
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(screen.getByText(/8–72 byte limit/)).toBeTruthy();
+    // back to vi so the rest of the suite keeps its Vietnamese expectations
+    await user.click(screen.getByRole("button", { name: "VI" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Tạo tài khoản ReadHead" })).toBeTruthy(),
+    );
   });
 });

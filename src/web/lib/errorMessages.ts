@@ -1,22 +1,52 @@
 /**
  * Web portal error mapping (FE-20, ui/web-dashboard.md §2/§6).
- * Every mapped code → a specific Vietnamese message; unmapped codes fall back
- * to the generic banner carrying the raw `detail` (never swallow unknowns).
+ * Every mapped code resolves through i18n (`web.auth.errors.*`) so the auth
+ * surfaces speak the ACTIVE interface language (validation F01-C18 / finding
+ * F-R4 — the strings are no longer hardcoded Vietnamese). Unmapped codes fall
+ * back to the generic banner carrying the raw `detail` (never swallow
+ * unknowns).
+ *
+ * `toApiErrorView` also surfaces the BE envelope `field` (validation F-R2):
+ * callers attribute 422 VALIDATION_ERROR messages to the named slot instead
+ * of blanket-marking every input.
  */
+import i18n from "i18next";
 import { ApiError } from "@/shared/services/apiClient";
 
-type ApiErrorLike = { status?: number; code?: string; detail?: string; retryAfter?: number };
+type ApiErrorLike = {
+  status?: number;
+  code?: string;
+  detail?: string;
+  field?: string | null;
+  retryAfter?: number;
+};
+
+export interface ApiErrorView {
+  status: number;
+  code: string;
+  detail: string;
+  /** BE envelope `field` (e.g. "email" | "password" | "full_name") — null when absent. */
+  field: string | null;
+  retryAfter?: number;
+}
 
 /** Normalize anything thrown into an ApiError-shaped view. */
-export function toApiErrorView(error: unknown): Required<Pick<ApiErrorLike, "status" | "code">> & { detail: string; retryAfter?: number } {
+export function toApiErrorView(error: unknown): ApiErrorView {
   if (error instanceof ApiError) {
-    return { status: error.status, code: error.code, detail: error.message, retryAfter: error.retryAfter };
+    return {
+      status: error.status,
+      code: error.code,
+      detail: error.message,
+      field: error.field,
+      retryAfter: error.retryAfter,
+    };
   }
   const like = (error ?? {}) as ApiErrorLike;
   return {
     status: like.status ?? 0,
     code: like.code ?? "UNKNOWN",
-    detail: like.detail ?? "Đã xảy ra lỗi không mong muốn.",
+    detail: like.detail ?? i18n.t("web.auth.errors.unexpected"),
+    field: like.field ?? null,
     retryAfter: like.retryAfter,
   };
 }
@@ -24,48 +54,52 @@ export function toApiErrorView(error: unknown): Required<Pick<ApiErrorLike, "sta
 /** Login/register/forgot — anti-enumeration neutral copy (§2.1/§2.2). */
 export function authFlowMessage(view: ReturnType<typeof toApiErrorView>): string {
   const { status, code, detail } = view;
-  if (status === 0) return "Không thể kết nối máy chủ. Kiểm tra mạng và thử lại.";
+  if (status === 0) return i18n.t("web.auth.errors.network");
   switch (code) {
     case "INVALID_CREDENTIALS":
-      return "Email hoặc mật khẩu chưa đúng. Hãy thử lại hoặc đặt lại mật khẩu.";
+      return i18n.t("web.auth.errors.invalidCredentials");
     case "EMAIL_ALREADY_EXISTS":
-      return "Một tài khoản với email này có thể đã tồn tại — thử đăng nhập hoặc đặt lại mật khẩu.";
+      return i18n.t("web.auth.errors.emailMayExist");
     case "USER_SUSPENDED":
-      return "Tài khoản của bạn đã bị tạm khóa.";
+      return i18n.t("web.auth.errors.suspended");
     case "EMAIL_NOT_VERIFIED":
-      return "Hãy xác thực email trước khi đăng nhập — kiểm tra hộp thư của bạn.";
+      return i18n.t("web.auth.errors.emailNotVerified");
     case "SERVICE_DEGRADED":
-      return "Đăng nhập bằng nhà cung cấp ngoài chưa được cấu hình trên máy chủ. Hãy dùng email và mật khẩu.";
+      return i18n.t("web.auth.errors.serviceDegraded");
     case "OAUTH_EMAIL_MISSING":
-      return "Tài khoản nhà cung cấp ngoài không có email xác thực — dùng email và mật khẩu hoặc xác thực email tại nhà cung cấp.";
+      return i18n.t("web.auth.errors.oauthEmailMissing");
     case "OAUTH_STATE_MISMATCH":
-      return "Phiên đăng nhập ngoài không hợp lệ hoặc đã hết hạn — hãy thử lại.";
+      return i18n.t("web.auth.errors.oauthStateMismatch");
     case "UNSUPPORTED_LANGUAGE":
-      return "Ngôn ngữ không được hỗ trợ. Vui lòng chọn lại.";
+      return i18n.t("web.auth.errors.unsupportedLanguage");
     case "RATE_LIMIT_EXCEEDED":
       return view.retryAfter && view.retryAfter > 0
-        ? `Quá nhiều yêu cầu. Thử lại sau ${view.retryAfter}s.`
-        : "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.";
+        ? i18n.t("web.auth.errors.rateLimitedIn", { seconds: view.retryAfter })
+        : i18n.t("web.auth.errors.rateLimited");
     case "VALIDATION_ERROR":
-      return detail || "Dữ liệu chưa hợp lệ — kiểm tra lại các trường.";
+      // The BE detail for schema 422s is the fixed English sentence — prefer
+      // the localized generic over leaking it into a vi/en UI.
+      return detail && detail !== "Request validation failed"
+        ? detail
+        : i18n.t("web.auth.errors.invalidData");
     default:
-      return detail || "Đã xảy ra lỗi. Vui lòng thử lại.";
+      return detail || i18n.t("web.auth.errors.generic");
   }
 }
 
 /** Account-change specific codes surface inline, never as a generic 400. */
 export function accountChangeMessage(view: ReturnType<typeof toApiErrorView>): string {
   const { status, code } = view;
-  if (status === 0) return "Không thể kết nối máy chủ. Kiểm tra mạng và thử lại.";
+  if (status === 0) return i18n.t("web.auth.errors.network");
   switch (code) {
     case "EMAIL_ALREADY_EXISTS":
-      return "Email này đã được dùng bởi tài khoản khác.";
+      return i18n.t("web.auth.errors.emailUsedByOther");
     case "NO_PASSWORD_SET":
-      return "Tài khoản chưa có mật khẩu (đăng nhập bằng OAuth). Hãy đặt mật khẩu qua liên kết \"Quên mật khẩu\".";
+      return i18n.t("web.auth.errors.noPasswordSet");
     case "INVALID_CREDENTIALS":
-      return "Mật khẩu hiện tại chưa đúng.";
+      return i18n.t("web.auth.errors.wrongCurrentPassword");
     case "SAME_PASSWORD":
-      return "Mật khẩu mới trùng với mật khẩu hiện tại.";
+      return i18n.t("web.auth.errors.samePassword");
     default:
       return authFlowMessage(view);
   }

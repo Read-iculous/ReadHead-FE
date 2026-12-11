@@ -24,10 +24,12 @@ import { adoptOAuthTokens, useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { safeInternalRedirect } from "@/web/guards/RequireAuth";
 import { groupUsageByDate } from "@/web/pages/dashboard/OverviewPage";
 import { accountChangeMessage, authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
+// errorMessages resolves through i18next — initialize the shared instance.
+import "@/shared/i18n";
 import { fetchHistory, fetchWebHighlights } from "@/web/services/webPortalService";
 
 function view(status: number, code: string, detail = "detail", retryAfter?: number) {
-  return { status, code, detail, retryAfter };
+  return { status, code, detail, field: null, retryAfter };
 }
 
 describe("tokenStore", () => {

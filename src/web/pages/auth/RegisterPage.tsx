@@ -6,17 +6,24 @@
  *  - Password strength hint: live advisory checklist (length, mixed case,
  *    digit/symbol) — the BE remains the authority (8–72 byte UTF-8, no NUL).
  *  - `409 EMAIL_ALREADY_EXISTS` → neutral anti-enumeration copy (never
- *    "this email is taken" as a confirmed fact); field-level `422` inline;
- *    in-flight keeps the form values and disables submit.
+ *    "this email is taken" as a confirmed fact); field-level `422` inline
+ *    attributed by the BE `field` (F-R2 — no blanket marking); in-flight
+ *    keeps the form values and disables submit.
+ *  - 429 → LIVE countdown from `Retry-After` (parity with /login, F-R1).
  *  - OAuth (§2.1): Google + GitHub — an OAuth identity arrives already
  *    verified, so it enters the portal via the shared post-login pipeline.
+ *  - All copy flows through i18n `web.auth.*` (C18/F-R4) with the vi/en
+ *    toggle in the corner.
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { apiEnvelope } from "@/shared/services/apiClient";
 import { Button } from "@/shared/components/ui/button";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
+import { AuthLanguageToggle } from "./AuthLanguageToggle";
 import { OAuthButtons } from "./OAuthButtons";
 
 interface RegisterResponse {
@@ -25,24 +32,47 @@ interface RegisterResponse {
   verification_email_sent?: boolean | null;
 }
 
-function passwordChecks(password: string): Array<{ met: boolean; label: string }> {
+function passwordChecks(password: string): Array<{ met: boolean; key: string }> {
   return [
-    { met: password.length >= 8, label: "Ít nhất 8 ký tự" },
-    { met: /[a-z]/.test(password) && /[A-Z]/.test(password), label: "Có cả chữ hoa và chữ thường" },
-    { met: /\d/.test(password), label: "Có ít nhất một chữ số" },
-    { met: /[^A-Za-z0-9]/.test(password), label: "Có ít nhất một ký tự đặc biệt" },
+    { met: password.length >= 8, key: "web.auth.hintLength" },
+    { met: /[a-z]/.test(password) && /[A-Z]/.test(password), key: "web.auth.hintCase" },
+    { met: /\d/.test(password), key: "web.auth.hintDigit" },
+    { met: /[^A-Za-z0-9]/.test(password), key: "web.auth.hintSymbol" },
   ];
 }
 
+interface FieldErrors {
+  name?: string;
+  email?: string;
+  password?: string;
+  confirm?: string;
+}
+
+/** F-R2: attribute a 422 to the single BE-named field — never blanket-mark. */
+function validationFieldErrors(
+  field: string | null,
+  t: (key: string) => string,
+): { errors: FieldErrors; banner: string | null } {
+  if (field === "email") return { errors: { email: t("web.auth.emailFormatError") }, banner: null };
+  if (field === "password")
+    return { errors: { password: t("web.auth.passwordFormatError") }, banner: null };
+  if (field === "full_name")
+    return { errors: { name: t("web.auth.nameFormatError") }, banner: null };
+  return { errors: {}, banner: t("web.auth.errors.invalidData") };
+}
+
 export function RegisterPage(): ReactNode {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; confirm?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   /** §2 AC parity with /login: 429 → LIVE countdown from `Retry-After`. */
   const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
   const rateLimited = rateLimitSeconds > 0;
@@ -63,7 +93,7 @@ export function RegisterPage(): ReactNode {
     setBanner(null);
     setFieldErrors({});
     if (password !== confirm) {
-      setFieldErrors({ confirm: "Mật khẩu nhập lại chưa khớp." });
+      setFieldErrors({ confirm: t("web.auth.confirmMismatch") });
       return;
     }
     setSubmitting(true);
@@ -82,7 +112,9 @@ export function RegisterPage(): ReactNode {
     } catch (error) {
       const view = toApiErrorView(error);
       if (view.code === "VALIDATION_ERROR") {
-        setFieldErrors({ email: "Kiểm tra định dạng email.", password: "Mật khẩu chưa đạt yêu cầu (8–72 byte)." });
+        const routed = validationFieldErrors(view.field, t);
+        setFieldErrors(routed.errors);
+        if (routed.banner) setBanner(routed.banner);
       }
       // 409 uses the neutral anti-enumeration copy — never confirm existence.
       // (BE answers 201-always since the F-R3 fix; this branch stays as
@@ -91,9 +123,11 @@ export function RegisterPage(): ReactNode {
         setRateLimitSeconds(Math.ceil(view.retryAfter ?? 0));
       }
       setBanner(
-        view.code === "EMAIL_ALREADY_EXISTS"
-          ? "Một tài khoản với email này có thể đã tồn tại — thử đăng nhập hoặc đặt lại mật khẩu."
-          : authFlowMessage(view),
+        (current) =>
+          current ??
+          (view.code === "EMAIL_ALREADY_EXISTS"
+            ? t("web.auth.errors.emailMayExist")
+            : authFlowMessage(view)),
       );
     } finally {
       setSubmitting(false);
@@ -103,20 +137,27 @@ export function RegisterPage(): ReactNode {
   const locked = submitting || rateLimitSeconds > 0;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
-      <h1 className="text-2xl font-semibold text-foreground">Tạo tài khoản ReadHead</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Đồng bộ đọc, highlight và AI giữa các thiết bị.</p>
+    <main className="relative mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
+      <div className="absolute right-4 top-4">
+        <AuthLanguageToggle />
+      </div>
+      <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.registerTitle")}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{t("web.auth.registerSubtitle")}</p>
 
       {banner ? (
         <div className="mt-4">
-          <ErrorBanner title="Đăng ký chưa thành công" description={banner} onDismiss={() => setBanner(null)} />
+          <ErrorBanner
+            title={t("web.auth.registerFailed")}
+            description={banner}
+            onDismiss={() => setBanner(null)}
+          />
         </div>
       ) : null}
 
       <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         <div>
           <label htmlFor="register-name" className="text-sm font-medium text-foreground">
-            Tên hiển thị (tùy chọn)
+            {t("web.auth.nameLabel")}
           </label>
           <input
             id="register-name"
@@ -126,11 +167,17 @@ export function RegisterPage(): ReactNode {
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             autoComplete="name"
+            aria-invalid={Boolean(fieldErrors.name)}
           />
+          {fieldErrors.name ? (
+            <p className="mt-1 text-sm text-destructive" role="alert">
+              {fieldErrors.name}
+            </p>
+          ) : null}
         </div>
         <div>
           <label htmlFor="register-email" className="text-sm font-medium text-foreground">
-            Email
+            {t("web.auth.emailLabel")}
           </label>
           <input
             id="register-email"
@@ -140,6 +187,7 @@ export function RegisterPage(): ReactNode {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
+            aria-invalid={Boolean(fieldErrors.email)}
           />
           {fieldErrors.email ? (
             <p className="mt-1 text-sm text-destructive" role="alert">
@@ -149,31 +197,41 @@ export function RegisterPage(): ReactNode {
         </div>
         <div>
           <label htmlFor="register-password" className="text-sm font-medium text-foreground">
-            Mật khẩu
+            {t("web.auth.passwordLabel")}
           </label>
-          <input
-            id="register-password"
-            type="password"
-            required
-            className="mt-1 w-full rounded-md border bg-background p-2"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
+          <div className="relative mt-1">
+            <input
+              id="register-password"
+              type={showPassword ? "text" : "password"}
+              required
+              className="w-full rounded-md border bg-background p-2 pr-10"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              aria-invalid={Boolean(fieldErrors.password)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? t("web.auth.hidePassword") : t("web.auth.showPassword")}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 right-2 flex items-center text-muted-foreground transition hover:text-foreground"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
           {/* Advisory strength hint — BE stays the authority. */}
           <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground" data-rh-password-hint>
             {checks.map((check) => (
-              <li key={check.label} className={check.met ? "text-success" : undefined}>
-                {check.met ? "✓" : "○"} {check.label}
+              <li key={check.key} className={check.met ? "text-success" : undefined}>
+                {check.met ? "✓" : "○"} {t(check.key)}
               </li>
             ))}
           </ul>
           {/* Validation C8: the BE limit counts BYTES — Vietnamese diacritics
               cost 2+ bytes each, so a long-looking password can still be
               rejected. Name the real unit so the hint cannot mislead. */}
-          <p className="mt-1 text-xs text-muted-foreground">
-            Giới hạn 8–72 byte: ký tự có dấu (tiếng Việt) tính nhiều byte hơn ký tự ASCII.
-          </p>
+          <p className="mt-1 text-xs text-muted-foreground">{t("web.auth.byteNote")}</p>
           {fieldErrors.password ? (
             <p className="mt-1 text-sm text-destructive" role="alert">
               {fieldErrors.password}
@@ -182,17 +240,29 @@ export function RegisterPage(): ReactNode {
         </div>
         <div>
           <label htmlFor="register-confirm" className="text-sm font-medium text-foreground">
-            Nhập lại mật khẩu
+            {t("web.auth.confirmPasswordLabel")}
           </label>
-          <input
-            id="register-confirm"
-            type="password"
-            required
-            className="mt-1 w-full rounded-md border bg-background p-2"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            autoComplete="new-password"
-          />
+          <div className="relative mt-1">
+            <input
+              id="register-confirm"
+              type={showConfirm ? "text" : "password"}
+              required
+              className="w-full rounded-md border bg-background p-2 pr-10"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              aria-invalid={Boolean(fieldErrors.confirm)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowConfirm((v) => !v)}
+              aria-label={showConfirm ? t("web.auth.hidePassword") : t("web.auth.showPassword")}
+              aria-pressed={showConfirm}
+              className="absolute inset-y-0 right-2 flex items-center text-muted-foreground transition hover:text-foreground"
+            >
+              {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
           {fieldErrors.confirm ? (
             <p className="mt-1 text-sm text-destructive" role="alert">
               {fieldErrors.confirm}
@@ -201,19 +271,19 @@ export function RegisterPage(): ReactNode {
         </div>
         <Button type="submit" className="w-full" disabled={locked}>
           {submitting
-            ? "Đang tạo tài khoản…"
+            ? t("web.auth.creating")
             : rateLimitSeconds > 0
-              ? `Thử lại sau ${rateLimitSeconds}s…`
-              : "Tạo tài khoản"}
+              ? t("web.auth.retryIn", { seconds: rateLimitSeconds })
+              : t("web.auth.signUp")}
         </Button>
       </form>
 
       <OAuthButtons />
 
       <p className="mt-4 text-sm text-muted-foreground">
-        Đã có tài khoản?{" "}
+        {t("web.auth.hasAccount")}{" "}
         <Link to="/login" className="text-primary underline">
-          Đăng nhập
+          {t("web.auth.signIn")}
         </Link>
       </p>
     </main>

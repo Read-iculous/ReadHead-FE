@@ -15,6 +15,8 @@ import {
   peekOAuthState,
 } from "@/web/auth/oauth";
 import { authFlowMessage } from "@/web/lib/errorMessages";
+// errorMessages resolves through i18next — initialize the shared instance.
+import "@/shared/i18n";
 
 const mocks = vi.hoisted(() => ({
   apiEnvelope: vi.fn(),
@@ -77,7 +79,7 @@ describe("popup handoff message guard", () => {
 describe("authFlowMessage — OAuth + verify mappings", () => {
   it("maps the new codes to Vietnamese copy", () => {
     const view = (code: string, status = 403): Parameters<typeof authFlowMessage>[0] =>
-      ({ status, code, detail: "raw-be-detail" });
+      ({ status, code, detail: "raw-be-detail", field: null });
     expect(authFlowMessage(view("EMAIL_NOT_VERIFIED"))).toMatch(/xác thực email/);
     expect(authFlowMessage(view("SERVICE_DEGRADED", 503))).toMatch(/chưa được cấu hình/);
     expect(authFlowMessage(view("OAUTH_EMAIL_MISSING", 400))).toMatch(/email xác thực/);

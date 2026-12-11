@@ -2,15 +2,19 @@
  * `/reset-password` (§2.3, FE-20) — `?token=` + new password ×2 →
  * `POST /auth/reset-password`. Success → `/login` with a confirmation;
  * invalid/expired token → specific error with a forgot-password link.
+ * Copy flows through i18n `web.auth.reset.*` (C18/F-R4).
  */
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/shared/components/ui/button";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { api } from "@/shared/services/apiClient";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
+import { AuthLanguageToggle } from "./AuthLanguageToggle";
 
 export function ResetPasswordPage(): ReactNode {
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token");
   const navigate = useNavigate();
@@ -27,11 +31,11 @@ export function ResetPasswordPage(): ReactNode {
     setLocalError(null);
     setBanner(null);
     if (!token) {
-      setBanner("Liên kết đặt lại không hợp lệ — hãy yêu cầu liên kết mới.");
+      setBanner(t("web.auth.reset.linkInvalid"));
       return;
     }
     if (password !== confirm) {
-      setLocalError("Mật khẩu xác nhận không khớp.");
+      setLocalError(t("web.auth.reset.confirmMismatch"));
       return;
     }
     setSubmitting(true);
@@ -50,17 +54,24 @@ export function ResetPasswordPage(): ReactNode {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
-      <h1 className="text-2xl font-semibold text-foreground">Đặt lại mật khẩu</h1>
+    <main className="relative mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
+      <div className="absolute right-4 top-4">
+        <AuthLanguageToggle />
+      </div>
+      <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.reset.title")}</h1>
       {banner ? (
         <div className="mt-4">
-          <ErrorBanner title="Không thể đặt lại mật khẩu" description={banner} onDismiss={() => setBanner(null)} />
+          <ErrorBanner
+            title={t("web.auth.reset.failed")}
+            description={banner}
+            onDismiss={() => setBanner(null)}
+          />
         </div>
       ) : null}
       <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         <div>
           <label htmlFor="reset-password" className="text-sm font-medium text-foreground">
-            Mật khẩu mới
+            {t("web.auth.reset.newPasswordLabel")}
           </label>
           <input
             id="reset-password"
@@ -76,7 +87,7 @@ export function ResetPasswordPage(): ReactNode {
         </div>
         <div>
           <label htmlFor="reset-confirm" className="text-sm font-medium text-foreground">
-            Xác nhận mật khẩu
+            {t("web.auth.reset.confirmLabel")}
           </label>
           <input
             id="reset-confirm"
@@ -90,11 +101,11 @@ export function ResetPasswordPage(): ReactNode {
           {localError ? <p className="mt-1 text-xs text-destructive">{localError}</p> : null}
         </div>
         <Button type="submit" disabled={submitting} className="w-full">
-          {submitting ? "Đang lưu…" : "Đặt lại mật khẩu"}
+          {submitting ? t("web.auth.reset.saving") : t("web.auth.reset.submit")}
         </Button>
       </form>
       <Link to="/forgot-password" className="mt-4 text-sm text-muted-foreground underline">
-        Yêu cầu liên kết mới
+        {t("web.auth.reset.requestNewLink")}
       </Link>
     </main>
   );

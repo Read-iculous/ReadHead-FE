@@ -2,29 +2,47 @@
  * `/login` (§2.2, FE-20). Error mapping: 401 INVALID_CREDENTIALS → neutral
  * anti-enumeration copy; 403 EMAIL_NOT_VERIFIED → verify-pending view
  * (`/verify-email?email=…`, resend 3/hour — Spec v2 §2 AC); 422 field-level
- * inline; 429 → live countdown from `Retry-After`, submit disabled until the
- * window expires; offline → banner, submit re-enabled; in-flight → spinner,
- * no double-submit, form values kept. OAuth: Google (GSI id_token) + GitHub
- * (popup, popup-blocked → full-page fallback, §2 AC-2.5). Success → admin
- * lands `/admin` (§5), everyone else honors the internal `?redirect=`
- * (open-redirect guarded) or `/` — identical pipeline via completePortalLogin.
+ * inline attributed by the BE `field` (F-R2); 429 → live countdown from
+ * `Retry-After`, submit disabled until the window expires; offline → banner,
+ * submit re-enabled; in-flight → spinner, no double-submit, form values
+ * kept. OAuth: Google (GSI id_token) + GitHub (popup, popup-blocked →
+ * full-page fallback, §2 AC-2.5). Success → admin lands `/admin` (§5),
+ * everyone else honors the internal `?redirect=` (open-redirect guarded) or
+ * `/` — identical pipeline via completePortalLogin. Copy flows through i18n
+ * `web.auth.*` (C18/F-R4) with the vi/en toggle in the corner.
  */
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { completePortalLogin } from "@/web/auth/postLogin";
+import { AuthLanguageToggle } from "./AuthLanguageToggle";
 import { OAuthButtons } from "./OAuthButtons";
 
+/** F-R2: attribute a 422 to the single BE-named field — never blanket-mark. */
+function validationFieldErrors(
+  field: string | null,
+  t: (key: string) => string,
+): { errors: { email?: string; password?: string }; banner: string | null } {
+  if (field === "email") return { errors: { email: t("web.auth.emailFormatError") }, banner: null };
+  if (field === "password")
+    return { errors: { password: t("web.auth.passwordFormatError") }, banner: null };
+  return { errors: {}, banner: t("web.auth.errors.invalidData") };
+}
+
 export function LoginPage(): ReactNode {
+  const { t } = useTranslation();
   const login = useWebAuthStore((state) => state.login);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -53,7 +71,9 @@ export function LoginPage(): ReactNode {
     } catch (error) {
       const view = toApiErrorView(error);
       if (view.code === "VALIDATION_ERROR") {
-        setFieldErrors({ email: "Kiểm tra định dạng email.", password: "Kiểm tra mật khẩu." });
+        const routed = validationFieldErrors(view.field, t);
+        setFieldErrors(routed.errors);
+        if (routed.banner) setBanner(routed.banner);
       }
       if (view.code === "EMAIL_NOT_VERIFIED") {
         // §2 AC: verify-pending view — never a generic error banner. The
@@ -64,7 +84,7 @@ export function LoginPage(): ReactNode {
       if (view.code === "RATE_LIMIT_EXCEEDED" && (view.retryAfter ?? 0) > 0) {
         setRateLimitSeconds(Math.ceil(view.retryAfter ?? 0));
       }
-      setBanner(authFlowMessage(view));
+      setBanner((current) => current ?? authFlowMessage(view));
     } finally {
       setSubmitting(false);
     }
@@ -73,20 +93,27 @@ export function LoginPage(): ReactNode {
   const locked = submitting || rateLimitSeconds > 0;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
-      <h1 className="text-2xl font-semibold text-foreground">Đăng nhập ReadHead</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Tiếp tục quản lý đọc và AI của bạn.</p>
+    <main className="relative mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
+      <div className="absolute right-4 top-4">
+        <AuthLanguageToggle />
+      </div>
+      <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.loginTitle")}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{t("web.auth.loginSubtitle")}</p>
 
       {banner ? (
         <div className="mt-4">
-          <ErrorBanner title="Đăng nhập chưa thành công" description={banner} onDismiss={() => setBanner(null)} />
+          <ErrorBanner
+            title={t("web.auth.loginFailed")}
+            description={banner}
+            onDismiss={() => setBanner(null)}
+          />
         </div>
       ) : null}
 
       <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         <div>
           <label htmlFor="login-email" className="text-sm font-medium text-foreground">
-            Email
+            {t("web.auth.emailLabel")}
           </label>
           <input
             id="login-email"
@@ -102,26 +129,37 @@ export function LoginPage(): ReactNode {
         </div>
         <div>
           <label htmlFor="login-password" className="text-sm font-medium text-foreground">
-            Mật khẩu
+            {t("web.auth.passwordLabel")}
           </label>
-          <input
-            id="login-password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            aria-invalid={Boolean(fieldErrors.password)}
-          />
+          <div className="relative mt-1">
+            <input
+              id="login-password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 pr-10 text-sm"
+              aria-invalid={Boolean(fieldErrors.password)}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? t("web.auth.hidePassword") : t("web.auth.showPassword")}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 right-2 flex items-center text-muted-foreground transition hover:text-foreground"
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
           {fieldErrors.password ? <p className="mt-1 text-xs text-destructive">{fieldErrors.password}</p> : null}
         </div>
         <Button type="submit" disabled={locked} className="w-full">
           {submitting
-            ? "Đang đăng nhập…"
+            ? t("web.auth.loggingIn")
             : rateLimitSeconds > 0
-              ? `Thử lại sau ${rateLimitSeconds}s…`
-              : "Đăng nhập"}
+              ? t("web.auth.retryIn", { seconds: rateLimitSeconds })
+              : t("web.auth.signIn")}
         </Button>
       </form>
 
@@ -129,10 +167,10 @@ export function LoginPage(): ReactNode {
 
       <div className="mt-4 flex justify-between text-sm">
         <Link to="/forgot-password" className="text-muted-foreground underline">
-          Quên mật khẩu?
+          {t("web.auth.forgotPassword")}
         </Link>
         <Link to="/register" className="font-medium text-primary underline">
-          Tạo tài khoản
+          {t("web.auth.signUp")}
         </Link>
       </div>
     </main>
