@@ -51,6 +51,9 @@ export function LoginPage(): ReactNode {
   /** §2 AC: 429 → LIVE countdown from `Retry-After`; submit locked meanwhile. */
   const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
   const rateLimited = rateLimitSeconds > 0;
+  /** F04-C2: a successful password reset lands here with ?reset=ok — confirm
+   * that every other device was signed out (BE revokes all sessions). */
+  const resetDone = searchParams.get("reset") === "ok";
 
   useEffect(() => {
     if (!rateLimited) return;
@@ -108,6 +111,15 @@ export function LoginPage(): ReactNode {
       </div>
       <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.loginTitle")}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{t("web.auth.loginSubtitle")}</p>
+
+      {resetDone ? (
+        <p
+          role="status"
+          className="mt-4 rounded-md border border-green-600/40 bg-green-500/10 px-3 py-2 text-sm text-foreground"
+        >
+          {t("web.auth.resetDone")}
+        </p>
+      ) : null}
 
       {banner ? (
         <div className="mt-4">

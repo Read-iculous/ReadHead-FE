@@ -72,6 +72,14 @@ export function authFlowMessage(view: ReturnType<typeof toApiErrorView>): string
       return i18n.t("web.auth.errors.oauthStateMismatch");
     case "UNSUPPORTED_LANGUAGE":
       return i18n.t("web.auth.errors.unsupportedLanguage");
+    case "RESET_TOKEN_EXPIRED":
+    case "RESET_TOKEN_INVALID":
+      // F04-C3/C4: expiry and single-use exhaustion share ONE neutral copy —
+      // never hint which state the token is in.
+      return i18n.t("web.auth.reset.linkInvalid");
+    case "SAME_PASSWORD":
+      // F04-C6: the reset must change the secret; the link stays live.
+      return i18n.t("web.auth.errors.samePassword");
     case "RATE_LIMIT_EXCEEDED": {
       const seconds = view.retryAfter ?? 0;
       if (seconds <= 0) return i18n.t("web.auth.errors.rateLimited");

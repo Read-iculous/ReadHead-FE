@@ -162,6 +162,20 @@ describe("LoginPage (Spec v2 §2)", () => {
     expect(mocks.attemptHandoff).toHaveBeenCalledTimes(1);
   });
 
+  it("?reset=ok → success notice confirming all other devices were signed out (F04-C2)", () => {
+    renderLogin("/login?reset=ok");
+    const notice = screen.getByRole("status");
+    expect(notice.textContent).toContain("Mật khẩu đã được đặt lại");
+    expect(notice.textContent).toContain("đã bị đăng xuất");
+    // No error banner should be triggered by the confirmation param.
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("/login without ?reset=ok shows no reset notice", () => {
+    renderLogin();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("in-flight submit disables the button (no double-submit from the UI)", async () => {
     let release!: () => void;
     mocks.login.mockReturnValue(

@@ -178,6 +178,7 @@
       "registerTitle": "Tạo tài khoản ReadHead",
       "registerSubtitle": "Đồng bộ đọc, highlight và AI giữa các thiết bị.",
       "loginSubtitle": "Tiếp tục quản lý đọc và AI của bạn.",
+      "resetDone": "Mật khẩu đã được đặt lại. Mọi phiên đăng nhập khác đã bị đăng xuất — hãy đăng nhập bằng mật khẩu mới.",
       "nameLabel": "Tên hiển thị (tùy chọn)",
       "emailLabel": "Email",
       "passwordLabel": "Mật khẩu",

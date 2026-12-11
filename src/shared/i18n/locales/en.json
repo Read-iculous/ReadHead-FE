@@ -178,6 +178,7 @@
       "registerTitle": "Create your ReadHead account",
       "registerSubtitle": "Sync reading, highlights and AI across devices.",
       "loginSubtitle": "Continue managing your reading and AI.",
+      "resetDone": "Your password has been reset. Every other session was signed out — sign in with your new password.",
       "nameLabel": "Display name (optional)",
       "emailLabel": "Email",
       "passwordLabel": "Password",
