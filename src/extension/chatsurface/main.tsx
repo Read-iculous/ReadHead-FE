@@ -22,10 +22,17 @@ import {
   installGlobalErrorTelemetry,
   setActiveTelemetrySurface,
 } from "@/shared/services/errorTelemetry";
+import { createAdapterIdentityStore, setIdentityStore } from "@/shared/services/identity";
 import { SidePanelApp } from "@/extension/sidepanel/SidePanelApp";
 
 setActiveTelemetrySurface("sidepanel");
 installGlobalErrorTelemetry("sidepanel");
+// Bug #15 (2026-12-11 real probe): without this swap the iframe booted the
+// DEFAULT identity store (window.localStorage — empty in an extension page),
+// so the chat surface rendered the ONBOARDING wizard instead of the chat
+// workspace. Same wiring as sidepanel/main.tsx (FE-06/FE-25): the extension
+// surface persists identity in chrome.storage so every context agrees.
+setIdentityStore(createAdapterIdentityStore());
 
 export default function main(): void {
   const root = document.getElementById("root");

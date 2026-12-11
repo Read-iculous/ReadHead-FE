@@ -748,7 +748,12 @@ function bootSurfaces(): void {
   // landing before mount falls back to the side panel.
   void mountChatBubble().then(startPresentationModeWatcher);
 
-  new SelectionWatcher(showSelection);
+  // Bug #13 (2026-12-11 real probe): null reports (collapsed selection) tear
+  // a stale menu down; non-null reports (re-)mount it.
+  new SelectionWatcher((selection) => {
+    if (selection) showSelection(selection);
+    else menu?.dismiss();
+  });
 
   startReadingHistoryProbe();
 
@@ -858,7 +863,47 @@ function bootSurfaces(): void {
   // FE-13: bottom-of-article quiz completion prompt.
   startQuizPrompt();
 
-  window.addEventListener("blur", () => menu?.dismiss(), true);
+  // Bug #13b (2026-12-11 real probe): with `capture: true` this fired for
+  // EVERY element blur, not just window blur — the menu's own focus dance
+  // (mount focuses a chip; dismiss restores focus to <body>) meant a second
+  // identical selection re-mounted the menu and its chip's focus() made the
+  // explicitly-focused body fire blur → the menu dismissed itself a tick
+  // after showing. Only a genuine WINDOW blur (tab/app switch) dismisses.
+  // "Click elsewhere closes the menu" is handled by the mousedown gate below.
+  window.addEventListener("blur", (event) => {
+    if (event.target === window) menu?.dismiss();
+  });
+  // A fresh gesture outside our overlay dismisses the menu (page click,
+  // clicking into a form field); the SelectionWatcher re-reports on mouseup
+  // when the gesture ends in a usable selection. Bug #13c: a mousedown
+  // INSIDE the live selection is exempt — a plain click collapses the
+  // selection (the watcher's null report then closes the menu) and a drag
+  // becomes the browser's native text-drag whose mousemove/mouseup never
+  // reach the document. Dismissing on it left the menu dead after every
+  // canceled text-drag; keeping it lets the gesture resolve itself.
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest("readhead-overlay-root") !== null) {
+        return;
+      }
+      const live = document.getSelection();
+      if (live && live.rangeCount > 0 && !live.isCollapsed) {
+        const rect = live.getRangeAt(0).getBoundingClientRect();
+        if (
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom
+        ) {
+          return; // ambiguous gesture — the watcher settles the outcome
+        }
+      }
+      menu?.dismiss();
+    },
+    true,
+  );
 
   console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09/FE-10/FE-16)");
 }

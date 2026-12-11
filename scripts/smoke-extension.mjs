@@ -115,6 +115,35 @@ try {
     check("handoff fallback page executes (script bundled, not raw TS)", ran && errors.length === 0, text.slice(0, 80) || "BLANK PAGE");
     await page.close();
   }
+
+  // Bug #14 (2026-12-11 real probe): the chat-surface WAR page ships raw
+  // unless `scripts/patch-chatsurface.mjs` bundles main.tsx → main.js —
+  // the in-page "Hỏi AI" bubble iframe rendered BLANK in production.
+  // Regression guard: the page must mount React content (the SidePanelApp
+  // renders in bubble mode even in a bare tab).
+  {
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(`console: ${m.text()}`);
+    });
+    await page.goto(`chrome-extension://${extensionId}/src/extension/chatsurface/index.html`);
+    let ran = false;
+    try {
+      await page.waitForFunction(
+        () => (document.getElementById("root")?.childElementCount ?? 0) > 0,
+        undefined,
+        { timeout: 15_000 },
+      );
+      ran = true;
+    } catch {
+      ran = false;
+    }
+    const text = (await page.textContent("#root"))?.trim() ?? "";
+    check("chat surface page executes (script bundled, not raw TSX)", ran, text.slice(0, 80) || `BLANK PAGE ${errors.join("; ").slice(0, 200)}`);
+    await page.close();
+  }
 } finally {
   await context.close();
 }

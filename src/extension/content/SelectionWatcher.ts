@@ -22,7 +22,7 @@ export interface SelectionInfo {
   rect: DOMRect;
 }
 
-export type SelectionCallback = (selection: SelectionInfo) => void;
+export type SelectionCallback = (selection: SelectionInfo | null) => void;
 
 /** Does the selection start inside an editable field the user is composing in? */
 export function isInEditableField(node: Node | null): boolean {
@@ -115,8 +115,19 @@ export class SelectionWatcher {
     doc.defaultView?.addEventListener("blur", this.handleBlur);
   }
 
-  private handleMouseDown = (): void => {
+  private handleMouseDown = (event: MouseEvent): void => {
     this.pointerDown = true;
+    // Bug #13 (2026-12-11 real probe): the dedupe guard below swallowed a
+    // repeated selection of the SAME text — select → act (menu dismissed) →
+    // select the same passage again left the menu dead until the selection
+    // changed. A gesture that starts OUTSIDE the overlay host is a fresh
+    // user intent and re-arms the report. Clicks on our own chips, toasts
+    // and popovers keep the page selection alive; clearing the guard for
+    // them would re-mount the menu on every toast/popover interaction.
+    const target = event.target;
+    const inOverlay =
+      target instanceof Element && target.closest("readhead-overlay-root") !== null;
+    if (!inOverlay) this.lastReportedText = null;
   };
 
   private handleMouseUp = (event: MouseEvent): void => {
@@ -145,6 +156,12 @@ export class SelectionWatcher {
     const selection = extractSelection(this.doc);
     if (!selection) {
       this.lastReportedText = null;
+      // Bug #13c (2026-12-11 real probe): a COLLAPSED selection (plain click,
+      // chip click) must tear the menu down — a floating menu for a selection
+      // that no longer exists is a stale artifact. The host's dismiss() is a
+      // no-op when the menu is already hidden, so frequent null reports are
+      // free.
+      this.onSelection(null);
       return;
     }
     if (selection.text === this.lastReportedText) return; // no re-open spam

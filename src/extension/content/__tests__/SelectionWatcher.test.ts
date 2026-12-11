@@ -31,6 +31,13 @@ function clearSelection(): void {
   document.getSelection()?.removeAllRanges();
 }
 
+/** Non-null reports only — null reports are the menu-dismissal signal. */
+function realReports(callback: ReturnType<typeof vi.fn>): Array<{ text: string }> {
+  return callback.mock.calls
+    .map((call: unknown[]) => call[0] as { text: string } | null)
+    .filter((info) => info !== null);
+}
+
 beforeEach(() => {
   document.body.innerHTML = "";
   clearSelection();
@@ -87,12 +94,12 @@ describe("SelectionWatcher — selection detection (FE-07)", () => {
 
     selectText(p, "ab");
     document.dispatchEvent(new Event("selectionchange"));
-    expect(callback).not.toHaveBeenCalled();
+    expect(realReports(callback)).toHaveLength(0);
 
     // Pure whitespace between words (>= 3 chars of spaces) is still filtered.
     selectText(p, "   ");
     document.dispatchEvent(new Event("selectionchange"));
-    expect(callback).not.toHaveBeenCalled();
+    expect(realReports(callback)).toHaveLength(0);
     watcher.dispose();
   });
 
@@ -111,7 +118,7 @@ describe("SelectionWatcher — selection detection (FE-07)", () => {
     selection?.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
 
-    expect(callback).not.toHaveBeenCalled();
+    expect(realReports(callback)).toHaveLength(0);
     watcher.dispose();
   });
 
@@ -139,13 +146,13 @@ describe("SelectionWatcher — selection detection (FE-07)", () => {
     p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 2 }));
     selectText(p, "vocabulary");
     document.dispatchEvent(new Event("selectionchange"));
-
-    expect(callback).not.toHaveBeenCalled();
+    expect(realReports(callback)).toHaveLength(0);
 
     // A single click (detail=1) on the same word is fine.
     p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
     document.dispatchEvent(new Event("selectionchange"));
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(realReports(callback)).toHaveLength(1);
+    expect(realReports(callback)[0].text).toBe("vocabulary");
     watcher.dispose();
   });
 
@@ -217,6 +224,71 @@ describe("SelectionWatcher — selection detection (FE-07)", () => {
     p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback.mock.calls[0][0].text).toBe("drag select a long");
+    watcher.dispose();
+  });
+
+  it("re-reports the SAME text when a new gesture starts outside the overlay (bug #13)", () => {
+    const p = document.createElement("p");
+    p.textContent = "select the very same passage twice in a row";
+    document.body.appendChild(p);
+    const callback = vi.fn();
+    const watcher = new SelectionWatcher(callback);
+
+    // First gesture: drag → mouseup → menu shows.
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    selectText(p, "the very same passage");
+    p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    // The user acts on it (menu dismissed) but the page selection survives.
+    // A second identical drag MUST re-report instead of being deduped away.
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(callback).toHaveBeenCalledTimes(2);
+    watcher.dispose();
+  });
+
+  it("mousedown inside the overlay host does NOT re-arm the dedupe guard (bug #13 edge)", () => {
+    const p = document.createElement("p");
+    p.textContent = "page selection stays alive while the toast is used";
+    document.body.appendChild(p);
+    const callback = vi.fn();
+    const watcher = new SelectionWatcher(callback);
+
+    p.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    selectText(p, "page selection stays alive");
+    p.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    // Click on the overlay host (chip / toast button) — retargeted to the
+    // host at the shadow boundary. The menu must NOT re-mount on mouseup.
+    const host = document.createElement("readhead-overlay-root");
+    document.body.appendChild(host);
+    host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    host.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(callback).toHaveBeenCalledTimes(1);
+    watcher.dispose();
+  });
+
+  it("collapsing the selection reports null so the menu tears down (bug #13c)", () => {
+    const p = document.createElement("p");
+    p.textContent = "collapse this selection with a plain click";
+    document.body.appendChild(p);
+    const callback = vi.fn();
+    const watcher = new SelectionWatcher(callback);
+
+    selectText(p, "collapse this selection");
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    // A plain click collapses the selection — the watcher must notify the
+    // host (null report) so the stale menu unmounts.
+    clearSelection();
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(callback).toHaveBeenCalledTimes(2);
+    expect(callback.mock.calls[1][0]).toBeNull();
     watcher.dispose();
   });
 
