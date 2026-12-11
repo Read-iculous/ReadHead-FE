@@ -1,14 +1,5 @@
 # Authentication Flow — ReadHead-FE
 
-> **Luồng hiện tại (2026-12-05): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 48 API hoạt động. Tài liệu 57 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
-
-
-> Integration baseline (2026-12-05): [extension backend contract](../api/extension-backend-contract.md) specifies current wire responses and deployment dependencies. Email verification/reset links still require `APP_BASE_URL` callback pages; the extension-only build does not create these automatically. Backend currently validates one Google audience and uses one GitHub client pair.
-
-## Active named-profile flow (2026-12-05)
-
-The default onboarding uses `POST /profiles` with a display name and setup UUID, then stores `{userId, identity, apiOrigin}` in trusted `chrome.storage.local`. Existing session-only identities migrate on hydrate. Names are not authentication or lookup keys. The owner-selected X-User-ID flow remains unchanged for business calls; no JWT/refresh is added. See [shared-backend guide](../development/shared-backend-and-onboarding.md). Sections below describe the legacy target.
-
 ## 1. Overview
 ReadHead-FE integrates with ReadHead-BE using a **Dual-Token JWT Architecture (Access + Refresh)** supplemented with OAuth2 (Google & GitHub).
 
@@ -39,7 +30,7 @@ Stored in:
 - **Axios Response Interceptor (401 Handling)**:
   - When a 401 Unauthorized status is returned with code `TOKEN_EXPIRED`, the client locks the request queue.
   - Calls `POST /api/v1/auth/refresh` using the stored `refresh_token`.
-  - If refresh succeeds: replaces both token values (access token remains in memory) and replays a safe read at most once. Do not automatically replay AI generation or mutation requests.
+  - If refresh succeeds: Replaces stored `access_token` and replays the original failed request seamlessly.
   - If refresh fails (token revoked or expired): Fires `AUTH_EXPIRED` event to `useAuthStore`.
 - **Refresh Temporary Failure (`503 REFRESH_TEMPORARILY_UNAVAILABLE`)**:
   - When the backend's Redis is down, `/auth/refresh` returns `503` with a `Retry-After` header.
@@ -116,7 +107,7 @@ To prevent cross-account data leaks when switching user accounts on the same bro
 2. **Context Broadcast**: The Background Service Worker broadcasts an internal runtime message `ACTION_PURGE_SESSION` to all open Side Panels, Popups, and Content Scripts.
 3. **State Invalidation**: All Zustand global stores (`useAuthStore`, `useTabContextStore`, `useSettingsStore`) are reset to initial empty states, and in-flight fetch requests are cancelled via `AbortController`.
 4. **UI Redirect**: Open extension panels redirect immediately to the `/login` view.
-5. **`401 REFRESH_TOKEN_MISMATCH` on logout** (`/auth/logout` — the submitted refresh token belongs to another session/user; rotation alone is not a mismatch; BE contract §3): treat the response as a **successful local logout** — run the full purge above and complete the sign-out flow. Never block the user on logout and never retry with a different token. (BE status, updated 2026-12-05: the backend now returns **`401 REFRESH_TOKEN_MISMATCH`** — uniform anti-enumeration 401, **Live since BE-32**; undecodable tokens keep `401 TOKEN_INVALID`. The FE treats either reply as success.)
+5. **`401 REFRESH_TOKEN_MISMATCH` on logout** (`/auth/logout` — the submitted refresh token was already rotated on another device; BE contract §3): treat the response as a **successful local logout** — run the full purge above and complete the sign-out flow. Never block the user on logout and never retry with a different token. (BE status, updated 2026-12-05: the backend now returns **`401 REFRESH_TOKEN_MISMATCH`** — uniform anti-enumeration 401, **Live since BE-32**; undecodable tokens keep `401 TOKEN_INVALID`. The FE treats either reply as success.)
 
 ## 8. Security Considerations
 - **Token Storage (final decision — no httpOnly cookies)**:

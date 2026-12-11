@@ -4,14 +4,6 @@ This document defines the complete frontend implementation roadmap derived from 
 
 ---
 
-> Extension implementation entry point (2026-12-05): read [Contract backend cho extension](../api/extension-backend-contract.md), verified against backend `450a457`, before FE-01/FE-03/FE-04. The linked acceptance checklist is pending implementation, not completed work.
-
-> **Extended extension delivery (2026-12-05)**: read/library/quiz/insights navigation, history/rebind, highlights CRUD/anchoring, feedback, reading typography/proactive, advanced settings/account/export, sync pull/versioned online push and conditional admin now exist. Offline/PDF/i18n/KaTeX and standalone Web Portal remain planned. This does not mark all full-roadmap criteria complete.
-
-> **Gaze-adaptive feature spec'd (2026-12-05, not implemented)**: camera-based difficult-paragraph detection with manual AI suggestion is fully specified — see [gaze-adaptive-assistance spec](../features/gaze-adaptive-assistance.md) and its [task breakdown GZ-001..009](../features/gaze-adaptive-tasks.md). ADR-18 records the client-side ONNX decision. These tasks use the `GZ` ID range and do not consume FE-33+ numbering; none of the criteria below are marked complete by this spec.
-
-> **Basic release progress (2026-12-05)**: see [implementation status](implementation-status.md) for the delivered extension subset. Owner chose User-ID-only local access instead of JWT/login for this build. Full-roadmap criteria below remain the future target; do not infer all criteria complete from the basic release.
-
 ## Roadmap Overview
 
 ```

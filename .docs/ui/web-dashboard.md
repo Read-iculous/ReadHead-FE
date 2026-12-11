@@ -1,7 +1,5 @@
 # Web Dashboard & Help Center Specification — ReadHead-FE
 
-> Current delivery: statistics, history, account/export and conditional admin views live inside the extension (Side Panel/Options). A separate local Web Portal and help site are now built with `vite.web.config.ts` at `/portal/` and `/help/`. Public hosting is deferred. The current User-ID mode supersedes the legacy auth route designs below. See [implementation status](../development/implementation-status.md).
-
 ## 1. Web Portal Scope
 The Web Management Portal complements the Chrome Extension, giving users and platform administrators a spacious, desktop-grade environment for managing settings, reviewing synchronized reading history, and monitoring system health.
 

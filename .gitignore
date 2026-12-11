@@ -147,11 +147,3 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
-
-# Extension output and verification reports
-dist-extension/
-.test-reports/
-readhead-extension.zip
-readhead-extension/
-
-dist-web/

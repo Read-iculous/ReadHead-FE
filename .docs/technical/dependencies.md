@@ -54,7 +54,3 @@
 | `@playwright/test` | `^1.42.0` | E2E smoke suite runner (FE-32; test-only) |
 | `msw` | `^2.2.0` | Mock backend handlers for FE-32 mock mode (test-only) |
 | `rollup-plugin-visualizer` | `^5.12.0` | Bundle analysis report for FE-24 packaging audit (build tooling only) |
-
-## Local reading resilience update (2026-12-06)
-
-Bundled dependencies: `idb` for transactional IndexedDB, `i18next`/`react-i18next` for vi/en, `remark-math`/`rehype-katex`/`katex` for local mathematical Markdown. `fake-indexeddb` is test-only. Exact versions are pinned in package.json/package-lock.json. No CDN runtime scripts or font downloads.

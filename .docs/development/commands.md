@@ -1,20 +1,17 @@
-# Commands — implemented extension
+# Development Commands — ReadHead-FE
 
-| Command | Behavior |
+## Common Commands Reference
+
+| Command | Purpose |
 |---|---|
-| `npm ci` | Install exact dependency graph from package-lock.json |
-| `npm run dev` | Vite + CRXJS extension HMR (127.0.0.1:5173) |
-| `npm run build` / `npm run build:extension` | Type-check + production bundle in dist-extension/ |
-| `npm run type-check` | TypeScript strict check |
-| `npm run lint` | ESLint and React Hooks rules |
-| `npm test` / `npm run test:watch` | Vitest regression tests |
-| `npm run test:extension` | Real Chromium smoke with explicit HTTP/AI fixtures; screenshots in .test-reports/ |
-| `npm run format` / `npm run format:check` | Prettier on source/config |
-| `npm run preview` | Preview production pages; not an extension installation |
-
-There is no `build:web` target yet. See [quickstart](extension-quickstart.md) for browser setup and backend local User ID configuration.
-
-
-## Preview URLs
-
-Run `npm run preview -- --port 5173 --strictPort` after `npm run build`. Open `http://127.0.0.1:5173/src/extension/options/index.html` for settings or `/src/extension/sidepanel/index.html` for the panel preview. There is no root Web Portal index page. Preview connects to the configured backend but cannot read browser tabs; load `dist-extension/` in Chrome for actual extension behavior. CRXJS is skipped during preview so it does not clean the production extension output.
+| `pnpm run dev` | Starts Vite HMR dev server for Web Portal & Extension |
+| `pnpm run build` | Builds production-optimized artifacts to `dist-extension/` + `dist-web/` |
+| `pnpm run build:extension` | Packages Chrome Extension into `dist-extension/` |
+| `pnpm run build:web` | Builds standalone Web Portal into `dist-web/` |
+| `pnpm run preview` | Previews production build of Web Portal locally |
+| `pnpm run test` | Runs Vitest unit & component test suite |
+| `pnpm run test:watch` | Runs Vitest in interactive watch mode |
+| `pnpm run test:coverage`| Generates code coverage report |
+| `pnpm run lint` | Runs ESLint across all TypeScript & TSX files |
+| `pnpm run format` | Runs Prettier to auto-format codebase |
+| `pnpm run type-check` | Validates TypeScript types without emitting code |

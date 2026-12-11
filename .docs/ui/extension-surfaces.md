@@ -1,11 +1,5 @@
 # Extension Surfaces Specification — ReadHead-FE
 
-> Current implementation (2026-12-05): User-ID-only local access, fixed light theme; Side Panel has Đọc/Thư viện/Quiz/Tiến độ. Options has AI, reading preferences, privacy, profile/data and conditional admin. Five selection actions are implemented; Highlight opens a note confirmation in the panel, and CSS Highlights restores exact paragraph anchors. The detailed sections below remain the full target specification where broader behavior differs. See [implementation status](../development/implementation-status.md) for delivered limits, including offline/PDF/i18n/KaTeX.
-
-## Active onboarding and power controls
-
-Popup exposes a persistent device-local master switch even before connecting a profile. A paused panel shows a clear resume screen; disabling restores host typography, hides page controls and cancels active AI requests without replay. ConnectScreen defaults to display-name creation with a configurable shared backend; UUID recovery is a separate mode. Connection metadata persists in trusted local storage. See [sharing guide](../development/shared-backend-and-onboarding.md).
-
 ## 1. Extension Surfaces Overview
 
 The Chrome Extension delivers functionality across 4 distinct user interfaces (plus a one-time **Onboarding Wizard** rendered on the Side Panel / Options surfaces — see §6):
@@ -267,13 +261,6 @@ The tab contains exactly the following items (domain **blacklist only** — Read
    - **Adding the currently open tab's domain takes effect immediately**: the in-page chip/surface (bubble, hint chips, highlight popovers) on that tab disappears **instantly** (the domain gate re-evaluates without waiting for navigation), and the Side Panel on that tab switches to the **domain-blocked state** — *"ReadHead is disabled on this domain (Privacy Blacklist)"* — with composer/chat UI inert until the domain is removed from the blacklist (no inline override, matching `400 DOMAIN_BLOCKED_BY_PRIVACY` semantics).
 4. **Personalization Consent section**: the opt-in consent card (purpose text per §6.1.1), default unchecked. Toggling it on/off writes `personalization_consent`. Revoking consent shows the prompt *"Delete personalization-related data?"* with deep links to `DELETE /reading/history` and highlight deletion — the prompt **never deletes anything by itself**; the user confirms each deletion explicitly.
 5. **Consent × Privacy Mode note**: when Privacy Mode is ON and consent is ON, the section displays: *"Privacy Mode is on — new reading data won't be recorded"* (previously recorded data is still usable for personalization).
-
-### 7.3.1 Options — Support profile card (BE-35, Live)
-- The **AI & language** section renders a *Hồ sơ hỗ trợ* card above the Privacy tab's surfaces, synced through the settings entity (all fields below are part of `GET/PATCH /users/me/settings` and `/sync`):
-  - **Persona select** (`persona`): `general` (default) / `student` / `researcher` / `accessibility` / `language_learner` — the five audiences of `user-validation-plan.md` §2. Each option shows a one-line description of how the AI changes (prompt steering only; the FE never composes prompts itself). Changing the selection PATCHes immediately.
-  - **Reading-time tracking toggle** (`dwell_tracking_enabled`, default ON): turns the local dwell-time measurement feeding proactive suggestions on/off. Each assist feature keeps its own switch — toggling this never changes `proactive_assistance_enabled`.
-  - **Gaze tracking toggle** (`gaze_assist_enabled`, default OFF, labelled "coming soon"): preference stored now for the planned client-side ONNX gaze feature (ADR-18, GZ-001..009); no behavioral effect while the feature is unshipped.
-  - A helper note reminds that **Privacy Mode and the domain blacklist are still respected** — these toggles only add user control, never weaken privacy gates.
 
 ### 7.4 Action Popup
 - **First-open loading state**: while the popup hydrates on open (auth/session state, settings, usage fetch in flight), it renders a **compact loading state** — skeleton rows where the status/badges/toggles will appear, never blank areas or stale-looking default values. The loading state is brief and bounded: as soon as the local stores resolve (synchronous Zustand hydration) the rows render, with network-sourced badges (usage, sync age) filling in when their requests settle.
