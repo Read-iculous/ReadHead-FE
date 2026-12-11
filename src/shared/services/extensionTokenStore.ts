@@ -5,7 +5,10 @@
  * dual delivery): the web portal hands tokens over after a successful
  * sign-in, and from that point the refresh lifecycle belongs to the
  * extension (`POST /auth/refresh`, single-flight). Two clients, one user —
- * logging out on the web NEVER revokes this session.
+ * the handoff SHARES the portal's session id, so a web logout intentionally
+ * ends the extension session too (owner decision 2026-12-11, F07-C6 verdict
+ * B; probe proved refresh → 401 right after web logout). Reconnect = sign in
+ * on the portal again.
  *
  * - Access token: IN-MEMORY ONLY — never persisted, never logged.
  * - Refresh token: persisted via the storage adapter, i.e.
