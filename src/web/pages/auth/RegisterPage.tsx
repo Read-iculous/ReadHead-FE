@@ -11,7 +11,7 @@
  *  - OAuth (§2.1): Google + GitHub — an OAuth identity arrives already
  *    verified, so it enters the portal via the shared post-login pipeline.
  */
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiEnvelope } from "@/shared/services/apiClient";
 import { Button } from "@/shared/components/ui/button";
@@ -43,12 +43,23 @@ export function RegisterPage(): ReactNode {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; confirm?: string }>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** §2 AC parity with /login: 429 → LIVE countdown from `Retry-After`. */
+  const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
+  const rateLimited = rateLimitSeconds > 0;
+
+  useEffect(() => {
+    if (!rateLimited) return;
+    const timer = window.setInterval(() => {
+      setRateLimitSeconds((s) => (s <= 1 ? 0 : s - 1));
+    }, 1_000);
+    return () => window.clearInterval(timer);
+  }, [rateLimited]);
 
   const checks = useMemo(() => passwordChecks(password), [password]);
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || rateLimitSeconds > 0) return;
     setBanner(null);
     setFieldErrors({});
     if (password !== confirm) {
@@ -74,6 +85,11 @@ export function RegisterPage(): ReactNode {
         setFieldErrors({ email: "Kiểm tra định dạng email.", password: "Mật khẩu chưa đạt yêu cầu (8–72 byte)." });
       }
       // 409 uses the neutral anti-enumeration copy — never confirm existence.
+      // (BE answers 201-always since the F-R3 fix; this branch stays as
+      // defense-in-depth for older BE builds.)
+      if (view.code === "RATE_LIMIT_EXCEEDED" && (view.retryAfter ?? 0) > 0) {
+        setRateLimitSeconds(Math.ceil(view.retryAfter ?? 0));
+      }
       setBanner(
         view.code === "EMAIL_ALREADY_EXISTS"
           ? "Một tài khoản với email này có thể đã tồn tại — thử đăng nhập hoặc đặt lại mật khẩu."
@@ -83,6 +99,8 @@ export function RegisterPage(): ReactNode {
       setSubmitting(false);
     }
   }
+
+  const locked = submitting || rateLimitSeconds > 0;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-6">
@@ -150,6 +168,12 @@ export function RegisterPage(): ReactNode {
               </li>
             ))}
           </ul>
+          {/* Validation C8: the BE limit counts BYTES — Vietnamese diacritics
+              cost 2+ bytes each, so a long-looking password can still be
+              rejected. Name the real unit so the hint cannot mislead. */}
+          <p className="mt-1 text-xs text-muted-foreground">
+            Giới hạn 8–72 byte: ký tự có dấu (tiếng Việt) tính nhiều byte hơn ký tự ASCII.
+          </p>
           {fieldErrors.password ? (
             <p className="mt-1 text-sm text-destructive" role="alert">
               {fieldErrors.password}
@@ -175,8 +199,12 @@ export function RegisterPage(): ReactNode {
             </p>
           ) : null}
         </div>
-        <Button type="submit" className="w-full" disabled={submitting}>
-          {submitting ? "Đang tạo tài khoản…" : "Tạo tài khoản"}
+        <Button type="submit" className="w-full" disabled={locked}>
+          {submitting
+            ? "Đang tạo tài khoản…"
+            : rateLimitSeconds > 0
+              ? `Thử lại sau ${rateLimitSeconds}s…`
+              : "Tạo tài khoản"}
         </Button>
       </form>
 
