@@ -112,6 +112,13 @@ try {
     clearAuthRateLimit();
     await submitLogin(page, READER.email, READER.password);
     await page.goto(`${PORTAL}/login`); // drop session state cleanly below
+    // Deterministic anon state: L0/L3 logins persist a refresh token, and the
+    // page-load boot fires a ROTATING refresh — its response lands AFTER the
+    // load event and setTokens() re-writes the rotated token. Purging too
+    // early gets undone (this is finding F7 in the audit doc), so wait for
+    // boot to settle, THEN purge.
+    await page.waitForTimeout(1_500);
+    await page.evaluate(() => localStorage.removeItem("readhead_web_refresh"));
     await page.waitForTimeout(300);
     // direct navigation to a protected route with an evil redirect
     await page.goto(`${PORTAL}/dashboard?redirect=${encodeURIComponent(evil)}`);
@@ -131,7 +138,7 @@ try {
     );
   }
 
-  // ---------- L2: EMAIL_NOT_VERIFIED ----------
+  // ---------- L2: EMAIL_NOT_VERIFIED → verify-pending (F1 fix) ----------
   clearAuthRateLimit();
   const freshEmail = `audit-login-${Date.now()}@readhead.test`;
   await page.goto(`${PORTAL}/register`);
@@ -142,13 +149,19 @@ try {
   await page.click("button[type=submit]");
   await page.waitForURL(/verify-email/, { timeout: 15_000 });
   await submitLogin(page, freshEmail, "Audit#2026Real");
-  const unverifiedBanner = await bannerText(page);
-  const stayedOnLogin = page.url().includes("/login");
+  let verifyUrl = "";
+  try {
+    await page.waitForURL(/\/verify-email/, { timeout: 8_000 });
+    verifyUrl = page.url();
+  } catch {
+    verifyUrl = page.url();
+  }
+  const enteredPortal = !/\/(login|verify-email)/.test(new URL(verifyUrl).pathname);
   check(
     "L2",
-    "403 EMAIL_NOT_VERIFIED shows a banner and does NOT enter the portal",
-    unverifiedBanner !== null && stayedOnLogin,
-    `banner: ${JSON.stringify(unverifiedBanner)} (verify-pending view? ${/verify/i.test(String(unverifiedBanner)) ? "maybe" : "NO"})`,
+    "403 EMAIL_NOT_VERIFIED → verify-pending view with the address (never generic banner, never portal)",
+    /\/verify-email\?email=/.test(verifyUrl) && !enteredPortal,
+    `landed: ${verifyUrl}`,
   );
 
   // ---------- L4: USER_SUSPENDED ----------
@@ -196,13 +209,11 @@ try {
   const kept = await page.inputValue("#login-email");
   check("L6", "email kept after failed login", kept === READER.email, JSON.stringify(kept));
 
-  // ---------- L1: 429 rate limit (LAST — hammers the auth bucket) ----------
+  // ---------- L1: 429 rate limit (LAST password-form scenario) ----------
   clearAuthRateLimit();
   await page.goto(`${PORTAL}/login`);
   let saw429Text = null;
-  let buttonAfter429 = null;
-  // .env sets AUTH_REQUESTS_PER_MINUTE=60 (default 20) — 70 submits guarantee
-  // crossing the fixed-window boundary even with a window rollover in between.
+  let submitDisabled429 = null;
   for (let i = 0; i < 70; i += 1) {
     await page.fill("#login-email", READER.email);
     await page.fill("#login-password", "wrong-password-rate");
@@ -210,21 +221,63 @@ try {
     const text = await bannerText(page);
     if (text && /Quá nhiều yêu cầu/.test(text)) {
       saw429Text = text;
-      buttonAfter429 = {
-        disabled: await page.locator("button[type=submit]").isDisabled(),
-      };
+      const submit = page.locator("button[type=submit]");
+      submitDisabled429 = await submit.isDisabled();
       break;
     }
   }
   const t1 = saw429Text;
+  const submitBtn = page.locator("button[type=submit]");
+  const label1 = await submitBtn.innerText();
   await page.waitForTimeout(2_000);
-  const t2 = await bannerText(page);
-  const countsDown = t1 !== null && t2 !== null && t1 !== t2;
+  const label2 = await submitBtn.innerText();
+  const countsDown = label1 !== label2; // F2: the BUTTON label ticks each second
   check(
     "L1",
-    "429 → banner 'Quá nhiều yêu cầu…' + retry seconds",
-    saw429Text !== null,
-    `banner: ${JSON.stringify(t1)} | submit disabled: ${buttonAfter429?.disabled} | countdown ticks: ${countsDown} (${JSON.stringify(t2)})`,
+    "429 → banner 'Quá nhiều yêu cầu…' + LIVE countdown + submit disabled (F2 fix)",
+    saw429Text !== null && submitDisabled429 === true && countsDown,
+    `banner: ${JSON.stringify(t1)} | disabled: ${submitDisabled429} | label: ${JSON.stringify(label1)} → ${JSON.stringify(label2)}`,
+  );
+
+  // ---------- L7/L8: OAuth UI (F3) ----------
+  clearAuthRateLimit();
+  await page.goto(`${PORTAL}/login`);
+  const githubButton = page.getByRole("button", { name: /Tiếp tục với GitHub/ });
+  const githubVisible = await githubButton.isVisible().catch(() => false);
+  let popupUrl = "";
+  if (githubVisible) {
+    const [popup] = await Promise.all([
+      context.waitForEvent("page", { timeout: 10_000 }).catch(() => null),
+      githubButton.click(),
+    ]);
+    if (popup) {
+      try {
+        await popup.waitForLoadState("domcontentloaded", { timeout: 15_000 });
+        popupUrl = popup.url();
+        await popup.close().catch(() => undefined);
+      } catch {
+        popupUrl = popup.url();
+      }
+    }
+  }
+  check(
+    "L7",
+    "GitHub button opens the REAL github.com authorize popup (unauthenticated GitHub redirects to /login with return_to=/login/oauth/authorize — expected)",
+    /^https:\/\/github\.com\/login(\?|\/oauth\/authorize\?)/.test(popupUrl),
+    popupUrl ? `popup: ${popupUrl.slice(0, 110)}…` : `github button visible: ${githubVisible}, popup: none`,
+  );
+  const gsiState = await page.evaluate(() => ({
+    script: Boolean(document.querySelector('script[src="https://accounts.google.com/gsi/client"]')),
+    api: Boolean(window.google?.accounts?.id),
+  }));
+  // The GSI BUTTON iframe only renders in a real GUI Chrome (third-party
+  // storage + user gesture semantics) — headless honestly verifies script +
+  // API presence; the visible button is the manual GUI check (AC-2.1).
+  check(
+    "L8",
+    "Google GSI script loads + GSI API available (button iframe = manual GUI check)",
+    gsiState.script && gsiState.api,
+    `script: ${gsiState.script}, google.accounts.id: ${gsiState.api}`,
   );
 
   console.log(`[probe] page errors: ${pageErrors.length ? pageErrors.join(" | ") : "none"}`);

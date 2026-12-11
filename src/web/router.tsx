@@ -12,6 +12,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "./guards/RequireAuth";
 import { RequireAdmin } from "./guards/RequireAdmin";
 import { LoginPage } from "./pages/auth/LoginPage";
+import { OAuthCallbackPage } from "./pages/auth/OAuthCallbackPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ConnectExtensionPage } from "./pages/auth/ConnectExtensionPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
@@ -48,6 +49,9 @@ export function WebRouter() {
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/goodbye" element={<GoodbyePage />} />
+      {/* OAuth callback (§2 AC-2.5): GitHub redirects the popup (or a
+          popup-blocked full page) here with the authorization code. */}
+      <Route path="/oauth/github/callback" element={<OAuthCallbackPage />} />
       <Route
         path="/connect-extension"
         element={<ConnectExtensionPage />}

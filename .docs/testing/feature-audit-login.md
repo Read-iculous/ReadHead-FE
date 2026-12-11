@@ -126,30 +126,35 @@ BE: POST /api/v1/auth/login (app/routers/auth.py → services/auth_service.py:14
 
 ---
 
-## 6. Findings tổng hợp (ưu tiên)
+## 6. Findings tổng hợp (ưu tiên) — **CẬP NHẬT 2026-12-11: F1, F2, F3 ĐÃ FIX**
 
-| ID | Mức | Phát hiện | Khuyến nghị |
+| ID | Mức | Phát hiện | Trạng thái |
 |---|---|---|---|
-| **F1** | **P2** | `EMAIL_NOT_VERIFIED` (403) chỉ hiện banner generic với detail tiếng Anh thô; spec yêu cầu verify-pending view; BE gửi sẵn `can_resend=true` nhưng FE bỏ qua | Thêm case trong `authFlowMessage` + navigate verify-pending kèm nút "Gửi lại email" (API `/verify-email/resend` đã có, nhận email + `can_resend`) |
-| **F2** | **P3** | 429: banner tĩnh, không countdown, không disable submit — trái spec + comment code | Đếm ngược từ `retryAfter` (ApiError đã parse `Retry-After`), disable submit trong lúc đếm |
-| **F3** | **P2** | OAuth UI (Google/GitHub) chưa build trên /login + /register dù spec §1/§2 và BE sẵn sàng | Owner quyết: build FE-xx hoặc cập nhật spec out-of-scope |
-| **F4** | P3 | `VALIDATION_ERROR` mapping nằm trong component thay vì `errorMessages.ts` (A3) | Dời vào errorMessages + unit test |
-| **F5** | P2 | LoginPage không có component test (T1) | Thêm `LoginPage.test.tsx`: 429 banner, handoff-redirect priority, admin-vs-redirect |
-| **F6** | P4 | Header comment drift (A5); `expires_in` handoff hardcode (S10); thiếu `aria-describedby` (S11) | Dọn dẹp khi đụng code |
+| **F1** | **P2** | `EMAIL_NOT_VERIFIED` (403) chỉ hiện banner generic với detail tiếng Anh thô; spec yêu cầu verify-pending view; BE gửi sẵn `can_resend=true` nhưng FE bỏ qua | ✅ **ĐÃ FIX** — LoginPage điều hướng tới `/verify-email?email=…` (view verify-pending sẵn có, resend 3 lượt); thêm case `EMAIL_NOT_VERIFIED` vào `authFlowMessage`. Probe L2 PASS |
+| **F2** | **P3** | 429: banner tĩnh, không countdown, không disable submit — trái spec + comment code | ✅ **ĐÃ FIX** — countdown LIVE từ `Retry-After` trên label nút, submit bị disable đến hết cửa sổ. Probe L1 PASS (label "Thử lại sau 8s…" → "6s…", disabled: true) |
+| **F3** | **P2** | OAuth UI (Google/GitHub) chưa build trên /login + /register dù spec §1/§2 và BE sẵn sàng | ✅ **ĐÃ BUILD** — `OAuthButtons.tsx` (Google GSI + GitHub popup thật, popup-blocked → full-page fallback AC-2.5), `OAuthCallbackPage.tsx` (`/oauth/github/callback`, state CSRF + postMessage origin-checked), `completePortalLogin` dùng chung cho cả 3 entry point. Probe L7/L8 PASS (headless scope) — **login OAuth end-to-end cần bạn test tay trên Chrome** |
+| **F4** | P3 | `VALIDATION_ERROR` mapping nằm trong component thay vì `errorMessages.ts` (A3) | ⏳ chưa xử lý (dọn khi đụng code) |
+| **F5** | P2 | LoginPage không có component test (T1) | ✅ **ĐÃ FIX** — `LoginPage.test.tsx` mới 5 case (401 banner, verify-pending nav, 429 countdown + disable, success route, in-flight no-double-submit) + `oauth.test.ts` (state CSRF, authorize URL, message guard, exchange fills tokens) |
+| **F6** | P4 | Header comment drift (A5); `expires_in` handoff hardcode (S10); thiếu `aria-describedby` (S11) | ⏳ chưa xử lý (dọn khi đụng code) |
+| **F7** | **P3** | **(Mới, lộ ra từ probe L3 flaky)** Refresh-rotation race trên navigation nhanh: page load bắt đầu silent refresh → BE rotate xong → navigation kế abort response → localStorage còn token cũ đã rotate → boot sau nhận 401 → `purgeTokens()` mất phiên. **Probe còn bắt được chiều ngược lại**: purge trong lúc boot refresh in-flight bị `setTokens()` write-back GHI ĐÈ NGƯỢC LAI (token đã rotate quay lại storage). Cùng họ với lỗi single-flight đã fix (tokenStore.ts:26-33) nhưng ở tầng **đa page-load + async write-back**, single-flight không che được | ⏳ **Cần quyết định**: fix BE (grace window cho token vừa rotate) hoặc FE (không purge ngay khi 401 "rotated", thử lại 1 lần). Không phải blocker login — tách task riêng |
 
 **Không phải bug (đã kiểm chứng):** highlight DELETE soft-delete (tombstone); suspended → 401 là thiết kế (FE map đúng thông điệp VN); single-flight refresh là fix cho lỗi thật (mỗi full-load từng văng user authed về /login).
 
 ---
 
-## 7. Bằng chứng real-stack (`scripts/probe-login-audit.mjs`, 2026-12-11 — **10/10 PASS**, 2 runs)
+## 7. Bằng chứng real-stack (`scripts/probe-login-audit.mjs`, 2026-12-11 — **12/12 PASS** sau khi fix F1/F2/F3)
 
 - **L0** sanity login reader → `/` — PASS
-- **L3** `?redirect=//evil.com`, `?redirect=https://evil.com`, `?redirect=/\evil.com` — cả 3 ở lại portal origin — PASS
-- **L2** register thật (Resend) → login chưa verify → banner + không vào portal — PASS *(banner = detail tiếng Anh thô "Verify your email address before signing in" → chứng cứ F1)*
+- **L3** `?redirect=//evil.com`, `?redirect=https://evil.com`, `?redirect=/\evil.com` — cả 3 ở lại portal origin — PASS *(purge phiên phải đợi boot settle — F7 write-back)*
+- **L2** register thật (Resend) → login chưa verify → **điều hướng `/verify-email?email=…`** (verify-pending, không banner generic, không vào portal) — PASS *(F1 đã fix)*
 - **L4** admin suspend reader thật (PATCH `/admin/users/{id}/status`) → UI login → banner "Tài khoản của bạn đã bị tạm khóa." → **reactivate + re-login 200** — PASS
 - **L5** double-click submit → đúng 1 POST — PASS
 - **L6** email giữ nguyên sau fail — PASS
-- **L1** 70 submit sai liên tiếp → 429 thật từ Redis limiter, banner "Quá nhiều yêu cầu. Thử lại sau 1s." — PASS, nhưng: **submit disabled: false, countdown không tick** (text tĩnh, đọc lại sau 2s không đổi) → chứng cứ F2
-- Page errors: none (cả 2 runs)
+- **L1** 70 submit sai → 429 thật + banner "Quá nhiều yêu cầu. Thử lại sau 17s." + **label đếm ngược LIVE (17s → 15s) + submit disabled: true** — PASS *(F2 đã fix)*
+- **L7** nút GitHub mở popup THẬT `github.com/login?...&return_to=/login/oauth/authorize...` (GitHub redirect khách chưa đăng nhập — hành vi đúng) — PASS *(F3)*
+- **L8** Google GSI script load + `google.accounts.id` available (iframe nút GSI cần Chrome GUI thật — manual check) — PASS *(F3)*
+- Page errors: none
 
 > Ghi chú cấu hình: dev `.env` đặt `AUTH_REQUESTS_PER_MINUTE=60` (override default 20 trong `config.py`). Run 1 với 30 request KHÔNG chạm ngưỡng — bản production cần xem lại con số này cho nhóm "auth" (60 đăng nhập sai/phút/IP là khá hào phóng cho brute-force; xem S2).
+
+> **Còn lại cho bạn test tay trên Chrome GUI** (headless không làm được): đăng nhập thật bằng tài khoản Google/GitHub (AC-2.1), fallback khi popup bị chặn (AC-2.5), iframe nút Google hiển thị.

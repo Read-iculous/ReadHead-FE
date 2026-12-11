@@ -8,6 +8,8 @@
  *  - `409 EMAIL_ALREADY_EXISTS` → neutral anti-enumeration copy (never
  *    "this email is taken" as a confirmed fact); field-level `422` inline;
  *    in-flight keeps the form values and disables submit.
+ *  - OAuth (§2.1): Google + GitHub — an OAuth identity arrives already
+ *    verified, so it enters the portal via the shared post-login pipeline.
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -15,6 +17,7 @@ import { apiEnvelope } from "@/shared/services/apiClient";
 import { Button } from "@/shared/components/ui/button";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
+import { OAuthButtons } from "./OAuthButtons";
 
 interface RegisterResponse {
   id: string;
@@ -176,6 +179,8 @@ export function RegisterPage(): ReactNode {
           {submitting ? "Đang tạo tài khoản…" : "Tạo tài khoản"}
         </Button>
       </form>
+
+      <OAuthButtons />
 
       <p className="mt-4 text-sm text-muted-foreground">
         Đã có tài khoản?{" "}

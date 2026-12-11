@@ -32,6 +32,14 @@ export function authFlowMessage(view: ReturnType<typeof toApiErrorView>): string
       return "Một tài khoản với email này có thể đã tồn tại — thử đăng nhập hoặc đặt lại mật khẩu.";
     case "USER_SUSPENDED":
       return "Tài khoản của bạn đã bị tạm khóa.";
+    case "EMAIL_NOT_VERIFIED":
+      return "Hãy xác thực email trước khi đăng nhập — kiểm tra hộp thư của bạn.";
+    case "SERVICE_DEGRADED":
+      return "Đăng nhập bằng nhà cung cấp ngoài chưa được cấu hình trên máy chủ. Hãy dùng email và mật khẩu.";
+    case "OAUTH_EMAIL_MISSING":
+      return "Tài khoản nhà cung cấp ngoài không có email xác thực — dùng email và mật khẩu hoặc xác thực email tại nhà cung cấp.";
+    case "OAUTH_STATE_MISMATCH":
+      return "Phiên đăng nhập ngoài không hợp lệ hoặc đã hết hạn — hãy thử lại.";
     case "UNSUPPORTED_LANGUAGE":
       return "Ngôn ngữ không được hỗ trợ. Vui lòng chọn lại.";
     case "RATE_LIMIT_EXCEEDED":

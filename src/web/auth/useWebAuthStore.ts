@@ -29,6 +29,8 @@ interface WebAuthState {
   logout: () => Promise<void>;
   /** Refresh user after profile mutations (email change → is_verified flip). */
   refreshUser: () => Promise<void>;
+  /** OAuth success path (§2.6/FE-37) — fills tokens, then resolves the user. */
+  adoptOAuthSession: (access: string, refresh: string) => Promise<void>;
   /** 403 FORBIDDEN_RESOURCE mid-session → role revoked (FE-20 RequireAdmin). */
   demoteToUser: () => void;
   /** Suspended / session ended anywhere: purge + /login (§6). */
@@ -59,6 +61,12 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
     const expiresIn = await loginTokens(email, password);
     void expiresIn;
     const user = await fetchCurrentUser();
+    set({ status: "authed", user });
+  },
+
+  async adoptOAuthSession(access, refresh) {
+    setTokens(access, refresh);
+    const user = await fetchCurrentUser(access);
     set({ status: "authed", user });
   },
 
