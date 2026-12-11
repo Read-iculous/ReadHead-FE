@@ -122,7 +122,7 @@ try {
     readFileSync(new URL("../.env.e2e.local", import.meta.url), "utf8").match(/E2E_GEMINI_KEY=(.+)/)?.[1]?.trim() ??
     "";
   if (!GEMINI_KEY) throw new Error("E2E_GEMINI_KEY missing");
-  const GEMINI_MODEL = "gemini-3.1-flash-lite-preview";
+  const GEMINI_MODEL = "gemini-3.5-flash-lite";
   const apiHeaders = { "Content-Type": "application/json", "X-User-ID": recoveryId };
   const seed = await fetch("http://localhost:8001/api/v1/api-keys", {
     method: "POST",

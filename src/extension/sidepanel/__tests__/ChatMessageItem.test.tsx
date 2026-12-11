@@ -25,7 +25,7 @@ const RETRY_PARAMS = {
   pageTitle: "Post",
   pageContent: null,
   provider: "gemini",
-  model: "gemini-1.5-flash",
+  model: "gemini-3.5-flash-lite",
   privacyMode: false,
 };
 

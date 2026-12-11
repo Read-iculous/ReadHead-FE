@@ -41,7 +41,7 @@ async function flush(): Promise<void> {
 
 beforeEach(() => {
   document.body.innerHTML = "";
-  useActiveModelStore.setState({ provider: "gemini", model: "gemini-1.5-flash" });
+  useActiveModelStore.setState({ provider: "gemini", model: "gemini-3.5-flash-lite" });
   useAuthStore.setState({ isAuthenticated: true });
 });
 

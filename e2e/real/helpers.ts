@@ -33,7 +33,7 @@ export const PORTAL_URL = process.env.E2E_BASE_URL ?? "http://localhost:5174";
 
 export const ADMIN = { email: "admin@readhead.test", password: "Admin#2026Test" };
 export const READER = { email: "reader@readhead.test", password: "User#2026Test" };
-export const GEMINI_MODEL = "gemini-3.1-flash-lite-preview";
+export const GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 export interface Session {
   access_token: string;

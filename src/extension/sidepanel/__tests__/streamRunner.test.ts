@@ -53,7 +53,7 @@ const PARAMS = {
   pageTitle: "Post",
   pageContent: "Nội dung bài viết…",
   provider: "gemini",
-  model: "gemini-1.5-flash",
+  model: "gemini-3.5-flash-lite",
   privacyMode: false,
 };
 
@@ -77,7 +77,7 @@ describe("buildStreamPayload (FE-12)", () => {
       pageContent: "content",
       conversationId: null,
       provider: "gemini",
-      model: "gemini-1.5-flash",
+      model: "gemini-3.5-flash-lite",
       ephemeralHistory: [],
     });
     expect(payload.user_prompt).toHaveLength(2000);
@@ -141,7 +141,7 @@ describe("runTurn — event routing (ADR-15 panel-level controller)", () => {
           message_id: "m-1",
           finish_reason: "stop",
           provider: "gemini",
-          model: "gemini-1.5-flash",
+          model: "gemini-3.5-flash-lite",
           total_tokens: 12,
           input_tokens: 8,
           output_tokens: 4,
@@ -174,7 +174,7 @@ describe("runTurn — event routing (ADR-15 panel-level controller)", () => {
           message_id: "m",
           finish_reason: "length",
           provider: "gemini",
-          model: "gemini-1.5-flash",
+          model: "gemini-3.5-flash-lite",
           total_tokens: null,
           input_tokens: null,
           output_tokens: null,

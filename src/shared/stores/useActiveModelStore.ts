@@ -30,7 +30,7 @@ export interface ActiveModelState extends ActiveModel {
   adoptServerDefault: (provider: Provider | null, model: string | null) => Promise<void>;
 }
 
-const INITIAL: ActiveModel = { provider: "gemini", model: "gemini-1.5-flash" };
+const INITIAL: ActiveModel = { provider: "gemini", model: "gemini-3.5-flash-lite" };
 
 /** True once the reader explicitly picked a model THIS session — the BE
  *  default must never clobber an in-session choice. */

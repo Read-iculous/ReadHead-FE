@@ -6,8 +6,9 @@
  *
  * Real-stack E2E 2026-12-10 (bug #7→#8, panel UPSTREAM_AI_ERROR): a fresh
  * profile with a seeded `default_model` outside the static catalog used to
- * send the hardcoded `gemini-1.5-flash` fallback, which the provider
- * rejected.
+ * send the old hardcoded `gemini-1.5-flash` fallback, which the provider
+ * rejected. The fallback now ships as `gemini-3.5-flash-lite` (model
+ * refresh 2026-12: Gemini 1.x/2.x are no longer granted to new accounts).
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
@@ -15,9 +16,9 @@ import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 
 describe("useActiveModelStore.adoptServerDefault (FE-18 mirror)", () => {
   beforeEach(() => {
-    getStorageAdapter().constructor; // adapter materialized lazily
+    void getStorageAdapter(); // adapter materialized lazily
     void getStorageAdapter().remove(STORAGE_KEYS.activeModel);
-    useActiveModelStore.setState({ provider: "gemini", model: "gemini-1.5-flash" });
+    useActiveModelStore.setState({ provider: "gemini", model: "gemini-3.5-flash-lite" });
   });
 
   it("adopts the BE default when the reader never picked a model", async () => {
@@ -37,7 +38,7 @@ describe("useActiveModelStore.adoptServerDefault (FE-18 mirror)", () => {
     // The adopt is a no-op: the persisted choice (loaded by hydrate at boot)
     // wins, so the store keeps its current baseline untouched.
     expect(useActiveModelStore.getState().provider).toBe("gemini");
-    expect(useActiveModelStore.getState().model).toBe("gemini-1.5-flash");
+    expect(useActiveModelStore.getState().model).toBe("gemini-3.5-flash-lite");
   });
 
   it("never clobbers an explicit in-session choice (setModel wins)", async () => {
@@ -49,6 +50,6 @@ describe("useActiveModelStore.adoptServerDefault (FE-18 mirror)", () => {
 
   it("ignores incomplete server records (null provider/model)", async () => {
     await useActiveModelStore.getState().adoptServerDefault(null, null);
-    expect(useActiveModelStore.getState().model).toBe("gemini-1.5-flash");
+    expect(useActiveModelStore.getState().model).toBe("gemini-3.5-flash-lite");
   });
 });

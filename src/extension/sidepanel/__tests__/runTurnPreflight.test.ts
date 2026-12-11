@@ -43,7 +43,7 @@ const PARAMS = {
   pageTitle: "Post",
   pageContent: "Nội dung bài viết…",
   provider: "gemini",
-  model: "gemini-1.5-flash",
+  model: "gemini-3.5-flash-lite",
   privacyMode: false,
 };
 

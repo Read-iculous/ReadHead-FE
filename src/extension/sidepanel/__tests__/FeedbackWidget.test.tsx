@@ -259,7 +259,7 @@ describe("ChatMessageItem visibility matrix + store capture", () => {
           pageTitle: "Post",
           pageContent: null,
           provider: "gemini",
-          model: "gemini-1.5-flash",
+          model: "gemini-3.5-flash-lite",
           privacyMode: false,
         }}
       />,
@@ -295,7 +295,7 @@ describe("ChatMessageItem visibility matrix + store capture", () => {
       message_id: MESSAGE_ID,
       finish_reason: "stop",
       provider: "gemini",
-      model: "gemini-1.5-flash",
+      model: "gemini-3.5-flash-lite",
       total_tokens: 5,
       input_tokens: 3,
       output_tokens: 2,

@@ -49,7 +49,7 @@ data: {"source_id": "p-14", "text_snippet": "Neural networks process data in lay
 Signals normal stream completion with grounding metadata (ADR-08).
 ```
 event: done
-data: {"message_id": "msg-uuid", "finish_reason": "stop", "total_tokens": null, "input_tokens": null, "output_tokens": null, "provider": "gemini", "model": "gemini-1.5-flash", "is_grounded": true, "uncertainty_flag": false, "grounding_notes": "Source references validated; semantic correctness is not independently verified"}
+data: {"message_id": "msg-uuid", "finish_reason": "stop", "total_tokens": null, "input_tokens": null, "output_tokens": null, "provider": "gemini", "model": "gemini-3.5-flash-lite", "is_grounded": true, "uncertainty_flag": false, "grounding_notes": "Source references validated; semantic correctness is not independently verified"}
 ```
 
 > [!NOTE]

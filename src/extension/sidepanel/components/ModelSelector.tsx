@@ -1,6 +1,6 @@
 /**
  * Model selector (FE-11) — dropdown mapping the 3 canonical models to the
- * user's active BYOK keys (`GET /api-keys`, contract §5): gemini-1.5-flash,
+ * user's active BYOK keys (`GET /api-keys`, contract §5): gemini-3.5-flash-lite,
  * gpt-4o-mini, claude-3-5-sonnet. Switching updates the active provider
  * state for subsequent prompts immediately (useActiveModelStore).
  *
@@ -26,7 +26,7 @@ export interface ModelOption {
 }
 
 export const MODEL_CATALOG: ModelOption[] = [
-  { provider: "gemini", model: "gemini-1.5-flash", label: "Gemini" },
+  { provider: "gemini", model: "gemini-3.5-flash-lite", label: "Gemini" },
   { provider: "openai", model: "gpt-4o-mini", label: "OpenAI" },
   { provider: "claude", model: "claude-3-5-sonnet", label: "Claude" },
 ];
