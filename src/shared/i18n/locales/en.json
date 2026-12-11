@@ -252,6 +252,8 @@
         "mismatchBody": "The external session is invalid or expired — try again from the sign-in page.",
         "handingOff": "Completing sign-in…",
         "exchanging": "Authenticating with GitHub…",
+        "popupClosed": "The authentication window closed before finishing — please try again.",
+        "popupTimeout": "Authentication took too long — the window was closed, please try again.",
         "bannerErrorTitle": "Error"
       },
       "errors": {

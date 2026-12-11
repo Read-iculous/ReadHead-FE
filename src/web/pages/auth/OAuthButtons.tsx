@@ -36,6 +36,10 @@ import {
 
 const OAUTH_STATE_MISMATCH_KEY = "web.auth.errors.oauthStateMismatch";
 
+/** C11: how long a popup may stay open before we call it hung. */
+const POPUP_TIMEOUT_MS = 120_000;
+const POPUP_POLL_MS = 500;
+
 export function OAuthButtons(): ReactNode {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -43,6 +47,43 @@ export function OAuthButtons(): ReactNode {
   const googleDivRef = useRef<HTMLDivElement | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** C11: watch the popup — a closed/hung window must surface a notice. */
+  const popupRef = useRef<Window | null>(null);
+  const pollRef = useRef<number | null>(null);
+  const messageSeenRef = useRef(false);
+
+  const stopPopupWatch = useCallback((): void => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    popupRef.current = null;
+  }, []);
+
+  useEffect(() => stopPopupWatch, [stopPopupWatch]);
+
+  const watchPopup = useCallback(
+    (popup: Window): void => {
+      messageSeenRef.current = false;
+      popupRef.current = popup;
+      const openedAt = Date.now();
+      pollRef.current = window.setInterval(() => {
+        if (popup.closed) {
+          stopPopupWatch();
+          // The callback auto-closes AFTER a successful handoff — only a
+          // close that carried no message is a cancellation worth a notice.
+          if (!messageSeenRef.current) setBanner(t("web.auth.oauth.popupClosed"));
+          return;
+        }
+        if (Date.now() - openedAt > POPUP_TIMEOUT_MS) {
+          stopPopupWatch();
+          popup.close();
+          setBanner(t("web.auth.oauth.popupTimeout"));
+        }
+      }, POPUP_POLL_MS);
+    },
+    [stopPopupWatch, t],
+  );
 
   const finish = useCallback(
     async (error?: unknown): Promise<void> => {
@@ -66,6 +107,8 @@ export function OAuthButtons(): ReactNode {
     function onMessage(event: MessageEvent): void {
       if (event.origin !== window.location.origin) return;
       if (!isOAuthCodeMessage(event.data)) return;
+      messageSeenRef.current = true; // the popup delivered — stop the C11 watch
+      stopPopupWatch();
       if (!consumeOAuthState(event.data.state)) {
         setBanner(t(OAUTH_STATE_MISMATCH_KEY));
         return;
@@ -77,7 +120,7 @@ export function OAuthButtons(): ReactNode {
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [finish, t]);
+  }, [finish, stopPopupWatch, t]);
 
   // Google: load GSI once and render the official button.
   useEffect(() => {
@@ -117,7 +160,10 @@ export function OAuthButtons(): ReactNode {
     if (!popup) {
       // Popup blocked → §2 AC-2.5 fallback: same navigation, full page.
       window.location.assign(url);
+      return;
     }
+    // C11: surface a notice when the popup dies or hangs without completing.
+    watchPopup(popup);
   }
 
   if (!GOOGLE_CLIENT_ID && !GITHUB_CLIENT_ID) return null;

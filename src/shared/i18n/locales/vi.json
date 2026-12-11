@@ -252,6 +252,8 @@
         "mismatchBody": "Phiên đăng nhập ngoài không hợp lệ hoặc đã hết hạn — hãy thử lại từ trang đăng nhập.",
         "handingOff": "Đang hoàn tất đăng nhập…",
         "exchanging": "Đang xác thực với GitHub…",
+        "popupClosed": "Cửa sổ xác thực đã đóng trước khi hoàn tất — hãy thử lại.",
+        "popupTimeout": "Xác thực mất quá nhiều thời gian — cửa sổ đã được đóng, hãy thử lại.",
         "bannerErrorTitle": "Lỗi"
       },
       "errors": {
