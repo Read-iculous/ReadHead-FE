@@ -104,7 +104,7 @@ Quy ước seed/dọn dẹp: tạo data qua API thật; giữa các test dùng `
 | `portal` | E1a–c, E2a, E4, E5, E6, E7, F1a, F1b+F2, F4 | 11/11 PASS |
 | `extension` | A1+A2+A4 (wizard → portal login → handoff thật → profile :8001 → Recovery ID → workspace) | 1/1 PASS |
 
-Chạy: `npx playwright test --config e2e/real/playwright.real.config.ts` (yêu cầu BE :8000/:8001, portal :5174, docker `readhead_postgres`). Tổng **26/26 PASS** (round 2, 2026-12-10).
+Chạy: `npx playwright test --config e2e/real/playwright.real.config.ts` (yêu cầu BE :8000/:8001, portal :5174, docker `readhead_postgres`). Tổng **26/26 PASS** (round 2, 2026-12-10). **34/34 PASS (2026-12-11)** — run đầu trên model refresh `gemini-3.5-flash-lite` (migration 0016, FE `GEMINI_MODEL` đổi theo): api 14, portal 11, extension 9 (round-2 8 + A1/A2), sạch cả C5 quiz lẫn D5 dwell 48.5s; không một fail lẻ nào cần rerun.
 
 Probe nội dung thật (`scripts/probe-content.mjs`, vượt qua unit/E2E thông thường): onboarding wizard thật → seed BYOK Gemini key qua `POST /api/v1/api-keys` + PATCH settings → bài viết :8899 → drag-select → click chip "Giải thích" (CDP pierce closed shadow) → **SSE thật start→token*→done** hiển thị in-page toast + turn ghi vào `readhead.chat.*` với citations + conversationId BE thật.
 
