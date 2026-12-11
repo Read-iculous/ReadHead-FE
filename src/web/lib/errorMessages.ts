@@ -77,6 +77,11 @@ export function authFlowMessage(view: ReturnType<typeof toApiErrorView>): string
       // F04-C3/C4: expiry and single-use exhaustion share ONE neutral copy —
       // never hint which state the token is in.
       return i18n.t("web.auth.reset.linkInvalid");
+    case "VERIFICATION_TOKEN_EXPIRED":
+    case "VERIFICATION_TOKEN_INVALID":
+      // F05-C2/C3/C7: same neutrality for the verify-email flow — one copy
+      // covers expired, superseded and unknown tokens alike.
+      return i18n.t("web.auth.verify.linkInvalid");
     case "SAME_PASSWORD":
       // F04-C6: the reset must change the secret; the link stays live.
       return i18n.t("web.auth.errors.samePassword");

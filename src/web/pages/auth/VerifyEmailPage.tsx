@@ -14,6 +14,18 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
 
 const RESEND_LIMIT = 3;
+/** F05-C9: "Verifying…" is bounded — a hung server must land in the failed
+ * state (with a retry path) instead of spinning forever. */
+const VERIFY_TIMEOUT_MS = 15_000;
+
+function withTimeout<T>(promise: Promise<T>): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("verify-timeout")), VERIFY_TIMEOUT_MS),
+    ),
+  ]);
+}
 
 interface VerifyResponse {
   verified: boolean;
@@ -38,11 +50,13 @@ export function VerifyEmailPage(): ReactNode {
   useEffect(() => {
     if (!token || ranRef.current) return;
     ranRef.current = true; // StrictMode: verify consumes a one-time token — run once
-    apiEnvelope<VerifyResponse>("/auth/verify-email", {
-      method: "POST",
-      public: true,
-      json: { token },
-    })
+    withTimeout(
+      apiEnvelope<VerifyResponse>("/auth/verify-email", {
+        method: "POST",
+        public: true,
+        json: { token },
+      }),
+    )
       .then((result) => {
         setState(result.data?.verified ? "ok" : "failed");
       })
@@ -56,11 +70,13 @@ export function VerifyEmailPage(): ReactNode {
     if (resends >= RESEND_LIMIT) return;
     setResendNote(null);
     try {
-      await apiEnvelope("/auth/verify-email/resend", {
-        method: "POST",
-        public: true,
-        json: email ? { email } : {},
-      });
+      await withTimeout(
+        apiEnvelope("/auth/verify-email/resend", {
+          method: "POST",
+          public: true,
+          json: email ? { email } : {},
+        }),
+      );
       setResends((n) => n + 1);
       setResendNote(t("web.auth.verify.resent"));
     } catch (error) {
