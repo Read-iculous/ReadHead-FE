@@ -123,6 +123,9 @@ describe("safeInternalRedirect", () => {
   it("rejects external and protocol-relative targets", () => {
     expect(safeInternalRedirect("https://evil.test")).toBeNull();
     expect(safeInternalRedirect("//evil.test")).toBeNull();
+    expect(safeInternalRedirect("/\\evil.test")).toBeNull(); // /\ parses like // in browsers (F08-C3)
+    expect(safeInternalRedirect("javascript:alert(1)")).toBeNull();
+    expect(safeInternalRedirect("%2F%2Fevil.test")).toBeNull(); // decoded by the URL parser first
     expect(safeInternalRedirect(null)).toBeNull();
   });
 });

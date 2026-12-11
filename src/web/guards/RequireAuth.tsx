@@ -30,6 +30,7 @@ export function safeInternalRedirect(candidate: string | null): string | null {
   if (!candidate) return null;
   if (!candidate.startsWith("/")) return null;
   if (candidate.startsWith("//")) return null; // protocol-relative external
+  if (candidate.startsWith("/\\")) return null; // browser URL parsing treats /\ like // (F08-C3)
   return candidate;
 }
 
