@@ -54,6 +54,18 @@ export function LoginPage(): ReactNode {
   /** F04-C2: a successful password reset lands here with ?reset=ok — confirm
    * that every other device was signed out (BE revokes all sessions). */
   const resetDone = searchParams.get("reset") === "ok";
+  /** Dual-auth (BE-29): a first-time password set signs the caller out too —
+   * the fresh password must be exercised through a fresh sign-in. */
+  const passwordSet = searchParams.get("password-set") === "ok";
+  const forceSignOut = useWebAuthStore((state) => state.forceSignOut);
+  // The BE has already revoked every session server-side by the time this
+  // page mounts; purge the client store HERE, once the public /login location
+  // has committed — purging from the account page would re-trigger the
+  // RequireAuth bounce mid-transition and overwrite the target URL (F-L8).
+  const signOutPending = searchParams.get("signout") === "1";
+  useEffect(() => {
+    if (signOutPending) forceSignOut();
+  }, [signOutPending, forceSignOut]);
 
   useEffect(() => {
     if (!rateLimited) return;
@@ -118,6 +130,15 @@ export function LoginPage(): ReactNode {
           className="mt-4 rounded-md border border-green-600/40 bg-green-500/10 px-3 py-2 text-sm text-foreground"
         >
           {t("web.auth.resetDone")}
+        </p>
+      ) : null}
+
+      {passwordSet ? (
+        <p
+          role="status"
+          className="mt-4 rounded-md border border-green-600/40 bg-green-500/10 px-3 py-2 text-sm text-foreground"
+        >
+          {t("web.auth.passwordSetDone")}
         </p>
       ) : null}
 

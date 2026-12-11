@@ -12,10 +12,10 @@
  *   C1  /users/me reports has_password=false after the switch
  *   C2  /account renders the FIRST-TIME form: "Đặt mật khẩu", NO
  *       current-password input
- *   C3  submitting the form → success toast "Đã đặt mật khẩu."
+ *   C3  submitting → the caller is SIGNED OUT too (owner 2026-12-11) —
+ *       redirected to /login?password-set=ok with a success notice
  *   C4  the new password really works: email/password login → 200
- *   C5  after the set, the form flips back to "Đổi mật khẩu" (current
- *       password input present again)
+ *   C5  the pre-set session is really revoked (old token → 401)
  *
  * Cleanup: deletes the probe account through the real API.
  */
@@ -99,32 +99,41 @@ check(
   `sections=${await setPasswordSection.count()} current=${currentInSet}`,
 );
 
-/* C3 — submit */
+/* C3 — submit → the BE signs the caller out too (owner 2026-12-11): the
+   fresh password must be exercised through a fresh sign-in, and the cached
+   profile (has_password) is stale the moment the flag flips. */
 await setPasswordSection.getByLabel("Mật khẩu mới").fill(NEW_PASSWORD);
 await setPasswordSection.getByRole("button", { name: "Đặt mật khẩu" }).click();
-const toast = await page
-  .getByText("Đã đặt mật khẩu.")
+await page.waitForURL(/\/login\?password-set=ok/, { timeout: 15000 });
+const notice = await page
+  .getByText(/Hãy đăng nhập bằng email và mật khẩu mới/)
   .first()
-  .waitFor({ timeout: 10000 })
+  .waitFor({ timeout: 5000 })
   .then(() => true)
   .catch(() => false);
-check(Boolean(toast), "C3 submit → success toast 'Đã đặt mật khẩu.'");
+check(
+  Boolean(notice),
+  "C3 submit → auto sign-out → /login?password-set=ok + success notice",
+);
 
 /* C4 — the new password works on the real login endpoint */
 const login = await api.post(`${BE}/api/v1/auth/login`, {
   data: { email: EMAIL, password: NEW_PASSWORD },
 });
-check(login.status() === 200, "C4 email/password login with the NEW password → 200", `status=${login.status()}`);
-
-/* C5 — form flips back to the change flow */
-await page.reload();
-await page.waitForLoadState("networkidle");
-const changeSection = page.locator('section[aria-label="Đổi mật khẩu"]');
-const currentAfter = await changeSection.getByLabel("Mật khẩu hiện tại").count();
 check(
-  (await changeSection.count()) === 1 && currentAfter === 1,
-  "C5 after set: form is the normal change flow again (current-password input present)",
-  `sections=${await changeSection.count()} current=${currentAfter}`,
+  login.status() === 200,
+  "C4 email/password login with the NEW password → 200",
+  `status=${login.status()}`,
+);
+
+/* C5 — the stale session is REALLY dead: the old setup token gets 401. */
+const stale = await api.get(`${BE}/api/v1/users/me`, {
+  headers: { Authorization: `Bearer ${accessBefore}` },
+});
+check(
+  stale.status() === 401,
+  "C5 the pre-set OAuth-equivalent session is revoked (401)",
+  `status=${stale.status()}`,
 );
 
 /* cleanup */

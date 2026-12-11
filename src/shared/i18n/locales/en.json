@@ -179,6 +179,7 @@
       "registerSubtitle": "Sync reading, highlights and AI across devices.",
       "loginSubtitle": "Continue managing your reading and AI.",
       "resetDone": "Your password has been reset. Every other session was signed out — sign in with your new password.",
+      "passwordSetDone": "Your password has been set. Sign in with your email and new password.",
       "nameLabel": "Display name (optional)",
       "emailLabel": "Email",
       "passwordLabel": "Password",

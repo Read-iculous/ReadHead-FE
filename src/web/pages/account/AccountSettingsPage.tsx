@@ -69,13 +69,21 @@ export function AccountSettingsPage(): ReactNode {
       setCurrentPassword("");
       setNewPassword("");
       setPasswordError(null);
-      const firstTime = !isPasswordAccount(user);
+      if (!isPasswordAccount(user)) {
+        // First-time set (dual-auth, owner 2026-12-11): the BE signs the
+        // caller out server-side — the fresh password must be exercised
+        // through a fresh sign-in, and the cached profile (has_password) is
+        // stale the moment the flag flips. Navigate to /login and let THAT
+        // page purge the store on mount (LoginPage reads `signout=1`) —
+        // signing out here re-triggers the RequireAuth bounce mid-transition
+        // and overwrites the target URL (F-L8 race, harder variant).
+        navigate("/login?password-set=ok&signout=1", { replace: true });
+        return;
+      }
       toast({
         variant: "success",
-        title: firstTime ? "Đã đặt mật khẩu." : "Đã đổi mật khẩu.",
-        description: firstTime
-          ? "Từ giờ bạn có thể đăng nhập bằng email/mật khẩu bên cạnh đăng nhập xã hội."
-          : "Thiết bị này vẫn đăng nhập; các thiết bị khác đã bị đăng xuất.",
+        title: "Đã đổi mật khẩu.",
+        description: "Thiết bị này vẫn đăng nhập; các thiết bị khác đã bị đăng xuất.",
       });
     },
     onError: (error: unknown) => setPasswordError(accountChangeMessage(toApiErrorView(error))),
