@@ -21,9 +21,12 @@ import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { deleteAccount, patchMe, patchPassword } from "@/web/services/webPortalService";
 import { accountChangeMessage, toApiErrorView } from "@/web/lib/errorMessages";
 
-function isPasswordAccount(user: { linked_accounts: string[] } | null): boolean {
-  // OAuth-only accounts have every linked provider and no password.
-  return user !== null && user.linked_accounts.length === 0;
+function isPasswordAccount(user: { has_password?: boolean; linked_accounts: string[] } | null): boolean {
+  // Dual-auth (BE-29): the profile carries an explicit has_password flag.
+  // Fall back to the old heuristic (no linked provider ⇒ password account)
+  // while older cached profiles are still in flight.
+  if (user === null) return false;
+  return user.has_password ?? user.linked_accounts.length === 0;
 }
 
 export function AccountSettingsPage(): ReactNode {
@@ -60,15 +63,19 @@ export function AccountSettingsPage(): ReactNode {
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const changePassword = useMutation({
-    mutationFn: () => patchPassword(currentPassword, newPassword),
+    mutationFn: () =>
+      patchPassword(isPasswordAccount(user) ? currentPassword : null, newPassword),
     onSuccess: () => {
       setCurrentPassword("");
       setNewPassword("");
       setPasswordError(null);
+      const firstTime = !isPasswordAccount(user);
       toast({
         variant: "success",
-        title: "Đã đổi mật khẩu.",
-        description: "Thiết bị này vẫn đăng nhập; các thiết bị khác đã bị đăng xuất.",
+        title: firstTime ? "Đã đặt mật khẩu." : "Đã đổi mật khẩu.",
+        description: firstTime
+          ? "Từ giờ bạn có thể đăng nhập bằng email/mật khẩu bên cạnh đăng nhập xã hội."
+          : "Thiết bị này vẫn đăng nhập; các thiết bị khác đã bị đăng xuất.",
       });
     },
     onError: (error: unknown) => setPasswordError(accountChangeMessage(toApiErrorView(error))),
@@ -184,24 +191,37 @@ export function AccountSettingsPage(): ReactNode {
         </form>
       </section>
 
-      <section className="mt-6 rounded-lg border border-border bg-card p-4" aria-label="Đổi mật khẩu">
-        <h2 className="text-sm font-semibold text-foreground">Đổi mật khẩu</h2>
+      <section
+        className="mt-6 rounded-lg border border-border bg-card p-4"
+        aria-label={isPasswordAccount(user) ? "Đổi mật khẩu" : "Đặt mật khẩu"}
+      >
+        <h2 className="text-sm font-semibold text-foreground">
+          {isPasswordAccount(user) ? "Đổi mật khẩu" : "Đặt mật khẩu"}
+        </h2>
+        {!isPasswordAccount(user) ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Tài khoản này đăng nhập bằng dịch vụ xã hội. Đặt một mật khẩu để có thể đăng nhập bằng
+            email/mật khẩu song song (dual-auth).
+          </p>
+        ) : null}
         {passwordError ? (
           <div className="mt-3">
             <ErrorBanner title="Không thể đổi mật khẩu" description={passwordError} onDismiss={() => setPasswordError(null)} />
           </div>
         ) : null}
         <form onSubmit={onPasswordSubmit} className="mt-3 space-y-3">
-          <input
-            aria-label="Mật khẩu hiện tại"
-            type="password"
-            required
-            autoComplete="current-password"
-            placeholder="Mật khẩu hiện tại"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-          />
+          {isPasswordAccount(user) ? (
+            <input
+              aria-label="Mật khẩu hiện tại"
+              type="password"
+              required
+              autoComplete="current-password"
+              placeholder="Mật khẩu hiện tại"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            />
+          ) : null}
           <input
             aria-label="Mật khẩu mới"
             type="password"
@@ -215,7 +235,11 @@ export function AccountSettingsPage(): ReactNode {
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           />
           <Button type="submit" disabled={changePassword.isPending}>
-            {changePassword.isPending ? "Đang lưu…" : "Đổi mật khẩu"}
+            {changePassword.isPending
+              ? "Đang lưu…"
+              : isPasswordAccount(user)
+                ? "Đổi mật khẩu"
+                : "Đặt mật khẩu"}
           </Button>
         </form>
       </section>

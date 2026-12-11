@@ -53,12 +53,19 @@ export async function patchMe(patch: {
   return api<User>("/users/me", { method: "PATCH", ...bearer(), json: patch });
 }
 
-/** `PATCH /users/me/password` — 200 revokes all OTHER sessions. */
-export async function patchPassword(currentPassword: string, newPassword: string): Promise<void> {
+/** `PATCH /users/me/password` - 200 revokes all OTHER sessions.
+ * Dual-auth (BE-29): `currentPassword` is null when an OAuth-only account
+ * sets a FIRST-TIME password (no current secret exists to verify). */
+export async function patchPassword(
+  currentPassword: string | null,
+  newPassword: string,
+): Promise<void> {
+  const json: Record<string, unknown> = { new_password: newPassword };
+  if (currentPassword !== null) json.current_password = currentPassword;
   await api("/users/me/password", {
     method: "PATCH",
     ...bearer(),
-    json: { current_password: currentPassword, new_password: newPassword },
+    json,
   });
 }
 

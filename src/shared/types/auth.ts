@@ -19,6 +19,9 @@ export interface User {
   is_verified: boolean;
   created_at: ISODateTime;
   linked_accounts: string[];
+  /** Dual-auth (BE-29): false = OAuth-only, the portal shows the
+   * first-time-password form instead of the change form. */
+  has_password: boolean;
 }
 
 /** `Envelope[UserWithVerificationResponse]` — register / PATCH profile. */

@@ -45,6 +45,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     id: "11111111-2222-4333-8444-555555555555",
     email: "profile-fakes@readhead.invalid",
     full_name: "Minh Đọc Sách",
+    has_password: true,
     avatar_url: null,
     role: "user",
     status: "active",

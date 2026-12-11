@@ -69,6 +69,7 @@ function seedAdmin(userId: string): void {
       email: "admin@example.test",
       full_name: null,
       avatar_url: null,
+      has_password: true,
       role: "admin",
       status: "active",
       is_verified: true,
