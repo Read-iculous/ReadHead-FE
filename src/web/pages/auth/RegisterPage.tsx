@@ -15,7 +15,7 @@
  *  - All copy flows through i18n `web.auth.*` (C18/F-R4) with the vi/en
  *    toggle in the corner.
  */
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
@@ -73,6 +73,9 @@ export function RegisterPage(): ReactNode {
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   /** §2 AC parity with /login: 429 → LIVE countdown from `Retry-After`. */
   const [rateLimitSeconds, setRateLimitSeconds] = useState(0);
   const rateLimited = rateLimitSeconds > 0;
@@ -115,6 +118,10 @@ export function RegisterPage(): ReactNode {
         const routed = validationFieldErrors(view.field, t);
         setFieldErrors(routed.errors);
         if (routed.banner) setBanner(routed.banner);
+        // F-L3 (a11y): move focus to the single attributed field.
+        if (view.field === "full_name") nameRef.current?.focus();
+        else if (view.field === "email") emailRef.current?.focus();
+        else if (view.field === "password") passwordRef.current?.focus();
       }
       // 409 uses the neutral anti-enumeration copy — never confirm existence.
       // (BE answers 201-always since the F-R3 fix; this branch stays as
@@ -161,6 +168,7 @@ export function RegisterPage(): ReactNode {
           </label>
           <input
             id="register-name"
+            ref={nameRef}
             type="text"
             maxLength={150}
             className="mt-1 w-full rounded-md border bg-background p-2"
@@ -181,6 +189,7 @@ export function RegisterPage(): ReactNode {
           </label>
           <input
             id="register-email"
+            ref={emailRef}
             type="email"
             required
             className="mt-1 w-full rounded-md border bg-background p-2"
@@ -202,6 +211,7 @@ export function RegisterPage(): ReactNode {
           <div className="relative mt-1">
             <input
               id="register-password"
+              ref={passwordRef}
               type={showPassword ? "text" : "password"}
               required
               className="w-full rounded-md border bg-background p-2 pr-10"

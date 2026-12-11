@@ -11,7 +11,7 @@
  * `/` — identical pipeline via completePortalLogin. Copy flows through i18n
  * `web.auth.*` (C18/F-R4) with the vi/en toggle in the corner.
  */
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
@@ -43,6 +43,8 @@ export function LoginPage(): ReactNode {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -74,6 +76,13 @@ export function LoginPage(): ReactNode {
         const routed = validationFieldErrors(view.field, t);
         setFieldErrors(routed.errors);
         if (routed.banner) setBanner(routed.banner);
+        // F-L3 (a11y): move focus to the single attributed field.
+        if (view.field === "email") emailRef.current?.focus();
+        else if (view.field === "password") passwordRef.current?.focus();
+      }
+      if (view.code === "INVALID_CREDENTIALS") {
+        // F-L2 (spec §2.2): wipe the rejected password, keep the email.
+        setPassword("");
       }
       if (view.code === "EMAIL_NOT_VERIFIED") {
         // §2 AC: verify-pending view — never a generic error banner. The
@@ -117,6 +126,7 @@ export function LoginPage(): ReactNode {
           </label>
           <input
             id="login-email"
+            ref={emailRef}
             type="email"
             autoComplete="email"
             required
@@ -134,6 +144,7 @@ export function LoginPage(): ReactNode {
           <div className="relative mt-1">
             <input
               id="login-password"
+              ref={passwordRef}
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               required
@@ -158,7 +169,9 @@ export function LoginPage(): ReactNode {
           {submitting
             ? t("web.auth.loggingIn")
             : rateLimitSeconds > 0
-              ? t("web.auth.retryIn", { seconds: rateLimitSeconds })
+              ? rateLimitSeconds >= 90
+                ? t("web.auth.retryInMinutes", { minutes: Math.ceil(rateLimitSeconds / 60) })
+                : t("web.auth.retryIn", { seconds: rateLimitSeconds })
               : t("web.auth.signIn")}
         </Button>
       </form>

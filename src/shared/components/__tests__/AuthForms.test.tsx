@@ -78,14 +78,14 @@ describe("LoginPage (AuthForms)", () => {
     expect(useWebAuthStore.getState().status).toBe("authed");
   });
 
-  it("surfaces 401 INVALID_CREDENTIALS and KEEPS the form values", async () => {
+  it("surfaces 401 INVALID_CREDENTIALS; email kept, password wiped (F-L2)", async () => {
     loginTokensMock.mockRejectedValue(new ApiError(401, { code: "INVALID_CREDENTIALS", detail: "bad" }));
     const user = userEvent.setup();
     renderLogin();
     await fillAndSubmit(user);
     expect(await screen.findByText(/Email hoặc mật khẩu chưa đúng/)).toBeTruthy();
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("reader@example.test");
-    expect((screen.getByLabelText("Mật khẩu") as HTMLInputElement).value).toBe("secret-pass");
+    expect((screen.getByLabelText("Mật khẩu") as HTMLInputElement).value).toBe(""); // F-L2 (spec §2.2)
     expect(useWebAuthStore.getState().status).toBe("anon"); // no half state
   });
 

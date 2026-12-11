@@ -183,6 +183,8 @@ describe("RegisterPage (FE-38)", () => {
     await user.click(screen.getByRole("button", { name: "Tạo tài khoản" }));
     await waitFor(() => expect(screen.getByText("Mật khẩu chưa đạt yêu cầu (8–72 byte).")).toBeTruthy());
     expect(screen.queryByText("Kiểm tra định dạng email.")).toBeNull();
+    // F-L3 (a11y): focus follows the attributed field.
+    await waitFor(() => expect(document.activeElement?.id).toBe("register-password"));
   });
 
   it("toggles the password visibility (show/hide, symmetric with /login)", async () => {

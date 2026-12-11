@@ -83,7 +83,7 @@ BE: POST /api/v1/auth/login (app/routers/auth.py → services/auth_service.py:14
 | # | Kịch bản / bề mặt | Kỳ vọng | Trạng thái |
 |---|---|---|---|
 | S1 | Anti-enumeration: email không tồn tại vs sai mật khẩu | Cùng 401 `INVALID_CREDENTIALS`, timing bằng nhau (DUMMY_HASH verify luôn chạy) | ✅ BE `auth_service.login:143-156`; FE copy trung tính "Email hoặc mật khẩu chưa đúng" ✅ |
-| S2 | Brute-force / credential stuffing | Rate-limit nhóm "auth" 20 req/phút **theo IP** (public path), 429 + Retry-After | ✅ middleware.py:104-140 + limiter Redis; probe L1 xác nhận 429 thật. ⚠️ **Không có per-account lockout/CAPTCHA** — kẻ tấn công phân tán IP vẫn thử chậm → chấp nhận được cho MVP, ghi nhận |
+| S2 | Brute-force / credential stuffing | Rate-limit nhóm "auth" 20 req/phút **theo IP** (public path), 429 + Retry-After | ✅ middleware.py:104-140 + limiter Redis; probe L1 xác nhận 429 thật. ✅ **Per-account lockout ĐÃ CÓ (validation F02 F-L1, 2026-12-11)**: 6 lần sai trong 15 phút khóa per-email 429 (kể cả email lạ, check trước bcrypt, thành công xóa counter) — `limiter.py` + 4 integration test |
 | S3 | Open redirect qua `?redirect=` | Chặn `https://evil.com`, `//evil.com` | ✅ unit + probe L3 — cả 2 variant đều ở lại portal origin. `/\evil.com` (backslash): probe xác nhận vẫn same-origin (SPA navigate nội bộ) |
 | S4 | Token storage — XSS surface | Access token **in-memory** (mất khi reload, không đọc được qua XSS persistence); refresh trong `localStorage` | ✅ theo thiết kế; ⚠️ refresh trong localStorage là XSS-readable — tradeoff đã ghi trong tokenStore.ts:1-11; giảm thiểu: rotate mỗi refresh + revoke chain khi logout |
 | S5 | Refresh rotation | `POST /auth/refresh` rotate + ghi đè; reuse → phiên chết (không half-state) | ✅ tokenStore.ts:80-104 |

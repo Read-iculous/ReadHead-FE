@@ -1,6 +1,9 @@
 /**
  * LoginPage tests (Spec v2 §2, feature-audit findings F1/F2/F5):
- *  - 401 INVALID_CREDENTIALS → neutral banner, form values kept (E1c twin);
+ *  - 401 INVALID_CREDENTIALS → neutral banner; email kept, password wiped
+ *    (E1c twin + F-L2 spec §2.2);
+ *  - 422 field-level → inline on the attributed slot + focus moves there
+ *    (F-R2/F-L3);
  *  - 403 EMAIL_NOT_VERIFIED → NAVIGATES to the verify-pending view carrying
  *    the address (never a generic banner — Spec §2 AC);
  *  - 429 RATE_LIMIT_EXCEEDED → live countdown from `Retry-After`, submit
@@ -70,7 +73,7 @@ beforeEach(() => {
 });
 
 describe("LoginPage (Spec v2 §2)", () => {
-  it("401 INVALID_CREDENTIALS → neutral banner, values kept", async () => {
+  it("401 INVALID_CREDENTIALS → neutral banner; email kept, password wiped (F-L2)", async () => {
     const user = userEvent.setup();
     mocks.login.mockRejectedValue(
       new ApiError(401, { code: "INVALID_CREDENTIALS", detail: "Incorrect email or password" }),
@@ -80,6 +83,20 @@ describe("LoginPage (Spec v2 §2)", () => {
     const banner = await screen.findByRole("alert");
     expect(banner.textContent).toContain("Email hoặc mật khẩu chưa đúng");
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("reader@readhead.test");
+    expect((screen.getByLabelText("Mật khẩu") as HTMLInputElement).value).toBe("");
+  });
+
+  it("422 field=password → inline error on the password slot only + focus moves there (F-R2/F-L3)", async () => {
+    const user = userEvent.setup();
+    mocks.login.mockRejectedValue(
+      new ApiError(422, { code: "VALIDATION_ERROR", detail: "Invalid password", field: "password" }),
+    );
+    renderLogin();
+    await submit(user);
+    const inline = await screen.findByText("Mật khẩu chưa đạt yêu cầu (8–72 byte).");
+    expect(inline).toBeTruthy();
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("reader@readhead.test");
+    expect(document.activeElement?.id).toBe("login-password");
   });
 
   it("403 EMAIL_NOT_VERIFIED → navigates to the verify-pending view with the email (never a generic banner)", async () => {

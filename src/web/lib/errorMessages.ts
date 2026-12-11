@@ -72,10 +72,15 @@ export function authFlowMessage(view: ReturnType<typeof toApiErrorView>): string
       return i18n.t("web.auth.errors.oauthStateMismatch");
     case "UNSUPPORTED_LANGUAGE":
       return i18n.t("web.auth.errors.unsupportedLanguage");
-    case "RATE_LIMIT_EXCEEDED":
-      return view.retryAfter && view.retryAfter > 0
-        ? i18n.t("web.auth.errors.rateLimitedIn", { seconds: view.retryAfter })
-        : i18n.t("web.auth.errors.rateLimited");
+    case "RATE_LIMIT_EXCEEDED": {
+      const seconds = view.retryAfter ?? 0;
+      if (seconds <= 0) return i18n.t("web.auth.errors.rateLimited");
+      // The login lockout (F-L1) answers Retry-After up to 900s — show
+      // minutes there instead of a four-digit seconds countdown.
+      return seconds >= 90
+        ? i18n.t("web.auth.errors.rateLimitedInMinutes", { minutes: Math.ceil(seconds / 60) })
+        : i18n.t("web.auth.errors.rateLimitedIn", { seconds });
+    }
     case "VALIDATION_ERROR":
       // The BE detail for schema 422s is the fixed English sentence — prefer
       // the localized generic over leaking it into a vi/en UI.
