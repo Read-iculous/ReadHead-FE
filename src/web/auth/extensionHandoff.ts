@@ -71,13 +71,12 @@ export function detectExtension(timeoutMs = 800): Promise<string | null> {
  * `true` only when the extension answered `{ ok: true }` (tokens stored +
  * verified). Never logs the payload.
  *
- * Real-E2E discovery (2026-12-09): Chromium does not deliver
- * `externally_connectable` messages to unpacked extensions loaded with
- * `--load-extension` — the `sendMessage` promise NEVER settles (no resolve,
- * no reject, callback never fires either). Without a timeout the login page
- * awaited this forever and the user was frozen on the login form after a
- * successful sign-in. The handoff is best-effort (§2.6): a hung send must
- * degrade to the fallback URL path after a short grace period.
+ * Real-E2E UPDATE (2026-12-11, probe-f07-extension-handoff.mjs): current
+ * Chromium DOES deliver `externally_connectable` messages to unpacked
+ * `--load-extension` extensions — the primary path now succeeds (~0.5s to a
+ * verified extension session). The 2026-12-09 hang no longer reproduces, but
+ * the timeout guard STAYS: on a browser where delivery hangs the login page
+ * must degrade to the fallback URL path instead of freezing the user.
  */
 const SEND_TIMEOUT_MS = 3_000;
 
