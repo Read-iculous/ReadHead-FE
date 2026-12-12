@@ -88,6 +88,23 @@ describe("HomePage — Help Center (FE-38 §3)", () => {
     expect(screen.queryByText(/phiên bản cũ/)).toBeNull();
   });
 
+  it("keeps the banner dismissed for the whole session and warns again on a NEW version (F04-C5)", async () => {
+    const user = userEvent.setup();
+    sessionStorage.clear();
+    renderHome("/?ext_version=1.0.0");
+    await user.click(await screen.findByRole("button", { name: "Đã hiểu" }));
+    cleanup();
+    // same session, any URL → stays quiet
+    renderHome("/");
+    await screen.findByText(/Trung tâm trợ giúp ReadHead/);
+    expect(screen.queryByText(/phiên bản cũ/)).toBeNull();
+    cleanup();
+    // a NEW extension major → warns again
+    renderHome("/?ext_version=2.0.0");
+    expect(await screen.findByText(/phiên bản cũ/)).toBeTruthy();
+    sessionStorage.clear();
+  });
+
   it("shows install guidance when no extension is detected (token UI hidden)", async () => {
     mocks.detectExtension.mockResolvedValue(null);
     renderHome();

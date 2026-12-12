@@ -19,6 +19,25 @@ export const isExtension = (): boolean =>
   typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
 
 /**
+ * Absolute portal URL for deep links opened FROM the extension. The
+ * extension's own version rides along as `?ext_version=` so the portal can
+ * render the version-drift banner (FE-37/FE-38 contract — MAJOR drift only;
+ * patch/minor never warn). Outside the extension this is a plain deep link.
+ */
+export function portalUrl(path = "/"): string {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  const target = `${WEB_PORTAL_URL}${suffix}`;
+  if (!isExtension()) return target;
+  try {
+    const version = chrome.runtime.getManifest().version;
+    if (!version) return target;
+    return `${target}?ext_version=${encodeURIComponent(version)}`;
+  } catch {
+    return target;
+  }
+}
+
+/**
  * Validate + normalize a user-provided backend origin (Options/profile setup).
  * Origin only: http(s)://host[:port] — no path, credentials, query or hash.
  */

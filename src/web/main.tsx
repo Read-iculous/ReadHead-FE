@@ -11,6 +11,24 @@ import { WebApp } from "./WebApp";
 setActiveTelemetrySurface("web");
 installGlobalErrorTelemetry("web");
 
+// F-L13 (F04-C1): offline shell for the production portal build — a full
+// reload with the network gone still renders the SPA (cache-first shell +
+// runtime-cached hashed assets). Dev mode (vite HMR) and non-http surfaces
+// (chrome-extension://) never register.
+if (
+  import.meta.env.PROD &&
+  typeof navigator !== "undefined" &&
+  "serviceWorker" in navigator &&
+  location.protocol.startsWith("http")
+) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Offline support is best-effort — a failed registration (private mode,
+      // scope error, …) must never break the portal.
+    });
+  });
+}
+
 export default function main(): void {
   const root = document.getElementById("root");
   if (!root) throw new Error("Web portal root element #root not found");

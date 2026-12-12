@@ -6,7 +6,7 @@ import {
   setMasterEnabled,
   subscribeMasterEnabled,
 } from "@/shared/services/masterSwitch";
-import { WEB_PORTAL_URL } from "@/shared/services/config";
+import { portalUrl } from "@/shared/services/config";
 
 /**
  * Extension Action Popup — Spec v2 §2 / FE-41 (replaces the FE-15 popup
@@ -48,7 +48,7 @@ export function PopupApp() {
   }, [enabled]);
 
   const openPortal = useCallback(() => {
-    window.open(WEB_PORTAL_URL, "_blank", "noopener");
+    window.open(portalUrl("/"), "_blank", "noopener");
   }, []);
 
   if (!ready) {

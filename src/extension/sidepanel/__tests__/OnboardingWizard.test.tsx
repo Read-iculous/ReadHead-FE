@@ -125,7 +125,7 @@ describe("AuthStep — Web Portal token handoff (FE-37, Spec v2 §5/§2.6)", () 
     );
     fireEvent.click(screen.getByRole("button", { name: /Đăng nhập \/ Đăng ký qua Web Portal/ }));
     expect(handles.createdTabs).toHaveLength(1);
-    expect(handles.createdTabs[0].url).toBe("http://localhost:5174/login");
+    expect(handles.createdTabs[0].url).toBe("http://localhost:5174/login?ext_version=0.1.0");
     await waitFor(() => expect(screen.getByText(/hoàn tất đăng nhập ở đó/)).toBeTruthy());
   });
 

@@ -12,6 +12,7 @@ import { Button } from "@/shared/components/ui/button";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { DOC_ARTICLES, DOCS_VERSION } from "@/web/docs/articles";
 import { highlightParts, isMajorDrift, searchArticles } from "@/web/docs/docSearch";
+import { isDriftDismissed as driftDismissedInStorage, markDriftDismissed } from "@/web/docs/driftDismiss";
 import { t, type DocsLang } from "@/web/docs/types";
 
 interface DocsContextValue {
@@ -40,7 +41,10 @@ export function DocsLayout(): ReactNode {
   // (FE-37 deep-link). Only a MAJOR ahead of the docs stamp warns.
   const extVersion = searchParams.get("ext_version") ?? "";
   const drift = isMajorDrift(DOCS_VERSION, extVersion);
-  const driftDismissed = searchParams.get("drift_dismissed") === "1";
+  // F04-C5: URL param + sessionStorage (per extension version) — same rule as
+  // HomePage; a NEW extension version warns again.
+  const driftDismissed =
+    searchParams.get("drift_dismissed") === "1" || driftDismissedInStorage(extVersion);
 
   return (
     <DocsLangContext.Provider value={{ lang, setLang }}>
@@ -136,10 +140,13 @@ export function DocsLayout(): ReactNode {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setSearchParams((previous) => {
-                  previous.set("drift_dismissed", "1");
-                  return previous;
-                })}
+                onClick={() => {
+                  markDriftDismissed(extVersion);
+                  setSearchParams((previous) => {
+                    previous.set("drift_dismissed", "1");
+                    return previous;
+                  });
+                }}
               >
                 {t({ vi: "Đã hiểu", en: "Dismiss" }, lang)}
               </Button>

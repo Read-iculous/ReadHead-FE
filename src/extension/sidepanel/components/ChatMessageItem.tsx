@@ -13,7 +13,7 @@
 import { memo, useCallback, useState } from "react";
 import { AlertTriangle, Check, Clock, Copy, Eye, PauseCircle, RefreshCw, ShieldOff } from "lucide-react";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
-import { WEB_PORTAL_URL } from "@/shared/services/config";
+import { portalUrl } from "@/shared/services/config";
 import { useChatStore, type ChatTurn } from "@/shared/stores/useChatStore";
 import type { ErrorPolicyKind } from "@/extension/sidepanel/streamRunner";
 import { errorPolicyFor, retryTurn, copyTurnText, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
@@ -22,7 +22,7 @@ import { CitationPill } from "./CitationPill";
 import { FeedbackWidget } from "./FeedbackWidget";
 
 function openPortalSettings(): void {
-  window.open(`${WEB_PORTAL_URL}/settings`, "_blank", "noopener");
+  window.open(portalUrl("/settings"), "_blank", "noopener");
 }
 
 /** Error banner row per ERROR_POLICY — text kept, action varies. */

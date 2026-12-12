@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowRight, Check, Copy, ExternalLink, Server, ShieldCheck, UserRound } from "lucide-react";
 import { ApiError } from "@/shared/services/apiClient";
-import { API_ORIGIN, WEB_PORTAL_URL, isExtension, normalizeApiOrigin } from "@/shared/services/config";
+import { API_ORIGIN, isExtension, normalizeApiOrigin, portalUrl } from "@/shared/services/config";
 import { hasSession } from "@/shared/services/extensionTokenStore";
 import { onExtensionMessage } from "@/extension/background/messageBus";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
@@ -70,7 +70,7 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
 
   function openPortalLogin(): void {
     if (isExtension()) {
-      void chrome.tabs.create({ url: `${WEB_PORTAL_URL}/login` });
+      void chrome.tabs.create({ url: portalUrl("/login") });
     }
     setWaiting(true);
   }
@@ -511,7 +511,7 @@ export function DoneStep({ fullName, onFinish }: DoneStepProps) {
           <span className="font-medium">Bước tiếp theo (không bắt buộc):</span> thêm API key của bạn
           trong{" "}
           <a
-            href={`${WEB_PORTAL_URL}/settings`}
+            href={portalUrl("/settings")}
             target="_blank"
             rel="noreferrer"
             className="text-primary underline"

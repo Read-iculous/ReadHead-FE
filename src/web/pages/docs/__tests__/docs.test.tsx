@@ -110,10 +110,28 @@ describe("DocsLayout rendering", () => {
 
   it("shows the version-drift banner for a major-ahead extension and dismisses it", async () => {
     const user = userEvent.setup();
+    sessionStorage.clear();
     renderDocs("/docs?ext_version=1.2.0");
     expect(screen.getByRole("status")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Đã hiểu" }));
     expect(screen.queryByRole("status")).toBeNull();
+    sessionStorage.clear();
+  });
+
+  it("keeps the drift banner dismissed for the session and warns again on a NEW version (F04-C5)", async () => {
+    const user = userEvent.setup();
+    sessionStorage.clear();
+    renderDocs("/docs?ext_version=1.2.0");
+    await user.click(screen.getByRole("button", { name: "Đã hiểu" }));
+    cleanup();
+    // same version, different URL → still quiet
+    renderDocs("/docs/byok-setup?ext_version=1.2.0");
+    expect(screen.queryByRole("status")).toBeNull();
+    cleanup();
+    // a NEW extension version warns again
+    renderDocs("/docs?ext_version=2.0.0");
+    expect(screen.getByRole("status")).toBeTruthy();
+    sessionStorage.clear();
   });
 
   it("shows NO banner for patch/minor drift", () => {

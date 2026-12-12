@@ -17,7 +17,7 @@ import type { ApiKeyMeta } from "@/shared/types/settings";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { api } from "@/shared/services/apiClient";
-import { WEB_PORTAL_URL, isExtension } from "@/shared/services/config";
+import { isExtension, portalUrl } from "@/shared/services/config";
 
 export interface ModelOption {
   provider: Provider;
@@ -169,10 +169,10 @@ export function ModelSelector() {
             type="button"
             onClick={() => {
               if (!isExtension()) {
-                window.open(`${WEB_PORTAL_URL}/settings`, "_blank");
+                window.open(portalUrl("/settings"), "_blank");
                 return;
               }
-              void chrome.tabs.create({ url: `${WEB_PORTAL_URL}/settings` });
+              void chrome.tabs.create({ url: portalUrl("/settings") });
             }}
             style={openButtonStyle}
           >

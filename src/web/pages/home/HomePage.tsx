@@ -17,6 +17,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DOC_ARTICLES, DOCS_VERSION } from "@/web/docs/articles";
 import { isMajorDrift, searchArticles } from "@/web/docs/docSearch";
+import { isDriftDismissed as driftDismissedInStorage, markDriftDismissed } from "@/web/docs/driftDismiss";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import {
   buildHandoffFallbackUrl,
@@ -50,11 +51,16 @@ export function HomePage(): ReactNode {
 
   // Version drift: the extension may hand its version via ?ext_version=
   // (same rule as the docs layout — MAJOR drift only, patch/minor never warn).
-  const drift = isMajorDrift(DOCS_VERSION, searchParams.get("ext_version") ?? "");
+  const extVersionParam = searchParams.get("ext_version") ?? "";
+  const drift = isMajorDrift(DOCS_VERSION, extVersionParam);
   // Dismissal honours the URL param (survives reload of the same deep link)
-  // exactly like DocsLayout — in-session dismiss on top of that.
+  // exactly like DocsLayout, remembers the decision for the whole tab session
+  // via sessionStorage (F-L11/F04-C5), and warns again on a NEW extension
+  // version only.
   const driftDismissed =
-    driftDismissedInSession || searchParams.get("drift_dismissed") === "1";
+    driftDismissedInSession ||
+    searchParams.get("drift_dismissed") === "1" ||
+    driftDismissedInStorage(extVersionParam);
 
   // Detect the extension once on mount — detection only, no token is ever
   // fired without the explicit button press (§2.6 required caveat).
@@ -133,6 +139,7 @@ export function HomePage(): ReactNode {
             size="sm"
             onClick={() => {
               setDriftDismissed(true);
+              markDriftDismissed(extVersionParam);
               const next = new URLSearchParams(searchParams);
               next.set("drift_dismissed", "1");
               setSearchParams(next, { replace: true });

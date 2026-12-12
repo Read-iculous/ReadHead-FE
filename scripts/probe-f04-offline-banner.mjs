@@ -5,9 +5,13 @@
 // Lưu ý vận hành: /users/me thuộc bucket API 12/phút → ma trận banner dùng SPA
 // navigation (pushState + popstate, không reload) để không đốt quota auth.
 import { chromium } from "playwright";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const PORTAL = "http://localhost:5174";
 const PREVIEW = "http://localhost:4174";
+const EXT_PATH = "C:/Users/Asus/Desktop/ReadHead/ReadHead-FE/dist-extension";
 const READER = { email: "reader@readhead.test", password: "User#2026Test" };
 
 let pass = 0, fail = 0;
@@ -30,9 +34,29 @@ const browser = await chromium.launch({ headless: false, slowMo: 80 });
   const onlineBody = await page.locator("body").innerText();
   const loadedOnline = /Cài đặt extension|BYOK|Sử dụng extension/i.test(onlineBody);
 
-  // offline + SPA ĐÃ TẢI: click điều hướng (không gọi mạng) — "bản lưu sẵn" theo nghĩa bundle
+  // chờ service worker (F-L13) kiểm soát trang
+  const swReady = await page
+    .evaluate(() =>
+      navigator.serviceWorker?.ready.then((reg) => Boolean(reg.active)).catch(() => false),
+    )
+    .catch(() => false);
+  // lần tải online thứ 2 nằm dưới sự kiểm soát của SW → assets vào runtime cache
+  await page.reload({ timeout: 15000 });
+  await sleep(1000);
+
+  // offline + full reload: SW phục vụ shell + assets từ cache
   await ctx.setOffline(true);
   await sleep(300);
+  let reloadRendered = false;
+  let reloadError = "";
+  try {
+    await page.reload({ timeout: 10000 });
+    await sleep(1200);
+    reloadRendered = /Cài đặt extension|BYOK|Sử dụng extension/i.test(await page.locator("body").innerText());
+  } catch (e) {
+    reloadError = String(e).slice(0, 60);
+  }
+  // offline + SPA: điều hướng 5/5 bài, không link chết
   let deadLinksOffline = 0;
   const paths = ["installation", "byok-setup", "accessibility", "troubleshooting", "using-extension"];
   for (const p of paths) {
@@ -46,26 +70,20 @@ const browser = await chromium.launch({ headless: false, slowMo: 80 });
       deadLinksOffline++;
     }
   }
-  // offline + full reload: không có service worker → shell không nạp lại được (đo thật)
-  let reloadRendered = false;
-  let reloadError = "";
-  try {
-    await page.reload({ timeout: 10000 });
-    await sleep(900);
-    reloadRendered = /Cài đặt extension|BYOK|Sử dụng extension/i.test(await page.locator("body").innerText());
-  } catch (e) {
-    reloadError = String(e).slice(0, 60);
-  }
   await ctx.setOffline(false);
 
   check("C1 production build: /docs tải online được (điều kiện tiên quyết)", loadedOnline);
+  check("C1 service worker (F-L13) đăng ký và kiểm soát trang", Boolean(swReady));
+  check(
+    "C1 offline + full-reload: shell + docs render từ cache (F-L13 fix)",
+    reloadRendered,
+    reloadError ? `reload lỗi: ${reloadError}` : "render OK từ SW cache",
+  );
   check(
     "C1 offline + SPA đã tải: điều hướng 5/5 bài, không link chết (docs bundle trong bộ nhớ)",
     deadLinksOffline === 0,
     `dead=${deadLinksOffline}`,
   );
-  console.log(`[c1] offline full-reload (không service worker): ${reloadRendered ? "render OK từ cache" : "KHÔNG nạp lại được — " + reloadError}`);
-  console.log("[c1] → ghi nhận: docs-bundle promise đúng khi trang đã tải; refresh-offline cần service worker (chưa có) — chờ owner chốt");
   await ctx.close();
 }
 
@@ -142,19 +160,23 @@ const bannerVisible = () => page.getByText(BANNER).first().isVisible().catch(() 
   check("C4 minor/patch/không-param → KHÔNG banner", leaked.length === 0, leaked.length ? `lộ banner ở: ${leaked.join(", ")}` : "0.2.0, 0.1.9, garbage, none đều sạch");
 }
 
-/* ================= C5: dismiss persist qua reload (sau fix F-L11) ================= */
+/* ================= C5: dismiss persist qua reload (F-L11 + F04-C5 sessionStorage) ================= */
 {
   await reloadHome(`${PORTAL}/?ext_version=1.0.0&drift_dismissed=1`);
   const hiddenAfterReload = !(await bannerVisible());
-  check("C5 dismiss → reload cùng URL (còn param): banner KHÔNG quay lại", hiddenAfterReload, "fix F-L11: HomePage đọc param như DocsLayout");
+  check("C5 dismiss → reload cùng URL (còn param): banner KHÔNG quay lại", hiddenAfterReload, "F-L11: HomePage đọc param như DocsLayout");
 
-  await reloadHome(`${PORTAL}/?ext_version=1.0.0`);
-  const reappears = await bannerVisible();
-  check("C5 deep-link MỚI (không param) → được nhắc lại 1 lần", reappears, "persist semantics: theo URL, không sessionStorage — chờ owner xác nhận là đủ");
+  // F04-C5 chốt: dismissal nhớ theo PHIÊN (sessionStorage theo version) —
+  // deep-link mới trong cùng phiên/cùng version cũng không nhắc lại
+  await reloadHome(`${PORTAL}/`);
+  const hiddenInSession = !(await bannerVisible());
+  check("C5 dismissal nhớ theo phiên: deep-link mới (không param) cùng version → KHÔNG nhắc lại", hiddenInSession, "sessionStorage theo version — yêu cầu owner đã duyệt");
 }
 
 /* ================= C6: ma trận chênh phiên bản (SPA nav) ================= */
 {
+  // C3/C5 đã dismiss 1.0.0 trong phiên này → xoá sessionStorage để đo logic thuần
+  await page.evaluate(() => sessionStorage.clear());
   const matrix = [
     { v: "1.0.0", expect: true },
     { v: "2.5.1", expect: true },
@@ -201,6 +223,35 @@ const bannerVisible = () => page.getByText(BANNER).first().isVisible().catch(() 
   };
   const missing = Object.entries(topics).filter(([, ok]) => !ok).map(([k]) => k);
   check("F06-C2 FAQ phủ 4 câu hỏi thực tế của user", missing.length === 0, missing.length ? `thiếu: ${missing.join(", ")}` : "BYOK · lưu key · camera gaze · Privacy Mode đều có");
+}
+
+/* ================= F-L12 verify: extension thật gửi ext_version ================= */
+{
+  const userDataDir = mkdtempSync(join(tmpdir(), "opencode", "f04-ext-"));
+  const extCtx = await chromium.launchPersistentContext(userDataDir, {
+    headless: false,
+    args: [`--disable-extensions-except=${EXT_PATH}`, `--load-extension=${EXT_PATH}`],
+  });
+  let sw = extCtx.serviceWorkers().find((w) => w.url().includes("service-worker-loader"));
+  if (!sw) sw = await extCtx.waitForEvent("serviceworker", { timeout: 15000 });
+  const extId = new URL(sw.url()).host;
+  const pop = await extCtx.newPage();
+  await pop.goto(`chrome-extension://${extId}/src/extension/popup/index.html`);
+  await sleep(1200);
+  const [portalPage] = await Promise.all([
+    extCtx.waitForEvent("page", { timeout: 15000 }).catch(() => null),
+    pop.getByRole("button", { name: /Đi tới trang chủ/i }).click(),
+  ]);
+  const url = portalPage ? portalPage.url() : "";
+  const carries = /ext_version=\d+\.\d+\.\d+/.test(url);
+  check(
+    "F-L12 extension thật: nút 'Đi tới trang chủ' mở portal kèm ext_version (banner lệch phiên bản giờ có thể kích hoạt)",
+    carries,
+    url.slice(0, 80),
+  );
+  if (portalPage) await portalPage.close();
+  await pop.close();
+  await extCtx.close();
 }
 
 await ctx.close();
