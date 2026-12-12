@@ -44,6 +44,14 @@ function bearer(): { bearer: string } {
 // Account (§2 / §4.1 / ui AccountSettings)
 // ---------------------------------------------------------------------------
 
+/** `POST /auth/verify-email/resend` (F04-C1) — authenticated call so the BE
+ * resolves the caller's current (pending) address via email_for_principal and
+ * actually dispatches; anonymous body-less calls are answered neutrally
+ * WITHOUT sending anything (§2.7.1 anti-enumeration). */
+export async function resendVerificationEmail(): Promise<void> {
+  await api("/auth/verify-email/resend", { method: "POST", ...bearer(), json: {} });
+}
+
 /** `PATCH /users/me` — change email (requires current_password) or full_name. */
 export async function patchMe(patch: {
   email?: string;

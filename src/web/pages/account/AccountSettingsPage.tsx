@@ -16,9 +16,9 @@ import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { toast } from "@/shared/components/ui/use-toast";
-import { api } from "@/shared/services/apiClient";
+import { ApiError } from "@/shared/services/apiClient";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
-import { deleteAccount, patchMe, patchPassword } from "@/web/services/webPortalService";
+import { deleteAccount, patchMe, patchPassword, resendVerificationEmail } from "@/web/services/webPortalService";
 import { accountChangeMessage, toApiErrorView } from "@/web/lib/errorMessages";
 
 function isPasswordAccount(user: { has_password?: boolean; linked_accounts: string[] } | null): boolean {
@@ -27,6 +27,40 @@ function isPasswordAccount(user: { has_password?: boolean; linked_accounts: stri
   // while older cached profiles are still in flight.
   if (user === null) return false;
   return user.has_password ?? user.linked_accounts.length === 0;
+}
+
+/** F04-C2: the BE enforces a FIXED one-hour email budget of 3 resends per
+ * address (limiter.enforce_email_budget — shared with forgot-password). The
+ * page mirrors it client-side so the 4th click never leaves the page:
+ * sessionStorage keeps the per-hour count across reloads and the countdown
+ * always targets the top of the current fixed window. */
+const RESEND_LIMIT = 3;
+const RESEND_WINDOW_MS = 3_600_000;
+
+function resendWindow(): number {
+  return Math.floor(Date.now() / RESEND_WINDOW_MS);
+}
+
+function loadResendBudget(): number {
+  try {
+    const raw = sessionStorage.getItem("readhead_web_resend_budget");
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { window: number; count: number };
+    return parsed.window === resendWindow() ? parsed.count : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function storeResendBudget(count: number): void {
+  try {
+    sessionStorage.setItem(
+      "readhead_web_resend_budget",
+      JSON.stringify({ window: resendWindow(), count }),
+    );
+  } catch {
+    // private mode — the count lives only for this mount
+  }
 }
 
 export function AccountSettingsPage(): ReactNode {
@@ -49,7 +83,10 @@ export function AccountSettingsPage(): ReactNode {
 
   // F04-C3 (owner 2026-12-12): the verified badge refetches the profile when
   // the tab regains focus (e.g. after verifying in another tab). Throttled —
-  // `/users/me` shares the strict 12/min auth bucket.
+  // `/users/me` shares the strict 12/min auth bucket. Listens to BOTH
+  // window focus and visibilitychange: Chromium fires visibilitychange
+  // reliably on tab switches even when the OS-level window focus never
+  // changed (bringToFront / tab switch inside a focused browser window).
   const lastFocusRefresh = useRef(0);
   useEffect(() => {
     function onFocus(): void {
@@ -58,8 +95,15 @@ export function AccountSettingsPage(): ReactNode {
       lastFocusRefresh.current = now;
       void refreshUser();
     }
+    function onVisibility(): void {
+      if (document.visibilityState === "visible") onFocus();
+    }
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [refreshUser]);
 
   const changeEmail = useMutation({
@@ -173,12 +217,45 @@ export function AccountSettingsPage(): ReactNode {
     },
   });
 
+  // --- resend verification (F04) ---
+  const [resendCount, setResendCount] = useState(loadResendBudget);
+  const resendBlocked = resendCount >= RESEND_LIMIT;
+  const [resendWaitSeconds, setResendWaitSeconds] = useState(0);
+  useEffect(() => {
+    if (!resendBlocked) return;
+    const tick = (): void =>
+      setResendWaitSeconds(Math.ceil((RESEND_WINDOW_MS - (Date.now() % RESEND_WINDOW_MS)) / 1000));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [resendBlocked]);
+
   async function resendVerification(): Promise<void> {
     try {
-      await api("/auth/verify-email/resend", { method: "POST", public: true, json: {} });
+      // F04-C1 fix: authenticated call — the router resolves the caller's
+      // current (pending) address via email_for_principal and actually
+      // dispatches. The previous `public: true` call with no body was answered
+      // neutrally WITHOUT sending anything (§2.7.1 anti-enumeration path).
+      await resendVerificationEmail();
+      setResendCount((count) => {
+        const next = count + 1;
+        storeResendBudget(next);
+        return next;
+      });
       toast({ variant: "success", title: "Đã gửi lại email xác thực." });
     } catch (error) {
-      toast({ variant: "destructive", title: toApiErrorView(error).detail });
+      if (error instanceof ApiError && error.code === "RATE_LIMIT_EXCEEDED") {
+        // F04-C2: sync the local budget with the BE fixed window — the 4th
+        // call was denied, so lock the button and count down with Retry-After.
+        setResendCount(RESEND_LIMIT);
+        storeResendBudget(RESEND_LIMIT);
+        toast({
+          variant: "destructive",
+          title: `Bạn đã đạt giới hạn ${RESEND_LIMIT} lần gửi email/giờ. Thử lại sau ${Math.ceil((error.retryAfter ?? 60) / 60)} phút.`,
+        });
+      } else {
+        toast({ variant: "destructive", title: toApiErrorView(error).detail });
+      }
     }
   }
 
@@ -268,9 +345,21 @@ export function AccountSettingsPage(): ReactNode {
       {!user.is_verified ? (
         <div className="mt-4 rounded-md border border-border bg-card p-3 text-sm">
           Email chưa được xác thực.{" "}
-          <button type="button" className="text-primary underline" onClick={() => void resendVerification()}>
-            Gửi lại email xác thực
-          </button>
+          {resendBlocked ? (
+            <span data-rh-resend-locked className="text-muted-foreground">
+              Đã đạt giới hạn {RESEND_LIMIT} lần gửi email/giờ — thử lại sau{" "}
+              {Math.floor(resendWaitSeconds / 60)}phút {resendWaitSeconds % 60}giây.
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-rh-resend
+              className="text-primary underline"
+              onClick={() => void resendVerification()}
+            >
+              Gửi lại email xác thực
+            </button>
+          )}
         </div>
       ) : null}
 
