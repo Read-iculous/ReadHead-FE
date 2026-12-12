@@ -9,7 +9,7 @@
  * provider warns that the default resets to "None" (streams then fail
  * `400 NO_ACTIVE_API_KEY`).
  */
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -61,6 +61,29 @@ export function ByokSection(): ReactNode {
   const [testNote, setTestNote] = useState<string | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState<null | (() => void)>(null);
   const [confirmDelete, setConfirmDelete] = useState<ApiKeyMeta | null>(null);
+  // §10.8: the validate/test pings share a dedicated rate bucket. A 429 from
+  // either button starts a shared countdown that disables both surfaces.
+  const [cooldown, setCooldown] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (cooldown === null) return;
+    const timer = setTimeout(() => {
+      setCooldown((s) => (s !== null && s > 1 ? s - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  /** 429 on a validate/test ping → shared disable + "thử lại sau Xs" note. */
+  const applyRateLimit = (error: unknown, fallbackNote: string): boolean => {
+    if (error instanceof ApiError && error.status === 429) {
+      const seconds = error.retryAfter ?? 60;
+      setCooldown(seconds);
+      setTestNote(`Quá nhiều lần thử xác thực — thử lại sau ${seconds}s.`);
+      return true;
+    }
+    setTestNote(fallbackNote);
+    return false;
+  };
 
   const invalidate = (): void => {
     void queryClient.invalidateQueries({ queryKey: ["web", "api-keys"] });
@@ -70,7 +93,7 @@ export function ByokSection(): ReactNode {
     mutationFn: () =>
       createApiKey({
         provider,
-        api_key: apiKey,
+        api_key: apiKey.trim(),
         base_url: provider === "custom" ? baseUrl.trim() || undefined : undefined,
         model: model.trim() || undefined,
         set_active: makeActive,
@@ -94,7 +117,7 @@ export function ByokSection(): ReactNode {
         setFormError("Nhà cung cấp tạm thời không truy cập được. Thử lại sau — key chưa bị đánh dấu sai.");
         return;
       }
-      setFormError(error instanceof ApiError ? error.code : "Không lưu được key.");
+      setFormError(error instanceof ApiError ? error.message || error.code : "Không lưu được key.");
     },
   });
 
@@ -102,7 +125,7 @@ export function ByokSection(): ReactNode {
     mutationFn: () =>
       testApiKey({
         provider,
-        api_key: apiKey,
+        api_key: apiKey.trim(),
         base_url: provider === "custom" ? baseUrl.trim() || undefined : undefined,
         model: model.trim() || undefined,
       }),
@@ -110,6 +133,7 @@ export function ByokSection(): ReactNode {
       setTestNote(result.valid ? `Key hợp lệ: ${result.message}` : `Key chưa đạt: ${result.message}`);
     },
     onError: (error) => {
+      if (applyRateLimit(error, "")) return;
       setTestNote(
         error instanceof ApiError && error.status === 502
           ? "Nhà cung cấp tạm thời không truy cập được."
@@ -124,7 +148,21 @@ export function ByokSection(): ReactNode {
       invalidate();
       toast({ title: "Đã xác thực lại key" });
     },
-    onError: () => toast({ title: "Không xác thực lại được key", variant: "destructive" }),
+    onError: (error) => {
+      if (applyRateLimit(error, "")) return;
+      if (error instanceof ApiError && error.status === 400 && error.code === "KEY_VALIDATION_FAILED") {
+        // Provider revoked the stored key — keep the stale badge and tell the
+        // user to replace the key (F03-C5).
+        invalidate();
+        toast({
+          title: "Key bị nhà cung cấp từ chối",
+          description: "Key không còn hợp lệ — xóa key này và thêm key mới trong vault.",
+          variant: "destructive",
+        });
+        return;
+      }
+      toast({ title: "Không xác thực lại được key", variant: "destructive" });
+    },
   });
 
   const remove = useMutation({
@@ -134,7 +172,17 @@ export function ByokSection(): ReactNode {
       invalidate();
       toast({ title: "Đã xóa key", description: "Nếu đây là provider mặc định, default sẽ về \"None\"." });
     },
-    onError: () => toast({ title: "Không xóa được key", variant: "destructive" }),
+    onError: (error) => {
+      setConfirmDelete(null);
+      if (error instanceof ApiError && error.status === 404) {
+        // Machine B deleting a key already removed on machine A: refetch so
+        // the stale row disappears, message stays gentle (F04-C3).
+        invalidate();
+        toast({ title: "Key đã không còn trong vault." });
+        return;
+      }
+      toast({ title: "Không xóa được key", variant: "destructive" });
+    },
   });
 
   function onSubmit(event: FormEvent): void {
@@ -149,13 +197,24 @@ export function ByokSection(): ReactNode {
       setFormError("Provider custom bắt buộc có Base URL (endpoint OpenAI-compatible).");
       return;
     }
-    // Overwrite confirm: a key for this provider already exists.
+    if (provider === "custom" && !model.trim()) {
+      // BE-33: the custom endpoint probe needs a model; without it the schema's
+      // custom_requirements validator rejects the save with a generic 422 —
+      // say so HERE instead (validation F02-C10).
+      setFormError("Provider custom bắt buộc có Model (dùng cho probe kết nối).");
+      return;
+    }
+    // Overwrite confirm: a key for this provider already exists. The stored
+    // value IS a function, so it must go through an updater wrapper — passing
+    // it directly makes React invoke it as a state updater: the side effects
+    // fire immediately (twice under StrictMode) and the dialog never opens
+    // (validation F02-C5, 2026-12-12).
     const existing = keysQuery.data?.find((meta) => meta.provider === provider);
     const run = (): void => {
       setConfirmOverwrite(null);
       save.mutate();
     };
-    if (existing) setConfirmOverwrite(run);
+    if (existing) setConfirmOverwrite(() => run);
     else run();
   }
 
@@ -201,10 +260,10 @@ export function ByokSection(): ReactNode {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={revalidate.isPending}
+                    disabled={revalidate.isPending || cooldown !== null}
                     onClick={() => revalidate.mutate(meta)}
                   >
-                    Xác thực lại
+                    {cooldown !== null ? `Thử lại sau ${cooldown}s` : "Xác thực lại"}
                   </Button>
                 </>
               ) : null}
@@ -286,10 +345,14 @@ export function ByokSection(): ReactNode {
           <Button
             type="button"
             variant="outline"
-            disabled={probe.isPending || !apiKey.trim()}
+            disabled={probe.isPending || !apiKey.trim() || cooldown !== null}
             onClick={() => probe.mutate()}
           >
-            {probe.isPending ? "Đang kiểm tra…" : "Test Key"}
+            {probe.isPending
+              ? "Đang kiểm tra…"
+              : cooldown !== null
+                ? `Thử lại sau ${cooldown}s`
+                : "Test Key"}
           </Button>
         </div>
       </form>
@@ -307,7 +370,19 @@ export function ByokSection(): ReactNode {
             <Button variant="outline" onClick={() => setConfirmOverwrite(null)}>
               Hủy
             </Button>
-            <Button onClick={() => confirmOverwrite?.()}>Ghi đè</Button>
+            <Button
+              disabled={save.isPending}
+              onClick={() => {
+                // Capture-and-clear BEFORE running: a second rapid click must
+                // be a no-op (F02-C14 double-submit) even before `save.isPending`
+                // re-renders the button disabled.
+                const proceed = confirmOverwrite;
+                setConfirmOverwrite(null);
+                proceed?.();
+              }}
+            >
+              Ghi đè
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -6,7 +6,8 @@
  * confirm, blacklist validation, and the BYOK `400 KEY_VALIDATION_FAILED`
  * inline failure that KEEPS the form values (the old key survives).
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -185,6 +186,35 @@ describe("SettingsPage (FE-38 §4.3)", () => {
     );
   });
 
+  it("blacklist: duplicate/overlap entries warn; paste of several domains splits into chips", async () => {
+    service.patchMySettings.mockResolvedValue(settingsRecord());
+    const user = userEvent.setup();
+    renderPage();
+    const input = await screen.findByLabelText("Thêm tên miền vào danh sách chặn");
+    // Exact duplicate (even in other case) → warning, no PATCH.
+    await user.type(input, "BANK.example");
+    await user.click(screen.getByRole("button", { name: "Thêm" }));
+    expect(screen.getByText(/đã có trong danh sách/)).toBeTruthy();
+    expect(service.patchMySettings).not.toHaveBeenCalled();
+    // Overlap: bare domain covered by an existing wildcard-style entry.
+    await user.clear(input);
+    await user.type(input, "*.bank.example");
+    await user.click(screen.getByRole("button", { name: "Thêm" }));
+    expect(screen.getByText(/đã có trong danh sách/)).toBeTruthy();
+    expect(service.patchMySettings).not.toHaveBeenCalled();
+    // Paste several domains → ONE PATCH adding all chips.
+    await user.clear(input);
+    await user.type(input, "a.com, b.com; c.com");
+    await user.click(screen.getByRole("button", { name: "Thêm" }));
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          blacklisted_domains: ["bank.example", "a.com", "b.com", "c.com"],
+        }),
+      ),
+    );
+  });
+
   it("BYOK: a failed validation keeps the form value and shows the inline error", async () => {
     service.createApiKey.mockRejectedValue(
       new ApiError(400, { code: "KEY_VALIDATION_FAILED", detail: "invalid" }),
@@ -196,6 +226,63 @@ describe("SettingsPage (FE-38 §4.3)", () => {
     await user.click(screen.getByRole("button", { name: "Lưu key" }));
     await screen.findByText(/Key không hợp lệ/);
     expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("sk-old-value");
+  });
+
+  it("BYOK: overwrite dialog opens BEFORE saving; rapid double-confirm saves once (StrictMode regression)", async () => {
+    // Regression (validation F02-C5/C14, 2026-12-12): setConfirmOverwrite(run)
+    // passed the callback DIRECTLY to setState — React invoked it as a state
+    // updater, firing the save twice under StrictMode and never opening the
+    // dialog. The callback must be stored through an updater wrapper, and the
+    // confirm button must be capture-and-clear so a second click is a no-op.
+    service.fetchApiKeys.mockResolvedValue([
+      {
+        id: "k-1",
+        provider: "custom",
+        base_url: "https://gw.example.com/v1",
+        key_hint: "sk-...old1",
+        is_active: true,
+        last_validated_at: "2026-12-01T00:00:00Z",
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+    ]);
+    service.createApiKey.mockResolvedValue({
+      id: "k-2",
+      provider: "custom",
+      base_url: null,
+      key_hint: "sk-...new2",
+      is_active: true,
+      last_validated_at: null,
+      created_at: "2026-12-12T00:00:00Z",
+      updated_at: "2026-12-12T00:00:00Z",
+    });
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter>
+            <SettingsPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </StrictMode>,
+    );
+    await screen.findByLabelText("Nhà cung cấp");
+    await user.selectOptions(screen.getByLabelText("Nhà cung cấp"), "custom");
+    await user.type(screen.getByLabelText(/Base URL/), "https://gw.example.com/v1");
+    await user.type(screen.getByLabelText(/Model/), "gw-prod");
+    await user.type(screen.getByLabelText("API key"), "sk-new-key");
+    await user.click(screen.getByRole("button", { name: "Lưu key" }));
+    // The dialog appears and NOTHING has been saved yet — no implicit overwrite.
+    expect(await screen.findByText("Ghi đè key hiện có?")).toBeTruthy();
+    expect(service.createApiKey).not.toHaveBeenCalled();
+    const confirm = screen.getByRole("button", { name: "Ghi đè" });
+    await user.click(confirm);
+    // A second click in the same tick (double-submit) must not save again.
+    fireEvent.click(confirm);
+    await waitFor(() => expect(service.createApiKey).toHaveBeenCalledTimes(1));
   });
 });
 
