@@ -39,6 +39,10 @@ export function AccountSettingsPage(): ReactNode {
   const [newEmail, setNewEmail] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
+  // F02-C3/C4: field-attributed inline errors — rendered DIRECTLY under the
+  // offending input (BE envelope `field`: "current_password" | "email").
+  const [emailFieldError, setEmailFieldError] = useState<string | null>(null);
+  const [emailPasswordFieldError, setEmailPasswordFieldError] = useState<string | null>(null);
   // F02-C1: the USR-03 verify-pending grace region keeps the address that was
   // just requested so the copy can name it exactly.
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
@@ -60,9 +64,16 @@ export function AccountSettingsPage(): ReactNode {
 
   const changeEmail = useMutation({
     mutationFn: () =>
-      patchMe({ email: newEmail.trim(), current_password: emailPassword }),
+      // F02-C5: OAuth-only accounts omit `current_password` entirely — an
+      // empty string would trip the BE min_length=1 validation (§3.5 skip).
+      patchMe({
+        email: newEmail.trim(),
+        ...(isPasswordAccount(user) ? { current_password: emailPassword } : {}),
+      }),
     onSuccess: async () => {
       setEmailError(null);
+      setEmailFieldError(null);
+      setEmailPasswordFieldError(null);
       setPendingEmail(newEmail.trim());
       setNewEmail("");
       setEmailPassword("");
@@ -73,7 +84,14 @@ export function AccountSettingsPage(): ReactNode {
         description: "Hãy kiểm tra hộp thư để xác thực email mới.",
       });
     },
-    onError: (error: unknown) => setEmailError(accountChangeMessage(toApiErrorView(error))),
+    onError: (error: unknown) => {
+      const view = toApiErrorView(error);
+      setEmailError(accountChangeMessage(view));
+      // F02-C3/C4: attribute the message to the offending slot.
+      if (view.field === "current_password") setEmailPasswordFieldError(accountChangeMessage(view));
+      else if (view.code === "EMAIL_ALREADY_EXISTS" || view.field === "email")
+        setEmailFieldError(accountChangeMessage(view));
+    },
   });
 
   // --- change password ---
@@ -147,6 +165,14 @@ export function AccountSettingsPage(): ReactNode {
 
   function onEmailSubmit(event: FormEvent): void {
     event.preventDefault();
+    setEmailFieldError(null);
+    setEmailPasswordFieldError(null);
+    // F02-C6: re-requesting the CURRENT address is a no-op on the BE (the
+    // change guard compares against user.email) — block it client-side.
+    if (newEmail.trim().toLowerCase() === (user?.email ?? "").toLowerCase()) {
+      setEmailFieldError("Email mới trùng với email hiện tại của bạn.");
+      return;
+    }
     changeEmail.mutate();
   }
 
@@ -254,16 +280,32 @@ export function AccountSettingsPage(): ReactNode {
             onChange={(e) => setNewEmail(e.target.value)}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           />
-          <input
-            aria-label="Mật khẩu hiện tại"
-            type="password"
-            required
-            autoComplete="current-password"
-            placeholder="Mật khẩu hiện tại"
-            value={emailPassword}
-            onChange={(e) => setEmailPassword(e.target.value)}
-            className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-          />
+          {/* F02-C4/C11: inline error DIRECTLY under the email input. */}
+          {emailFieldError ? (
+            <p role="alert" data-rh-email-field-error className="text-xs text-destructive">
+              {emailFieldError}
+            </p>
+          ) : null}
+          {/* F02-C5: OAuth-only accounts (no password) must NOT be asked for a
+              current password — the BE skips the check entirely (§3.5). */}
+          {isPasswordAccount(user) ? (
+            <input
+              aria-label="Mật khẩu hiện tại"
+              type="password"
+              required
+              autoComplete="current-password"
+              placeholder="Mật khẩu hiện tại"
+              value={emailPassword}
+              onChange={(e) => setEmailPassword(e.target.value)}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            />
+          ) : null}
+          {/* F02-C3: inline error DIRECTLY under the current-password input. */}
+          {emailPasswordFieldError ? (
+            <p role="alert" data-rh-email-password-field-error className="text-xs text-destructive">
+              {emailPasswordFieldError}
+            </p>
+          ) : null}
           <Button type="submit" disabled={changeEmail.isPending}>
             {changeEmail.isPending ? "Đang lưu…" : "Đổi email"}
           </Button>
