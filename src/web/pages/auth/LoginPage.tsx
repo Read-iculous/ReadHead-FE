@@ -67,6 +67,28 @@ export function LoginPage(): ReactNode {
     if (signOutPending) forceSignOut();
   }, [signOutPending, forceSignOut]);
 
+  // F03-C6: a server-ended session (password change revoked it, ban, token
+  // expired/revoked) flags this notice via the apiClient session-end hook.
+  // Lazy init (NOT an effect): StrictMode's double-invoked effect would
+  // consume the flag on the first pass and drop the scheduled state update
+  // on the cleanup, silencing the notice. Reading in the initializer keeps
+  // the notice stable across the double mount; the effect below only clears.
+  const [sessionRevoked] = useState(() => {
+    try {
+      return sessionStorage.getItem("readhead_web_session_revoked") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!sessionRevoked) return;
+    try {
+      sessionStorage.removeItem("readhead_web_session_revoked");
+    } catch {
+      // private mode — the notice still shows for this visit
+    }
+  }, [sessionRevoked]);
+
   useEffect(() => {
     if (!rateLimited) return;
     const timer = window.setInterval(() => {
@@ -123,6 +145,16 @@ export function LoginPage(): ReactNode {
       </div>
       <h1 className="text-2xl font-semibold text-foreground">{t("web.auth.loginTitle")}</h1>
       <p className="mt-1 text-sm text-muted-foreground">{t("web.auth.loginSubtitle")}</p>
+
+      {sessionRevoked ? (
+        <p
+          role="alert"
+          data-rh-session-revoked
+          className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
+        >
+          {t("web.auth.sessionRevoked")}
+        </p>
+      ) : null}
 
       {resetDone ? (
         <p

@@ -1,11 +1,25 @@
 import { AppProvider } from "@/shared/components/AppProvider";
 import { BrowserRouter } from "react-router-dom";
+import { onSessionEnded } from "@/shared/services/apiClient";
+import { useWebAuthStore } from "./auth/useWebAuthStore";
 import "@/shared/styles/globals.css";
 import {
   installGlobalErrorTelemetry,
   setActiveTelemetrySurface,
 } from "@/shared/services/errorTelemetry";
 import { WebApp } from "./WebApp";
+
+// F03-C6 (validation 06): a server-ended session (password change revoked the
+// session, ban, token revoked/expired) force-signs-out and flags the
+// "session ended" notice the /login page renders once.
+onSessionEnded(() => {
+  useWebAuthStore.getState().forceSignOut();
+  try {
+    sessionStorage.setItem("readhead_web_session_revoked", "1");
+  } catch {
+    // private mode — the sign-out still happens, only the notice is lost
+  }
+});
 
 // FE-31: declare the surface + global handlers before first paint.
 setActiveTelemetrySurface("web");

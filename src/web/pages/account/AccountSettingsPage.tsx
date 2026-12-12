@@ -99,6 +99,9 @@ export function AccountSettingsPage(): ReactNode {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  // F03-C2: field-attributed inline errors (wrong current password under the
+  // current field; BE 422 new_password under the new field).
+  const [passwordFieldErrors, setPasswordFieldErrors] = useState<{ current?: string; new?: string }>({});
   // F03-C5 (client-side confirm mismatch) + F03-C4 (owner 2026-12-12: identical
   // new password is ALLOWED but needs an explicit second click to confirm).
   const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
@@ -112,6 +115,7 @@ export function AccountSettingsPage(): ReactNode {
       setNewPassword("");
       setConfirmPassword("");
       setPasswordError(null);
+      setPasswordFieldErrors({});
       setPasswordNotice(null);
       setSamePasswordConfirmed(false);
       if (!isPasswordAccount(user)) {
@@ -131,7 +135,22 @@ export function AccountSettingsPage(): ReactNode {
         description: "Thiết bị này vẫn đăng nhập; các thiết bị khác đã bị đăng xuất.",
       });
     },
-    onError: (error: unknown) => setPasswordError(accountChangeMessage(toApiErrorView(error))),
+    onError: (error: unknown) => {
+      const view = toApiErrorView(error);
+      setPasswordError(accountChangeMessage(view));
+      // F03-C2: attribute to the offending slot (BE sets no `field` on the
+      // 401 — the change-password INVALID_CREDENTIALS IS the current-password
+      // check; 422 VALIDATION_ERROR carries field="new_password").
+      if (view.code === "INVALID_CREDENTIALS") {
+        setPasswordFieldErrors({ current: accountChangeMessage(view) });
+      } else if (view.field === "new_password" || view.field === "current_password") {
+        setPasswordFieldErrors(
+          view.field === "new_password"
+            ? { new: accountChangeMessage(view) }
+            : { current: accountChangeMessage(view) },
+        );
+      }
+    },
   });
 
   // --- delete account ---
@@ -178,10 +197,23 @@ export function AccountSettingsPage(): ReactNode {
 
   function onPasswordSubmit(event: FormEvent): void {
     event.preventDefault();
+    setPasswordFieldErrors({});
     if (isPasswordAccount(user)) {
       // F03-C5: the confirm field must match — blocked client-side, no request.
       if (newPassword !== confirmPassword) {
         setPasswordNotice("Xác nhận mật khẩu không khớp với mật khẩu mới.");
+        return;
+      }
+      // F03-C2: the 8–72 BYTE rule checked client-side (UTF-8 bytes, not
+      // characters — Vietnamese diacritics count double) with an explicit
+      // message instead of the browser's generic native hint.
+      const bytes = new TextEncoder().encode(newPassword).length;
+      if (bytes < 8 || bytes > 72) {
+        setPasswordNotice(
+          bytes < 8
+            ? `Mật khẩu mới quá ngắn: tối thiểu 8 byte (đang có ${bytes} byte).`
+            : `Mật khẩu mới quá dài: tối đa 72 byte (đang có ${bytes} byte).`,
+        );
         return;
       }
       // F03-C4 (owner): identical new password is allowed, but requires one
@@ -337,37 +369,47 @@ export function AccountSettingsPage(): ReactNode {
         ) : null}
         <form onSubmit={onPasswordSubmit} className="mt-3 space-y-3">
           {isPasswordAccount(user) ? (
-            <input
-              aria-label="Mật khẩu hiện tại"
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="Mật khẩu hiện tại"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-            />
+            <>
+              <input
+                aria-label="Mật khẩu hiện tại"
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="Mật khẩu hiện tại"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+              />
+              {/* F03-C2: inline error DIRECTLY under the current-password input. */}
+              {passwordFieldErrors.current ? (
+                <p role="alert" data-rh-pw-current-error className="text-xs text-destructive">
+                  {passwordFieldErrors.current}
+                </p>
+              ) : null}
+            </>
           ) : null}
           <input
             aria-label="Mật khẩu mới"
             type="password"
             required
-            minLength={8}
-            maxLength={72}
             autoComplete="new-password"
-            placeholder="Mật khẩu mới (8–72 ký tự)"
+            placeholder="Mật khẩu mới (8–72 byte)"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           />
+          {/* F03-C2: inline error DIRECTLY under the new-password input. */}
+          {passwordFieldErrors.new ? (
+            <p role="alert" data-rh-pw-new-error className="text-xs text-destructive">
+              {passwordFieldErrors.new}
+            </p>
+          ) : null}
           {/* F03-C5: explicit confirm field, mismatch blocked client-side. */}
           {isPasswordAccount(user) ? (
             <input
               aria-label="Xác nhận mật khẩu mới"
               type="password"
               required
-              minLength={8}
-              maxLength={72}
               autoComplete="new-password"
               placeholder="Xác nhận mật khẩu mới"
               value={confirmPassword}

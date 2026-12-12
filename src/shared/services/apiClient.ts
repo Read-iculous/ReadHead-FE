@@ -120,6 +120,16 @@ export function isSessionEndedError(error: unknown): error is ApiError {
 }
 
 /**
+ * F03-C6 (validation 06): surface-level session-end hook. The web portal
+ * registers a callback that force-signs-out and flags the "session ended"
+ * notice on /login; the extension graph never registers one (no-op).
+ */
+let sessionEndListener: ((error: ApiError) => void) | null = null;
+export function onSessionEnded(listener: (error: ApiError) => void): void {
+  sessionEndListener = listener;
+}
+
+/**
  * FE-17 session purge: an in-flight fetch registry backed by a master
  * AbortController. `purgeInflightRequests()` aborts EVERY active api()
  * call at once (logout handover must not leave a doomed request writing
@@ -255,6 +265,14 @@ async function request(
       // 2026-12-09). `identity.ts` imports only config + storageAdapter, so
       // there is no import cycle.
       await getIdentityStore().clear();
+    }
+    if (isSessionEndedError(error)) {
+      // F03-C6 (validation 06): surfaces register a session-end hook so a
+      // revoked/expired session lands the user on the login screen WITH the
+      // "session ended" notice instead of silent error banners. The web
+      // portal registers via `onSessionEnded` (main.tsx); the extension
+      // leaves it unset (its SW handles revocation through its own state).
+      sessionEndListener?.(error);
     }
     throw error;
   }

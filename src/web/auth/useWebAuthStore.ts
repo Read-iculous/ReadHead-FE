@@ -50,7 +50,13 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
       const access = await refreshAccessToken();
       const user = await fetchCurrentUser(access);
       set({ status: "authed", user });
-    } catch {
+    } catch (error) {
+      // F03-C6 (validation 06): a reload issued WHILE the boot refresh is in
+      // flight aborts the fetch (ERR_ABORTED) — that is NOT a dead session.
+      // Purging here would destroy a valid refresh token and silently drop
+      // the user to /login on the next load. The unloading document needs no
+      // state; the next document re-boots and re-reads the token.
+      if (error instanceof DOMException && error.name === "AbortError") return;
       // expired/invalid refresh — the session is over, never a half state
       purgeTokens();
       set({ status: "anon", user: null });
