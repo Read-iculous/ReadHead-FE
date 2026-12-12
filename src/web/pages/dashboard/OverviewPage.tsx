@@ -37,7 +37,7 @@ import {
   fetchReadingStats,
   fetchUsage,
 } from "@/web/services/webPortalService";
-import { exportNotes, ExportSourcesFailed, type ExportSourceFailure } from "@/web/services/exportNotesService";
+import { exportNotes, ExportSourcesFailed, type ExportFormat, type ExportSourceFailure } from "@/web/services/exportNotesService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
 import type { UsageItem } from "@/shared/types/analytics";
@@ -280,12 +280,14 @@ export function OverviewPage(): ReactNode {
   });
 
   // F10: export-notes state (partial failure notice + in-flight cancel).
+  // The failure notice carries the format so Retry works after the run's
+  // `finally` cleared the in-flight ref (F10-C3).
   const [exportPending, setExportPending] = useState(false);
-  const [exportFailures, setExportFailures] = useState<ExportSourceFailure[] | null>(null);
-  const exportRunRef = useRef<{ format: "md" | "pdf" | "json"; abort: AbortController } | null>(null);
+  const [exportFailure, setExportFailure] = useState<{ format: ExportFormat; failures: ExportSourceFailure[] } | null>(null);
+  const exportRunRef = useRef<{ format: ExportFormat; abort: AbortController } | null>(null);
 
-  async function runExport(format: "md" | "pdf" | "json"): Promise<void> {
-    setExportFailures(null);
+  async function runExport(format: ExportFormat): Promise<void> {
+    setExportFailure(null);
     setExportPending(true);
     const abort = new AbortController();
     exportRunRef.current = { format, abort };
@@ -295,7 +297,7 @@ export function OverviewPage(): ReactNode {
       if (abort.signal.aborted) {
         // F10-C7: cancelled — nothing is written, the notice simply resets.
       } else if (error instanceof ExportSourcesFailed) {
-        setExportFailures(error.failures);
+        setExportFailure({ format, failures: error.failures });
       } else {
         toast({ variant: "destructive", title: toApiErrorView(error).detail });
       }
@@ -691,7 +693,7 @@ export function OverviewPage(): ReactNode {
               </Button>
             ) : null}
           </div>
-          {exportFailures ? (
+          {exportFailure ? (
             <div
               role="alert"
               className="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
@@ -699,14 +701,14 @@ export function OverviewPage(): ReactNode {
             >
               <p>
                 Không lấy được dữ liệu từ nguồn:{" "}
-                <strong>{exportFailures.map((f) => f.source).join(", ")}</strong> — tệp KHÔNG được
+                <strong>{exportFailure.failures.map((f) => f.source).join(", ")}</strong> — tệp KHÔNG được
                 lưu để tránh thiếu dữ liệu. Hãy thử lại.
               </p>
               <Button
                 variant="outline"
                 size="sm"
                 className="mt-2"
-                onClick={() => exportRunRef.current && void runExport(exportRunRef.current.format)}
+                onClick={() => void runExport(exportFailure.format)}
               >
                 Thử lại
               </Button>
