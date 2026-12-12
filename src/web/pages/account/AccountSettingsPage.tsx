@@ -429,6 +429,12 @@ function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSave
       setNameError("Tên hiển thị không được để trống.");
       return;
     }
+    // F01-C4: >150 chars blocked client-side with an explicit message (the
+    // BE answers 422 with the same rule; no silent clamping anywhere).
+    if (name.trim().length > 150) {
+      setNameError(`Tên hiển thị tối đa 150 ký tự (đang có ${name.trim().length}).`);
+      return;
+    }
     setNameError(null);
     setSaving(true);
     try {
@@ -443,19 +449,20 @@ function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSave
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-3 flex gap-2">
-      <input
-        aria-label="Tên hiển thị"
-        value={name}
-        maxLength={150}
-        onChange={(e) => setName(e.target.value)}
-        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-      />
-      <Button type="submit" disabled={saving}>
-        {saving ? "Đang lưu…" : "Lưu"}
-      </Button>
+    <form onSubmit={onSubmit} className="mt-3">
+      <div className="flex gap-2">
+        <input
+          aria-label="Tên hiển thị"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        />
+        <Button type="submit" disabled={saving}>
+          {saving ? "Đang lưu…" : "Lưu"}
+        </Button>
+      </div>
       {nameError ? (
-        <p role="alert" data-rh-name-error className="mt-2 w-full text-xs text-destructive">
+        <p role="alert" data-rh-name-error className="mt-2 text-xs text-destructive">
           {nameError}
         </p>
       ) : null}
