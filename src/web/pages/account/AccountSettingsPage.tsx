@@ -200,6 +200,9 @@ export function AccountSettingsPage(): ReactNode {
   // --- delete account ---
   const [deletePassword, setDeletePassword] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // F05-C3: wrong password surfaces INLINE under the dialog field and the
+  // confirm form stays open with its state intact.
+  const [deleteFieldError, setDeleteFieldError] = useState<string | null>(null);
 
   const removeAccount = useMutation({
     mutationFn: () => deleteAccount(isPasswordAccount(user) ? deletePassword : null),
@@ -213,7 +216,13 @@ export function AccountSettingsPage(): ReactNode {
       setTimeout(() => forceSignOut(), 0);
     },
     onError: (error: unknown) => {
-      toast({ variant: "destructive", title: accountChangeMessage(toApiErrorView(error)) });
+      const view = toApiErrorView(error);
+      if (view.code === "INVALID_CREDENTIALS") {
+        // F05-C3: inline under the password field, dialog stays open.
+        setDeleteFieldError(accountChangeMessage(view));
+        return;
+      }
+      toast({ variant: "destructive", title: accountChangeMessage(view) });
     },
   });
 
@@ -310,6 +319,7 @@ export function AccountSettingsPage(): ReactNode {
 
   function onDeleteSubmit(event: FormEvent): void {
     event.preventDefault();
+    setDeleteFieldError(null);
     removeAccount.mutate();
   }
 
@@ -547,16 +557,24 @@ export function AccountSettingsPage(): ReactNode {
         ) : confirmDelete ? (
           <form onSubmit={onDeleteSubmit} className="mt-3 space-y-3">
             {isPasswordAccount(user) ? (
-              <input
-                aria-label="Xác nhận mật khẩu để xóa tài khoản"
-                type="password"
-                required
-                autoComplete="current-password"
-                placeholder="Nhập mật khẩu để xác nhận"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-              />
+              <>
+                <input
+                  aria-label="Xác nhận mật khẩu để xóa tài khoản"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  placeholder="Nhập mật khẩu để xác nhận"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+                {/* F05-C3: inline error DIRECTLY under the password field. */}
+                {deleteFieldError ? (
+                  <p role="alert" data-rh-delete-field-error className="text-xs text-destructive">
+                    {deleteFieldError}
+                  </p>
+                ) : null}
+              </>
             ) : (
               <p className="text-xs text-muted-foreground">
                 Tài khoản đăng nhập bằng OAuth — không cần mật khẩu.
@@ -566,7 +584,14 @@ export function AccountSettingsPage(): ReactNode {
               <Button type="submit" variant="destructive" disabled={removeAccount.isPending}>
                 {removeAccount.isPending ? "Đang xóa…" : "Xóa vĩnh viễn tài khoản"}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setConfirmDelete(false)}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setConfirmDelete(false);
+                  setDeleteFieldError(null);
+                }}
+              >
                 Hủy
               </Button>
             </div>

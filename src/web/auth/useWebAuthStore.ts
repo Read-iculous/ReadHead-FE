@@ -6,7 +6,7 @@
  * sourced EXCLUSIVELY from `GET /users/me` (RequireAdmin trusts nothing else).
  */
 import { create } from "zustand";
-import { ApiError } from "@/shared/services/apiClient";
+import { ApiError, purgeInflightRequests } from "@/shared/services/apiClient";
 import {
   fetchCurrentUser,
   hasRefreshToken,
@@ -98,6 +98,11 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
   },
 
   forceSignOut() {
+    // F05-C6 (validation 06): the web portal must abort every in-flight API
+    // call the moment the session ends — FE-17's purge registry exists exactly
+    // for this ("no writes into cleared stores"). The extension surface
+    // already does it through sessionPurgeService.purgeLocalSessionData.
+    purgeInflightRequests();
     purgeTokens();
     set({ status: "anon", user: null });
   },
