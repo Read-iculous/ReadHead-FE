@@ -9,7 +9,7 @@
  * - Delete account: password challenge for password accounts (OAuth-only
  *   accounts skip it); success → full sign-out → `/goodbye`.
  */
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
@@ -39,12 +39,31 @@ export function AccountSettingsPage(): ReactNode {
   const [newEmail, setNewEmail] = useState("");
   const [emailPassword, setEmailPassword] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
+  // F02-C1: the USR-03 verify-pending grace region keeps the address that was
+  // just requested so the copy can name it exactly.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+
+  // F04-C3 (owner 2026-12-12): the verified badge refetches the profile when
+  // the tab regains focus (e.g. after verifying in another tab). Throttled —
+  // `/users/me` shares the strict 12/min auth bucket.
+  const lastFocusRefresh = useRef(0);
+  useEffect(() => {
+    function onFocus(): void {
+      const now = Date.now();
+      if (now - lastFocusRefresh.current < 30_000) return;
+      lastFocusRefresh.current = now;
+      void refreshUser();
+    }
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshUser]);
 
   const changeEmail = useMutation({
     mutationFn: () =>
       patchMe({ email: newEmail.trim(), current_password: emailPassword }),
     onSuccess: async () => {
       setEmailError(null);
+      setPendingEmail(newEmail.trim());
       setNewEmail("");
       setEmailPassword("");
       await refreshUser();
@@ -60,7 +79,12 @@ export function AccountSettingsPage(): ReactNode {
   // --- change password ---
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  // F03-C5 (client-side confirm mismatch) + F03-C4 (owner 2026-12-12: identical
+  // new password is ALLOWED but needs an explicit second click to confirm).
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
+  const [samePasswordConfirmed, setSamePasswordConfirmed] = useState(false);
 
   const changePassword = useMutation({
     mutationFn: () =>
@@ -68,7 +92,10 @@ export function AccountSettingsPage(): ReactNode {
     onSuccess: () => {
       setCurrentPassword("");
       setNewPassword("");
+      setConfirmPassword("");
       setPasswordError(null);
+      setPasswordNotice(null);
+      setSamePasswordConfirmed(false);
       if (!isPasswordAccount(user)) {
         // First-time set (dual-auth, owner 2026-12-11): the BE signs the
         // caller out server-side — the fresh password must be exercised
@@ -125,6 +152,24 @@ export function AccountSettingsPage(): ReactNode {
 
   function onPasswordSubmit(event: FormEvent): void {
     event.preventDefault();
+    if (isPasswordAccount(user)) {
+      // F03-C5: the confirm field must match — blocked client-side, no request.
+      if (newPassword !== confirmPassword) {
+        setPasswordNotice("Xác nhận mật khẩu không khớp với mật khẩu mới.");
+        return;
+      }
+      // F03-C4 (owner): identical new password is allowed, but requires one
+      // explicit extra confirmation click ("allow + inline warning").
+      if (newPassword === currentPassword && !samePasswordConfirmed) {
+        setSamePasswordConfirmed(true);
+        setPasswordNotice(
+          "Mật khẩu mới trùng với mật khẩu hiện tại. Bấm \"Đổi mật khẩu\" lần nữa để xác nhận.",
+        );
+        return;
+      }
+    }
+    setSamePasswordConfirmed(false);
+    setPasswordNotice(null);
     changePassword.mutate();
   }
 
@@ -143,6 +188,16 @@ export function AccountSettingsPage(): ReactNode {
           <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
         </div>
         <div className="flex items-center gap-2">
+          {/* F01-C2: response-only avatar — display only, there is NO upload
+              surface anywhere on the page (BE has no upload API). */}
+          {user.avatar_url ? (
+            <img
+              src={user.avatar_url}
+              alt={`Avatar của ${user.email}`}
+              className="h-10 w-10 rounded-full border border-border object-cover"
+              data-rh-avatar
+            />
+          ) : null}
           {user.is_verified ? (
             <Badge variant="default">Đã xác thực</Badge>
           ) : (
@@ -171,6 +226,22 @@ export function AccountSettingsPage(): ReactNode {
         {emailError ? (
           <div className="mt-3">
             <ErrorBanner title="Không thể đổi email" description={emailError} onDismiss={() => setEmailError(null)} />
+          </div>
+        ) : null}
+        {/* F02-C1: USR-03 verify-pending grace — names the NEW email and makes
+            the dual-active window explicit (canonical English copy quoted). */}
+        {pendingEmail && !user.is_verified ? (
+          <div
+            role="status"
+            data-rh-email-grace
+            className="mt-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
+          >
+            Chúng tôi đã gửi liên kết xác thực tới <strong>{pendingEmail}</strong>. Email hiện tại
+            của bạn vẫn hoạt động cho đến khi bạn xác thực email mới.{" "}
+            <span className="text-muted-foreground">
+              (We sent a verification link to {pendingEmail}. Your current email keeps working
+              until you verify the new one.)
+            </span>
           </div>
         ) : null}
         <form onSubmit={onEmailSubmit} className="mt-3 space-y-3">
@@ -217,6 +288,11 @@ export function AccountSettingsPage(): ReactNode {
             <ErrorBanner title="Không thể đổi mật khẩu" description={passwordError} onDismiss={() => setPasswordError(null)} />
           </div>
         ) : null}
+        {passwordNotice ? (
+          <p role="alert" data-rh-password-notice className="mt-3 text-sm text-destructive">
+            {passwordNotice}
+          </p>
+        ) : null}
         <form onSubmit={onPasswordSubmit} className="mt-3 space-y-3">
           {isPasswordAccount(user) ? (
             <input
@@ -242,12 +318,29 @@ export function AccountSettingsPage(): ReactNode {
             onChange={(e) => setNewPassword(e.target.value)}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           />
+          {/* F03-C5: explicit confirm field, mismatch blocked client-side. */}
+          {isPasswordAccount(user) ? (
+            <input
+              aria-label="Xác nhận mật khẩu mới"
+              type="password"
+              required
+              minLength={8}
+              maxLength={72}
+              autoComplete="new-password"
+              placeholder="Xác nhận mật khẩu mới"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            />
+          ) : null}
           <Button type="submit" disabled={changePassword.isPending}>
             {changePassword.isPending
               ? "Đang lưu…"
-              : isPasswordAccount(user)
-                ? "Đổi mật khẩu"
-                : "Đặt mật khẩu"}
+              : samePasswordConfirmed
+                ? "Vẫn đổi mật khẩu"
+                : isPasswordAccount(user)
+                  ? "Đổi mật khẩu"
+                  : "Đặt mật khẩu"}
           </Button>
         </form>
       </section>
@@ -262,7 +355,23 @@ export function AccountSettingsPage(): ReactNode {
           </Link>{" "}
           trước khi tiếp tục.
         </p>
-        {confirmDelete ? (
+        {/* F05-C1: mandatory backup disclosure (canonical English copy quoted). */}
+        <p data-rh-backup-disclosure className="mt-2 text-xs text-muted-foreground">
+          Dữ liệu đã xóa có thể vẫn tồn tại trong các bản sao lưu mã hóa trong một khoảng thời gian
+          lưu giữ giới hạn. (Deleted data may persist in encrypted backups for a limited retention
+          period.)
+        </p>
+        {user.role === "admin" ? (
+          // F05-C7 (owner 2026-12-12): admin accounts cannot delete themselves.
+          <p
+            role="note"
+            data-rh-admin-delete-blocked
+            className="mt-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
+          >
+            Tài khoản quản trị viên không thể tự xóa. Việc gỡ bỏ tài khoản admin phải do một admin
+            khác thực hiện (Quản lý User).
+          </p>
+        ) : confirmDelete ? (
           <form onSubmit={onDeleteSubmit} className="mt-3 space-y-3">
             {isPasswordAccount(user) ? (
               <input
@@ -309,10 +418,18 @@ export function AccountSettingsPage(): ReactNode {
 function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSaved: () => void }): ReactNode {
   const [name, setName] = useState(currentName);
   const [saving, setSaving] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
     if (saving) return;
+    // F01-C6: empty/whitespace-only names are blocked client-side — the
+    // profile data never changes.
+    if (!name.trim()) {
+      setNameError("Tên hiển thị không được để trống.");
+      return;
+    }
+    setNameError(null);
     setSaving(true);
     try {
       await patchMe({ full_name: name.trim() });
@@ -337,6 +454,11 @@ function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSave
       <Button type="submit" disabled={saving}>
         {saving ? "Đang lưu…" : "Lưu"}
       </Button>
+      {nameError ? (
+        <p role="alert" data-rh-name-error className="mt-2 w-full text-xs text-destructive">
+          {nameError}
+        </p>
+      ) : null}
     </form>
   );
 }

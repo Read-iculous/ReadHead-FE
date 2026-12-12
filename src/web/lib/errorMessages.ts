@@ -118,6 +118,9 @@ export function accountChangeMessage(view: ReturnType<typeof toApiErrorView>): s
       return i18n.t("web.auth.errors.wrongCurrentPassword");
     case "SAME_PASSWORD":
       return i18n.t("web.auth.errors.samePassword");
+    case "ADMIN_DELETE_FORBIDDEN":
+      // F05-C7 (owner 2026-12-12): admin accounts cannot self-delete.
+      return i18n.t("web.auth.errors.adminDeleteForbidden");
     default:
       return authFlowMessage(view);
   }

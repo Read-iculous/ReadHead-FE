@@ -17,6 +17,37 @@ import { toApiErrorView } from "@/web/lib/errorMessages";
 
 const PAGE_SIZE = 20;
 
+/** cached_summary row: clamped to two lines with an inline expand toggle (F07-C11, owner 2026-12-12). */
+function SummaryLine({ text }: { text: string }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const isLong = text.length > 140;
+  return (
+    <p className={`mt-1 text-xs text-muted-foreground ${open ? "" : "line-clamp-2"}`} data-rh-summary>
+      {text}{" "}
+      {isLong && !open ? (
+        <button
+          type="button"
+          className="text-primary underline"
+          onClick={() => setOpen(true)}
+          data-rh-summary-expand
+        >
+          Xem thêm
+        </button>
+      ) : null}
+      {isLong && open ? (
+        <button
+          type="button"
+          className="text-primary underline"
+          onClick={() => setOpen(false)}
+          data-rh-summary-collapse
+        >
+          Thu gọn
+        </button>
+      ) : null}
+    </p>
+  );
+}
+
 export function HistoryPanel(): ReactNode {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -139,6 +170,7 @@ export function HistoryPanel(): ReactNode {
                   href={item.page_url}
                   target="_blank"
                   rel="noreferrer"
+                  title={item.page_url}
                   className="truncate text-sm font-medium text-foreground underline"
                 >
                   {item.page_title ?? item.page_url}
@@ -151,6 +183,7 @@ export function HistoryPanel(): ReactNode {
               <p className="mt-1 truncate text-xs text-muted-foreground">
                 {new URL(item.page_url).hostname} · {item.reading_time_seconds}s đọc
               </p>
+              {item.cached_summary ? <SummaryLine text={item.cached_summary} /> : null}
             </article>
           ))
         )}

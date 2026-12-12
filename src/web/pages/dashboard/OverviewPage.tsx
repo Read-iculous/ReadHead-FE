@@ -40,10 +40,18 @@ import { toApiErrorView } from "@/web/lib/errorMessages";
 import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
 import type { UsageItem } from "@/shared/types/analytics";
 
-function formatDuration(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.round((totalSeconds % 3600) / 60);
-  return hours > 0 ? `${hours}h ${minutes}p` : `${minutes}p`;
+/** "Xh Ym" duration formatter (F06-C4 boundary contract) — exported for tests. */
+export function formatDuration(totalSeconds: number): string {
+  // F06-C4: boundary-safe "Xh Ym" format — 0s → "0m", 59s → "0m 59s" rounds to
+  // "1m", exactly 3600s → "1h 0m", >86400s keeps counting hours (25h …).
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  let hours = Math.floor(safe / 3600);
+  let minutes = Math.round((safe % 3600) / 60);
+  if (minutes === 60) {
+    hours += 1;
+    minutes = 0;
+  }
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
 /** Group usage rows client-side: one bar per day (BE-20 rows are per day×provider×model). */
@@ -55,12 +63,39 @@ export function groupUsageByDate(items: UsageItem[]): Array<{ date: string; requ
   return [...byDate.entries()].map(([date, requests]) => ({ date, requests })).sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function MetricCard({ label, value, hint }: { label: string; value: string; hint?: string }): ReactNode {
+function MetricCard({
+  label,
+  value,
+  hint,
+  error,
+  onRetry,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  error?: boolean;
+  onRetry?: () => void;
+}): ReactNode {
+  // F06-C6: each card owns its loading/error state — one failing source never
+  // blanks the whole metrics area.
   return (
     <div className="rounded-lg border border-border bg-card p-4">
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-foreground">{value}</p>
-      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+      {error ? (
+        <div className="mt-1">
+          <p className="text-sm text-destructive">Không tải được số liệu.</p>
+          {onRetry ? (
+            <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>
+              Thử lại
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <p className="mt-1 text-2xl font-semibold text-foreground">{value}</p>
+          {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+        </>
+      )}
     </div>
   );
 }
@@ -68,7 +103,18 @@ function MetricCard({ label, value, hint }: { label: string; value: string; hint
 const EXPORT_RETRY_SECONDS = 60;
 
 export function OverviewPage(): ReactNode {
-  const stats = useQuery({ queryKey: ["web", "reading-stats"], queryFn: () => fetchReadingStats() });
+  // F06-C8 (owner 2026-12-12): the metric cards FOLLOW the date-range filter —
+  // the stats endpoint takes `from`/`to` (UTC YYYY-MM-DD, §7.10) and every
+  // stats-driven card re-queries when the range changes.
+  const [rangeFrom, setRangeFrom] = useState("");
+  const [rangeTo, setRangeTo] = useState("");
+  const rangeInvalid = Boolean(rangeFrom && rangeTo && rangeFrom > rangeTo);
+
+  const stats = useQuery({
+    queryKey: ["web", "reading-stats", rangeFrom, rangeTo],
+    queryFn: () => fetchReadingStats(rangeFrom || undefined, rangeTo || undefined),
+    enabled: !rangeInvalid,
+  });
   const usage = useQuery({ queryKey: ["web", "usage"], queryFn: () => fetchUsage("day") });
   const quiz = useQuery({ queryKey: ["web", "quiz-stats"], queryFn: () => fetchQuizStats() });
   const insights = useQuery({ queryKey: ["web", "insights"], queryFn: () => fetchDomainInsights() });
@@ -112,11 +158,13 @@ export function OverviewPage(): ReactNode {
 
   const usageChart = useMemo(() => groupUsageByDate(usage.data?.items ?? []), [usage.data]);
   const quizChart = quiz.data?.days ?? [];
-  const topDomains = stats.data?.top_domains.slice(0, 5) ?? [];
+  // F06-C5: deterministic order even when two domains tie on visits.
+  const topDomains = [...(stats.data?.top_domains ?? [])]
+    .sort((a, b) => b.visits - a.visits || a.domain.localeCompare(b.domain))
+    .slice(0, 5);
+  const maxDomainVisits = Math.max(1, ...topDomains.map((d) => d.visits));
   const recent = stats.data?.recent.slice(0, 5) ?? [];
   const insightRows = insights.data?.items.slice(0, 8) ?? [];
-
-  const loading = stats.isLoading || usage.isLoading || quiz.isLoading || insights.isLoading;
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
@@ -162,8 +210,49 @@ export function OverviewPage(): ReactNode {
         </div>
       ) : null}
 
+      {/* F06-C8: the range filter drives the stats-sourced cards below. */}
+      <form
+        aria-label="Kỳ thống kê"
+        className="mt-6 flex flex-wrap items-center gap-2 text-sm"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <span className="text-muted-foreground">Kỳ thống kê:</span>
+        <input
+          aria-label="Thống kê từ ngày"
+          type="date"
+          value={rangeFrom}
+          onChange={(e) => setRangeFrom(e.target.value)}
+          className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+        />
+        <span className="text-muted-foreground">→</span>
+        <input
+          aria-label="Thống kê đến ngày"
+          type="date"
+          value={rangeTo}
+          onChange={(e) => setRangeTo(e.target.value)}
+          className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+        />
+        {(rangeFrom || rangeTo) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setRangeFrom("");
+              setRangeTo("");
+            }}
+          >
+            Xóa kỳ
+          </Button>
+        )}
+        {rangeInvalid ? (
+          <span role="alert" className="text-destructive">
+            Khoảng ngày không hợp lệ: "Từ" phải trước "Đến".
+          </span>
+        ) : null}
+      </form>
+
       <section aria-label="Chỉ số tổng quan" className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {loading ? (
+        {stats.isLoading || usage.isLoading || quiz.isLoading ? (
           <>
             <Skeleton className="h-24" />
             <Skeleton className="h-24" />
@@ -172,19 +261,25 @@ export function OverviewPage(): ReactNode {
         ) : (
           <>
             <MetricCard
-              label="Bài đọc 7 ngày"
+              label="Bài đọc"
               value={String(stats.data?.articles_count ?? 0)}
-              hint="Số bài đã đọc trong tuần qua"
+              hint={rangeFrom || rangeTo ? "Trong kỳ đã chọn" : "7 ngày qua"}
+              error={stats.isError}
+              onRetry={() => void stats.refetch()}
             />
             <MetricCard
               label="Tổng thời gian đọc"
               value={formatDuration(stats.data?.total_reading_time_seconds ?? 0)}
-              hint="Toàn bộ lịch sử"
+              hint={rangeFrom || rangeTo ? "Trong kỳ đã chọn" : "Toàn bộ lịch sử"}
+              error={stats.isError}
+              onRetry={() => void stats.refetch()}
             />
             <MetricCard
               label="Điểm Quiz trung bình"
               value={`${Math.round(quiz.data?.overall.avg_score ?? 0)}%`}
               hint={`${quiz.data?.overall.total_submitted ?? 0} lượt làm bài`}
+              error={quiz.isError}
+              onRetry={() => void quiz.refetch()}
             />
           </>
         )}
@@ -244,11 +339,20 @@ export function OverviewPage(): ReactNode {
           ) : (
             <ul className="mt-3 space-y-2">
               {topDomains.map((domain) => (
-                <li key={domain.domain} className="flex items-center justify-between text-sm">
-                  <span className="truncate text-foreground">{domain.domain}</span>
-                  <span className="ml-3 shrink-0 text-muted-foreground">
-                    {domain.visits} lượt · {formatDuration(domain.reading_time_seconds)}
-                  </span>
+                <li key={domain.domain} className="text-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="truncate text-foreground">{domain.domain}</span>
+                    <span className="ml-3 shrink-0 text-muted-foreground">
+                      {domain.visits} lượt · {formatDuration(domain.reading_time_seconds)}
+                    </span>
+                  </div>
+                  {/* F06-C1: share bar — width proportional to the top domain. */}
+                  <div className="mt-1 h-1.5 rounded bg-muted" aria-hidden="true">
+                    <div
+                      className="h-1.5 rounded bg-primary"
+                      style={{ width: `${Math.round((domain.visits / maxDomainVisits) * 100)}%` }}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>

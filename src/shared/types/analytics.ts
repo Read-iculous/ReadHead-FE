@@ -63,6 +63,7 @@ export interface HistoryItem {
   id: UUID;
   page_url: string;
   page_title: string | null;
+  cached_summary: string | null;
   reading_time_seconds: number;
   visited_at: ISODateTime;
 }

@@ -277,7 +277,8 @@
         "emailUsedByOther": "This email is already used by another account.",
         "noPasswordSet": "The account has no password (OAuth sign-in). Set one via the \"Forgot password\" link.",
         "wrongCurrentPassword": "The current password is incorrect.",
-        "samePassword": "The new password matches the current one."
+        "samePassword": "The new password matches the current one.",
+        "adminDeleteForbidden": "Admin accounts cannot delete their own account. Ask another admin to do it."
       }
     },
     "dashboard": {

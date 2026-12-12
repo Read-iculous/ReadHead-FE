@@ -277,7 +277,8 @@
         "emailUsedByOther": "Email này đã được dùng bởi tài khoản khác.",
         "noPasswordSet": "Tài khoản chưa có mật khẩu (đăng nhập bằng OAuth). Hãy đặt mật khẩu qua liên kết \"Quên mật khẩu\".",
         "wrongCurrentPassword": "Mật khẩu hiện tại chưa đúng.",
-        "samePassword": "Mật khẩu mới trùng với mật khẩu hiện tại."
+        "samePassword": "Mật khẩu mới trùng với mật khẩu hiện tại.",
+        "adminDeleteForbidden": "Tài khoản quản trị viên không thể tự xóa. Hãy nhờ một admin khác thực hiện."
       }
     },
     "dashboard": {
