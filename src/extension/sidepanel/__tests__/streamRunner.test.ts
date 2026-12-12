@@ -256,6 +256,33 @@ describe("runTurn — event routing (ADR-15 panel-level controller)", () => {
     expect(turns[turns.length - 1].ephemeral).toBe(true);
     expect(turns[turns.length - 2].ephemeral).toBe(true);
   });
+
+  it("F11-C5 regression: an ephemeral start never adopts conversationId — the next public turn starts fresh (no 404 CONVERSATION_NOT_FOUND)", async () => {
+    const payloads: Array<Record<string, unknown>> = [];
+    streamAIMock.mockImplementation(async (payload, _signal, onEvent) => {
+      payloads.push(payload as Record<string, unknown>);
+      onEvent({
+        type: "start",
+        data: { conversation_id: payloads.length === 1 ? "ephemeral-1" : "public-1", message_id: "m-1" },
+      });
+      onEvent({ type: "token", data: { content: "ok", index: 0 } });
+    });
+
+    // Turn 1 — Privacy Mode ON: the server cid is ephemeral and NEVER persisted,
+    // so the store must not adopt it.
+    await runTurn({ ...PARAMS, privacyMode: true });
+    expect(useChatStore.getState().getConversation("session-1").conversationId).toBeNull();
+
+    // Turn 2 — Privacy OFF on the same session: must NOT reference the
+    // never-persisted ephemeral conversation (BE owned() check → 404).
+    await runTurn({ ...PARAMS, privacyMode: false });
+    expect(payloads[1]?.conversation_id ?? undefined).toBeUndefined(); // no ephemeral cid leak (null/undefined both fine on the wire)
+    expect(payloads[1]?.ephemeral_history ?? undefined).toBeUndefined(); // public turn — no ephemeral context
+
+    // Turn 3 — public resumption still works: adopt the persisted conversation.
+    await runTurn({ ...PARAMS, privacyMode: false });
+    expect(payloads[2]?.conversation_id).toBe("public-1");
+  });
 });
 
 describe("ephemeral_history budget (contract §2.4)", () => {

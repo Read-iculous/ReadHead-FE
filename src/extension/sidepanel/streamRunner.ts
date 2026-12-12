@@ -257,19 +257,24 @@ function handleStreamEvent(
     case "start":
       // Conversation id persists for the session → subsequent turns continue.
       chat.setBusyModal(null);
-      useChatStore.setState((state) => ({
-        conversations: {
-          ...state.conversations,
-          [sessionId]: {
-            ...(state.conversations[sessionId] ?? { turns: [] }),
-            conversationId: event.data.conversation_id,
-            turns: state.conversations[sessionId]?.turns ?? [],
-          },
-        },
-      }));
-      // FE-35: remember the URL→conversation mapping for session-per-URL
-      // resumption (Privacy Mode leaves no resumable trail). Fire-and-forget.
       if (!params.privacyMode) {
+        // F11-C5 (validation 07): only PUBLIC turns adopt the conversation id.
+        // Private turns get a server-side ephemeral cid that is never persisted
+        // — storing it made the next post-Privacy turn reference a
+        // non-existent conversation → 404 CONVERSATION_NOT_FOUND. Private
+        // multi-turn context rides entirely on ephemeral_history instead.
+        useChatStore.setState((state) => ({
+          conversations: {
+            ...state.conversations,
+            [sessionId]: {
+              ...(state.conversations[sessionId] ?? { turns: [] }),
+              conversationId: event.data.conversation_id,
+              turns: state.conversations[sessionId]?.turns ?? [],
+            },
+          },
+        }));
+        // FE-35: remember the URL→conversation mapping for session-per-URL
+        // resumption (Privacy Mode leaves no resumable trail). Fire-and-forget.
         void rememberConversationForUrlFromIdentity(params.pageUrl, event.data.conversation_id);
       }
       break;

@@ -350,8 +350,8 @@ export function PersonalizationSection({ settings, writer }: { settings: Setting
     <section className="rounded-md border p-4" aria-label="Personalization consent">
       <h3 className="mb-1 text-base font-semibold">Cá nhân hóa (Consent)</h3>
       <p className="text-xs text-muted-foreground">
-        Cho phép dùng hành vi đọc (không có nội dung trang) để gợi ý hỗ trợ chủ động. Mặc định TẮT. Dữ liệu insight vẫn
-        hiển thị khi tắt — gợi ý chủ động là phần cần consent.
+        Cho phép dùng hành vi đọc (không có nội dung trang) để điều chỉnh mức chi tiết/cách giải thích và gợi ý hỗ trợ
+        chủ động. Mặc định TẮT. Dữ liệu insight vẫn hiển thị khi tắt — gợi ý chủ động là phần cần consent.
       </p>
       <SettingsRow title="Cho phép cá nhân hóa">
         <Switch
@@ -458,6 +458,22 @@ export function PrivacyCenterSection(): ReactNode {
           <Button variant="outline" size="sm" asChild>
             <Link to="/account">Tới trang tài khoản</Link>
           </Button>
+        </li>
+        <li className="flex items-center justify-between gap-3 rounded-md border p-3">
+          <span>
+            Xuất &amp; sao lưu dữ liệu
+            <span className="block text-xs text-muted-foreground">
+              Tải bản xuất JSON (GDPR) và xuất ghi chú đã lưu từ Dashboard.
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/dashboard">Xuất dữ liệu (JSON)</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link to="/dashboard">Xuất ghi chú</Link>
+            </Button>
+          </span>
         </li>
       </ul>
 
