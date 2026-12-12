@@ -120,7 +120,10 @@ async function assemble(
 
 /** Timestamp slug for filenames — static shape, no user-controlled chars. */
 function fileStamp(): string {
-  return new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+  // Strip every non-digit (dash/colon/T in the ISO shape) via the D class —
+  // writing the character set literally makes Tailwind's scanner extract it
+  // as an arbitrary-property candidate and emit invalid CSS.
+  return new Date().toISOString().replace(/\D/g, "").slice(0, 14);
 }
 
 function downloadViaBlob(content: string, mime: string, filename: string): void {

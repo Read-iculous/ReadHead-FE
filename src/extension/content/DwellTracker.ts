@@ -124,6 +124,18 @@ export class DwellTracker {
     return this.dwellSeconds;
   }
 
+  /**
+   * Hot-swap snapshot: the reading state a replacement tracker must inherit
+   * when the wiring recreates it (sensitivity change) — without this, the
+   * fresh instance starts paragraph-less until the IntersectionObserver
+   * happens to fire again (never, on a static page).
+   */
+  get snapshot(): { text: string; element: HTMLElement | null } | null {
+    return this.activeParagraph
+      ? { text: this.activeParagraph.text, element: this.activeParagraph.element }
+      : null;
+  }
+
   /** Attach activity listeners + the 1s tick; loads persisted state first. */
   start(pageUrl: string): void {    if (this.stopped) return;
     this.state.pageUrl = pageUrl;

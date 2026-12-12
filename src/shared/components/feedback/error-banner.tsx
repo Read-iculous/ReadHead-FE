@@ -15,7 +15,7 @@ type ErrorBannerProps = HTMLAttributes<HTMLDivElement> & {
  * the signal: an icon and text always accompany the red tone (WCAG 1.4.1).
  */
 export const ErrorBanner = forwardRef<HTMLDivElement, ErrorBannerProps>(
-  ({ title, description, onDismiss, className, ...props }, ref) => {
+  ({ title, description, onDismiss, className, children, ...props }, ref) => {
     const titleId = useId();
     const descriptionId = useId();
 
@@ -42,6 +42,11 @@ export const ErrorBanner = forwardRef<HTMLDivElement, ErrorBannerProps>(
             </p>
           ) : null}
         </div>
+        {/* Caller actions (Retry / deep-link vault / Copy …). Must be rendered
+            EXPLICITLY: as a JSX child expression after the {...props} spread
+            the transpiler emits `children:[…]` AFTER the spread, silently
+            overwriting props.children — banners then lose every action button. */}
+        {children}
         {onDismiss ? (
           <button
             type="button"

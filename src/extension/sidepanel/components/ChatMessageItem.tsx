@@ -62,8 +62,20 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: () => void }) {
       return null; // busy renders as a MODAL from the store, not in-turn
     case "session-purge":
       return null; // panel already navigated to the sign-in view
-    case "upstream":
     case "no-key":
+      // F04-C2: no active key → say so + deep-link the portal `/settings`
+      // vault (same openPortalSettings path the quota policy uses).
+      return (
+        <ErrorBanner title="Chưa có API key đang bật cho provider này.">
+          <span className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={openPortalSettings} className="underline">
+              Mở Cài đặt (vault)
+            </button>
+            <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+          </span>
+        </ErrorBanner>
+      );
+    case "upstream":
     case "catch-all":
     default:
       return (

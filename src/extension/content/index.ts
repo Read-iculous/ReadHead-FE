@@ -53,7 +53,7 @@ import type {
   ProactiveSuggestRequest,
   ProactiveSuggestResponse,
 } from "@/shared/types/proactive";
-import { DwellTracker, type DwellPersistence, type DwellTick } from "./DwellTracker";
+import { DwellTracker, dwellThresholdFor, type DwellPersistence, type DwellTick } from "./DwellTracker";
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { initPortalHandshake } from "./portalHandshake";
@@ -329,7 +329,12 @@ async function refreshProactiveGate(): Promise<void> {
   }
 
   // Toggle-off / logout / blacklist AC: visible chips vanish immediately.
-  if (!proactiveGate()) chip?.dismiss();
+  if (!proactiveGate()) {
+    chip?.dismiss();
+    return;
+  }
+  // Settings landed/changed → apply the current dwell threshold (45/25/15).
+  ensureDwellTracker();
 }
 
 /** POST /ai/proactive-suggest — every failure path is SILENT (FE-10 AC). */
@@ -400,38 +405,62 @@ function startDwellTracking(): void {
  * tracker.stop(); the chip itself stays mounted (hidden) the whole time.
  */
 function ensureDwellTracker(): void {
-  if (tracker) return;
+  // BE-35 sensitivity wiring: 45/25/15s per proactive_sensitivity. The live
+  // tracker is recreated whenever the cached settings change the threshold —
+  // a plain `if (tracker) return` would pin the boot-time 45s forever. The
+  // active paragraph is CARRIED OVER: a fresh instance would otherwise sit
+  // paragraph-less until the IntersectionObserver fires again (never, on a
+  // static page).
+  const wanted = dwellThresholdFor(
+    proactiveGateState.settings?.proactive_sensitivity,
+  );
+  if (tracker && dwellThreshold === wanted) return;
+  const carried = tracker?.snapshot ?? null;
+  tracker?.stop();
+  dwellThreshold = wanted;
   tracker = new DwellTracker({
+    sensitivity: proactiveGateState.settings?.proactive_sensitivity,
     persistence: proactivePersistence,
     gate: proactiveGate,
     onHint: (tick) => void handleProactiveHint(tick),
   });
+  if (carried) tracker.setActiveParagraph(carried.text, carried.element);
   tracker.start(location.href);
+  wireParagraphObserver();
+}
 
-  // Active-paragraph resolver: highest visible ratio among prose paragraphs.
-  if (typeof IntersectionObserver !== "undefined") {
-    const candidates = Array.from(
-      document.querySelectorAll<HTMLElement>("article p, main p"),
-    );
-    const observer = new IntersectionObserver(
-      (entries) => {
-        let best: { ratio: number; element: HTMLElement; text: string } | null = null;
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          if (best && entry.intersectionRatio <= best.ratio) continue;
-          const element = entry.target as HTMLElement;
-          best = {
-            ratio: entry.intersectionRatio,
-            element,
-            text: element.textContent ?? "",
-          };
-        }
-        if (best) tracker?.setActiveParagraph(best.text, best.element);
-      },
-      { threshold: [0.25, 0.5, 0.75] },
-    );
-    for (const paragraph of candidates) observer.observe(paragraph);
+/** Threshold (seconds) the live tracker was created with. */
+let dwellThreshold = 0;
+/** The active-paragraph resolver registers once per frame. */
+let paragraphObserverWired = false;
+
+/** Active-paragraph resolver: highest visible ratio among prose paragraphs. */
+function wireParagraphObserver(): void {
+  if (paragraphObserverWired || typeof IntersectionObserver === "undefined") {
+    return;
   }
+  paragraphObserverWired = true;
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>("article p, main p"),
+  );
+  const observer = new IntersectionObserver(
+    (entries) => {
+      let best: { ratio: number; element: HTMLElement; text: string } | null = null;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        if (best && entry.intersectionRatio <= best.ratio) continue;
+        const element = entry.target as HTMLElement;
+        best = {
+          ratio: entry.intersectionRatio,
+          element,
+          text: element.textContent ?? "",
+        };
+      }
+      if (best) tracker?.setActiveParagraph(best.text, best.element);
+    },
+    { threshold: [0.25, 0.5, 0.75] },
+  );
+  for (const paragraph of candidates) observer.observe(paragraph);
 }
 
 /**
