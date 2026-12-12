@@ -82,6 +82,12 @@ describe("HomePage — Help Center (FE-38 §3)", () => {
     expect(screen.queryByText(/phiên bản cũ/)).toBeNull();
   });
 
+  it("honours drift_dismissed=1 from the URL (dismiss survives reload, F-L11)", async () => {
+    renderHome("/?ext_version=1.0.0&drift_dismissed=1");
+    await screen.findByText(/Trung tâm trợ giúp ReadHead/);
+    expect(screen.queryByText(/phiên bản cũ/)).toBeNull();
+  });
+
   it("shows install guidance when no extension is detected (token UI hidden)", async () => {
     mocks.detectExtension.mockResolvedValue(null);
     renderHome();

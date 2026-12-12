@@ -42,7 +42,7 @@ export function HomePage(): ReactNode {
   const role = useWebAuthStore((state) => state.user?.role);
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState("");
-  const [driftDismissed, setDriftDismissed] = useState(false);
+  const [driftDismissedInSession, setDriftDismissed] = useState(false);
   const [connectPhase, setConnectPhase] = useState<ConnectPhase>("idle");
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [extensionId, setExtensionId] = useState<string | null>(null);
@@ -51,6 +51,10 @@ export function HomePage(): ReactNode {
   // Version drift: the extension may hand its version via ?ext_version=
   // (same rule as the docs layout — MAJOR drift only, patch/minor never warn).
   const drift = isMajorDrift(DOCS_VERSION, searchParams.get("ext_version") ?? "");
+  // Dismissal honours the URL param (survives reload of the same deep link)
+  // exactly like DocsLayout — in-session dismiss on top of that.
+  const driftDismissed =
+    driftDismissedInSession || searchParams.get("drift_dismissed") === "1";
 
   // Detect the extension once on mount — detection only, no token is ever
   // fired without the explicit button press (§2.6 required caveat).
