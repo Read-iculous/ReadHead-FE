@@ -36,6 +36,35 @@ export function validateBlacklistEntry(raw: string): string | null {
   return null;
 }
 
+/** Does a stored entry cover a concrete domain? `*.bank.com` covers
+ * subdomains only; a bare pattern matches exactly (F12-C2 semantics). */
+function entryCoversDomain(pattern: string, domain: string): boolean {
+  if (pattern.startsWith("*.")) return domain.endsWith(`.${pattern.slice(2)}`);
+  return pattern === domain;
+}
+
+/** Owner-decided (2026-12-12, F12-C4): a new entry conflicts when it is an
+ * exact duplicate, is covered by / covers an existing wildcard, or shares the
+ * same base domain with an existing wildcard (e.g. `bank.com` vs `*.bank.com`). */
+export function findBlacklistConflict(existing: readonly string[], value: string): string | null {
+  const valueBare = value.startsWith("*.") ? value.slice(2) : null;
+  for (const item of existing) {
+    if (item === value) return item;
+    if (entryCoversDomain(item, value) || entryCoversDomain(value, item)) return item;
+    const itemBare = item.startsWith("*.") ? item.slice(2) : null;
+    // `*.X` vs bare `X` — same base domain, overlapping coverage.
+    if (valueBare !== null && itemBare === null && item === valueBare) return item;
+    if (itemBare !== null && valueBare === null && value === itemBare) return item;
+  }
+  return null;
+}
+
+/** Paste may carry several domains at once (owner-choted 2026-12-12, F12-C9):
+ * split on commas, semicolons or whitespace into separate chips. */
+export function splitBlacklistInput(raw: string): string[] {
+  return raw.split(/[,;\s]+/).filter((token) => token.length > 0);
+}
+
 function SettingsRow({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 py-3">
@@ -119,23 +148,38 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
 
   function addEntry(event: FormEvent): void {
     event.preventDefault();
-    const problem = validateBlacklistEntry(entry);
-    if (problem) {
-      setError(problem);
+    const tokens = splitBlacklistInput(entry);
+    if (tokens.length === 0) {
+      setError("Nhập tên miền.");
       return;
     }
-    const value = entry.trim().toLowerCase();
-    if (settings.blacklisted_domains.includes(value)) {
-      setError("Tên miền đã có trong danh sách.");
-      return;
+    for (const token of tokens) {
+      const problem = validateBlacklistEntry(token);
+      if (problem) {
+        setError(`"${token}": ${problem}`);
+        return;
+      }
     }
-    if (settings.blacklisted_domains.length >= BLACKLIST_MAX_ITEMS) {
+    const values: string[] = [];
+    for (const token of tokens) {
+      const value = token.trim().toLowerCase();
+      // Dedupe silently within one paste; conflicting with the existing list
+      // is a warning (owner-decided F12-C4).
+      if (values.includes(value)) continue;
+      const conflict = findBlacklistConflict(settings.blacklisted_domains, value);
+      if (conflict !== null) {
+        setError(`Tên miền đã có trong danh sách (${conflict}).`);
+        return;
+      }
+      values.push(value);
+    }
+    if (settings.blacklisted_domains.length + values.length > BLACKLIST_MAX_ITEMS) {
       setError("Danh sách tối đa 100 mục.");
       return;
     }
     setError(null);
     setEntry("");
-    writer.patch({ blacklisted_domains: [...settings.blacklisted_domains, value] }, "Blacklist");
+    writer.patch({ blacklisted_domains: [...settings.blacklisted_domains, ...values] }, "Blacklist");
   }
 
   function removeEntry(value: string): void {
@@ -149,7 +193,7 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
     <section className="rounded-md border p-4" aria-label="Domain blacklist" data-rh-blacklist>
       <h3 className="mb-1 text-base font-semibold">Danh sách chặn tên miền</h3>
       <p className="text-xs text-muted-foreground">
-        ReadHead không hoạt động trên các tên miền này. Hỗ trợ wildcard như <code>*.bank.com</code>. Tối đa 100 mục.
+        ReadHead không hoạt động trên các tên miền này. Hỗ trợ wildcard như <code>*.bank.com</code>. Tối đa 100 mục. Có thể dán nhiều tên miền cùng lúc (cách nhau bằng dấu phẩy, chấm phẩy hoặc khoảng trắng).
       </p>
       <form className="mt-3 flex gap-2" onSubmit={addEntry}>
         <input
