@@ -130,7 +130,10 @@ export function HistoryPanel(): ReactNode {
       ) : null}
 
       <div className="mt-4 space-y-2">
-        {query.isPending || rangeInvalid ? (
+        {/* F07-C4: while the range is invalid the query is DISABLED (no API
+          call) — keepPreviousData keeps the last list visible instead of
+          flashing skeletons, so the user sees what was there plus the alert. */}
+      {query.isPending ? (
           <>
             <Skeleton className="h-14" />
             <Skeleton className="h-14" />

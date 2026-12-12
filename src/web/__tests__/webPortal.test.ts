@@ -22,7 +22,8 @@ import {
 } from "@/web/auth/tokenStore";
 import { adoptOAuthTokens, useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { safeInternalRedirect } from "@/web/guards/RequireAuth";
-import { groupUsageByDate } from "@/web/pages/dashboard/OverviewPage";
+import { formatTokens, groupUsageByPeriod } from "@/web/pages/dashboard/OverviewPage";
+import { buildJson, buildMarkdown, buildPrintableHtml, type ExportBundle } from "@/web/services/exportNotesBundle";
 import { accountChangeMessage, authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
 // errorMessages resolves through i18next — initialize the shared instance.
 import "@/shared/i18n";
@@ -130,17 +131,106 @@ describe("safeInternalRedirect", () => {
   });
 });
 
-describe("groupUsageByDate", () => {
-  it("sums rows per day across providers/models and sorts ascending", () => {
-    const grouped = groupUsageByDate([
-      { date: "2026-12-02", provider: "openai", model: "gpt", request_count: 2, input_tokens: 0, output_tokens: 0 },
-      { date: "2026-12-01", provider: "gemini", model: "flash", request_count: 1, input_tokens: 0, output_tokens: 0 },
-      { date: "2026-12-02", provider: "openai", model: "mini", request_count: 3, input_tokens: 0, output_tokens: 0 },
-    ]);
+describe("groupUsageByPeriod (F08)", () => {
+  it("stacks provider tokens per day, sorted ascending", () => {
+    const grouped = groupUsageByPeriod(
+      [
+        { date: "2026-12-02", provider: "openai", model: "gpt", request_count: 2, input_tokens: 1200, output_tokens: 300 },
+        { date: "2026-12-01", provider: "gemini", model: "flash", request_count: 1, input_tokens: 500, output_tokens: 100 },
+        { date: "2026-12-02", provider: "openai", model: "mini", request_count: 3, input_tokens: 800, output_tokens: 200 },
+        { date: "2026-12-02", provider: "claude", model: "sonnet", request_count: 1, input_tokens: 10, output_tokens: 5 },
+      ],
+      "day",
+    );
     expect(grouped).toEqual([
-      { date: "2026-12-01", requests: 1 },
-      { date: "2026-12-02", requests: 5 },
+      { bucket: "2026-12-01", Gemini: 600, OpenAI: 0, Claude: 0, Other: 0 },
+      { bucket: "2026-12-02", Gemini: 0, OpenAI: 2500, Claude: 15, Other: 0 },
     ]);
+  });
+
+  it("folds unknown providers into Other and buckets months as YYYY-MM", () => {
+    const grouped = groupUsageByPeriod(
+      [
+        { date: "2026-11-30", provider: "mystery", model: "m", request_count: 1, input_tokens: 7, output_tokens: 0 },
+        { date: "2026-12-05", provider: "anthropic", model: "c", request_count: 1, input_tokens: 0, output_tokens: 9 },
+      ],
+      "month",
+    );
+    expect(grouped).toEqual([
+      { bucket: "2026-11", Gemini: 0, OpenAI: 0, Claude: 0, Other: 7 },
+      { bucket: "2026-12", Gemini: 0, OpenAI: 0, Claude: 9, Other: 0 },
+    ]);
+  });
+
+  it("formats tokens as K/M (F08-C6)", () => {
+    expect(formatTokens(950)).toBe("950");
+    expect(formatTokens(12_500)).toBe("12.5K");
+    expect(formatTokens(10_400_000)).toBe("10.4M");
+    expect(formatTokens(2_000_000)).toBe("2M");
+  });
+});
+
+describe("export notes builders (F10)", () => {
+  const bundle: ExportBundle = {
+    exported_at: "2026-12-12T08:00:00.000Z",
+    highlights: [
+      {
+        id: "00000000-0000-0000-0000-000000000001",
+        page_url: "https://vnexpress.net/a",
+        highlighted_text: "Đoạn văn có dấu tiếng Việt 🎉",
+        user_note: "Nhớ lại chương 2",
+        color: "yellow",
+        version: 1,
+        is_deleted: false,
+        created_at: "2026-12-11T10:00:00Z",
+        updated_at: "2026-12-11T10:00:00Z",
+      },
+    ],
+    conversations: [
+      {
+        title: "Giải thích <b>thuật ngữ</b>",
+        page_url: "https://vnexpress.net/a",
+        page_title: "Bài viết",
+        messages: [
+          { sender_role: "user", content: "Giải thích giúp tôi", created_at: "2026-12-11T10:01:00Z" },
+          { sender_role: "assistant", content: "Đây là giải thích & kết luận.", created_at: "2026-12-11T10:01:05Z" },
+        ],
+      },
+    ],
+    history: [
+      {
+        id: "00000000-0000-0000-0000-000000000002",
+        page_url: "https://example.com/b",
+        page_title: "Trang | có ký tự đặc biệt",
+        cached_summary: null,
+        reading_time_seconds: 90,
+        visited_at: "2026-12-11T16:30:00Z",
+      },
+    ],
+  };
+
+  it("markdown contains all three sections verbatim", () => {
+    const md = buildMarkdown(bundle);
+    expect(md).toMatch(/## Highlights \(1\)/);
+    expect(md).toMatch(/## Hội thoại \(1\)/);
+    expect(md).toMatch(/## Lịch sử đọc \(1\)/);
+    expect(md).toContain("Đoạn văn có dấu tiếng Việt 🎉");
+    expect(md).toContain("Trang \\| có ký tự đặc biệt"); // table pipe escaped
+  });
+
+  it("json round-trips and only contains user data", () => {
+    const parsed = JSON.parse(buildJson(bundle)) as ExportBundle;
+    expect(parsed.highlights).toHaveLength(1);
+    expect(parsed.conversations[0].messages).toHaveLength(2);
+    expect(JSON.stringify(parsed)).not.toMatch(/token|cookie|authorization|bearer/i);
+  });
+
+  it("printable HTML escapes HTML-unsafe content (F10-C10)", () => {
+    const html = buildPrintableHtml(bundle);
+    expect(html).toContain('charset="utf-8"');
+    expect(html).toContain("&lt;b&gt;thuật ngữ&lt;/b&gt;");
+    expect(html).toContain("giải thích &amp; kết luận");
+    expect(html).not.toContain("<b>thuật ngữ");
   });
 });
 

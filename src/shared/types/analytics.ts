@@ -41,11 +41,13 @@ export interface ReadingStats {
   }>;
 }
 
-/** `GET /users/me/reading-insights` — Domain Insights card rows. */
+/** `GET /users/me/reading-insights` — Domain Insights card rows. `quiz_trend`
+ * mirrors the BE rule engine vocabulary (`improving`/`declining`/`stable`,
+ * insight_service._trend) — never the raw UI arrows. */
 export interface DomainInsight {
   domain: string;
   avg_quiz_score: number | null;
-  quiz_trend: "up" | "down" | "flat" | null;
+  quiz_trend: "improving" | "declining" | "stable" | null;
   assist_request_rate: number | null;
   difficulty_signal: "none" | "low" | "medium" | "high";
   sample_size: number;

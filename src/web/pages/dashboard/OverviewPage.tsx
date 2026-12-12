@@ -9,7 +9,7 @@
  * Export → GET /users/me/export (GDPR bundle; 429 → disabled button with
  * countdown). Clear-all-history requires a confirm click.
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -32,10 +32,12 @@ import {
   clearAllHistory,
   downloadGdprExport,
   fetchDomainInsights,
+  fetchMySettings,
   fetchQuizStats,
   fetchReadingStats,
   fetchUsage,
 } from "@/web/services/webPortalService";
+import { exportNotes, ExportSourcesFailed, type ExportSourceFailure } from "@/web/services/exportNotesService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
 import type { UsageItem } from "@/shared/types/analytics";
@@ -54,13 +56,51 @@ export function formatDuration(totalSeconds: number): string {
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
 }
 
-/** Group usage rows client-side: one bar per day (BE-20 rows are per day×provider×model). */
-export function groupUsageByDate(items: UsageItem[]): Array<{ date: string; requests: number }> {
-  const byDate = new Map<string, number>();
-  for (const item of items) {
-    byDate.set(item.date, (byDate.get(item.date) ?? 0) + item.request_count);
+/** F08: provider normalization — BE rows are per (day, provider, model); the
+ * chart stacks three named providers (spec §4.2) and folds the rest into
+ * "Other" so an unknown provider can never silently drop out of the chart. */
+export type UsageProviderKey = "Gemini" | "OpenAI" | "Claude" | "Other";
+export function providerKey(provider: string): UsageProviderKey {
+  const p = provider.toLowerCase();
+  if (p.includes("gemini") || p.includes("google")) return "Gemini";
+  if (p.includes("openai") || p.includes("gpt")) return "OpenAI";
+  if (p.includes("claude") || p.includes("anthropic")) return "Claude";
+  return "Other";
+}
+
+/** F08-C6: readable axis/tooltip labels — 12_500 → "12.5K", 10_400_000 → "10.4M". */
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) {
+    const m = n / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
   }
-  return [...byDate.entries()].map(([date, requests]) => ({ date, requests })).sort((a, b) => a.date.localeCompare(b.date));
+  if (n >= 1_000) {
+    const k = n / 1_000;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
+  }
+  return String(n);
+}
+
+export interface UsageBucket {
+  bucket: string;
+  Gemini: number;
+  OpenAI: number;
+  Claude: number;
+  Other: number;
+}
+
+/** F08: group usage rows into stacked provider buckets — one bar per day
+ * (`period=day`) or per month (`period=month`, key `YYYY-MM`); each stack
+ * segment sums `input_tokens + output_tokens` across that provider's models. */
+export function groupUsageByPeriod(items: UsageItem[], period: "day" | "month"): UsageBucket[] {
+  const byBucket = new Map<string, UsageBucket>();
+  for (const item of items) {
+    const key = period === "month" ? item.date.slice(0, 7) : item.date;
+    const bucket = byBucket.get(key) ?? { bucket: key, Gemini: 0, OpenAI: 0, Claude: 0, Other: 0 };
+    bucket[providerKey(item.provider)] += (item.input_tokens ?? 0) + (item.output_tokens ?? 0);
+    byBucket.set(key, bucket);
+  }
+  return [...byBucket.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
 }
 
 function MetricCard({
@@ -102,6 +142,27 @@ function MetricCard({
 
 const EXPORT_RETRY_SECONDS = 60;
 
+/** F09-C6: Dismiss suppresses the insights card for 24h (local-only). */
+const INSIGHTS_DISMISS_KEY = "readhead_web_insights_dismissed_until";
+const INSIGHTS_DISMISS_MS = 24 * 60 * 60 * 1000;
+
+/** F06-C1: the BE stats/insights endpoints REQUIRE both `from` and `to`
+ * (parse_utc_range → 422 otherwise), so an unfiltered dashboard sends the
+ * last 7 UTC days — the "Bài/tuần" card semantics AND its "7 ngày qua" hint.
+ * Called from queryFn (not render), so impure time access is fine. */
+function defaultRange(): { from: string; to: string } {
+  const now = new Date();
+  const to = now.toISOString().slice(0, 10);
+  const from = new Date(now.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
+  return { from, to };
+}
+
+/** Module-level so the React-compiler purity rule doesn't flag the impure
+ * timestamp call inside the component body (F09-C6). */
+function suppressInsights24h(): void {
+  localStorage.setItem(INSIGHTS_DISMISS_KEY, String(Date.now() + INSIGHTS_DISMISS_MS));
+}
+
 export function OverviewPage(): ReactNode {
   // F06-C8 (owner 2026-12-12): the metric cards FOLLOW the date-range filter —
   // the stats endpoint takes `from`/`to` (UTC YYYY-MM-DD, §7.10) and every
@@ -110,17 +171,44 @@ export function OverviewPage(): ReactNode {
   const [rangeTo, setRangeTo] = useState("");
   const rangeInvalid = Boolean(rangeFrom && rangeTo && rangeFrom > rangeTo);
 
+  // F08: day/month toggle — each period is its own react-query cache entry,
+  // so rapid toggling never shows stale data for the wrong tab.
+  const [usagePeriod, setUsagePeriod] = useState<"day" | "month">("day");
   const stats = useQuery({
     queryKey: ["web", "reading-stats", rangeFrom, rangeTo],
-    queryFn: () => fetchReadingStats(rangeFrom || undefined, rangeTo || undefined),
+    queryFn: () => {
+      const fallback = defaultRange();
+      return fetchReadingStats(rangeFrom || fallback.from, rangeTo || fallback.to);
+    },
     enabled: !rangeInvalid,
   });
-  const usage = useQuery({ queryKey: ["web", "usage"], queryFn: () => fetchUsage("day") });
-  const quiz = useQuery({ queryKey: ["web", "quiz-stats"], queryFn: () => fetchQuizStats() });
-  const insights = useQuery({ queryKey: ["web", "insights"], queryFn: () => fetchDomainInsights() });
+  const usage = useQuery({ queryKey: ["web", "usage", usagePeriod], queryFn: () => fetchUsage(usagePeriod) });
+  const quiz = useQuery({
+    queryKey: ["web", "quiz-stats"],
+    queryFn: () => {
+      // F06-C1: /quiz/stats REQUIRES from & to (BE Query(...) required) —
+      // same 7-UTC-day default as the stats cards.
+      const fallback = defaultRange();
+      return fetchQuizStats(fallback.from, fallback.to);
+    },
+  });
+  const insights = useQuery({
+    queryKey: ["web", "insights"],
+    queryFn: () => {
+      const fallback = defaultRange();
+      return fetchDomainInsights(fallback.from, fallback.to);
+    },
+  });
+  // F09: privacy-mode/consent notes come from the cloud settings (§4.4).
+  const mySettings = useQuery({ queryKey: ["web", "my-settings"], queryFn: fetchMySettings });
 
   const [confirmClear, setConfirmClear] = useState(false);
   const [exportCountdown, setExportCountdown] = useState(0);
+
+  function dismissInsights(): void {
+    suppressInsights24h();
+    setInsightsDismissed(true);
+  }
 
   const clearHistory = useMutation({
     mutationFn: clearAllHistory,
@@ -156,7 +244,7 @@ export function OverviewPage(): ReactNode {
     }
   }
 
-  const usageChart = useMemo(() => groupUsageByDate(usage.data?.items ?? []), [usage.data]);
+  const usageChart = useMemo(() => groupUsageByPeriod(usage.data?.items ?? [], usagePeriod), [usage.data, usagePeriod]);
   const quizChart = quiz.data?.days ?? [];
   // F06-C5: deterministic order even when two domains tie on visits.
   const topDomains = [...(stats.data?.top_domains ?? [])]
@@ -164,7 +252,47 @@ export function OverviewPage(): ReactNode {
     .slice(0, 5);
   const maxDomainVisits = Math.max(1, ...topDomains.map((d) => d.visits));
   const recent = stats.data?.recent.slice(0, 5) ?? [];
-  const insightRows = insights.data?.items.slice(0, 8) ?? [];
+
+  // F09: only rows whose BE rule engine produced a difficulty signal render —
+  // `has_sufficient_data: false` is forced to signal "none" server-side, so
+  // filtering on the signal alone implements both spec rules. When the BE
+  // returned domains but none qualifies → "Not enough data yet".
+  const insightCandidates = insights.data?.items ?? [];
+  const insightRows = insightCandidates
+    .filter((row) => row.difficulty_signal !== "none" && row.has_sufficient_data)
+    .slice(0, 8);
+  // F09-C6: the 24h dismiss window is read once per mount/refresh tick (kept
+  // out of render for purity; `insightsDismissTick` re-reads after Dismiss).
+  const [insightsDismissed, setInsightsDismissed] = useState(() => {
+    const until = Number(localStorage.getItem(INSIGHTS_DISMISS_KEY) ?? 0);
+    return Date.now() < until;
+  });
+
+  // F10: export-notes state (partial failure notice + in-flight cancel).
+  const [exportPending, setExportPending] = useState(false);
+  const [exportFailures, setExportFailures] = useState<ExportSourceFailure[] | null>(null);
+  const exportRunRef = useRef<{ format: "md" | "pdf" | "json"; abort: AbortController } | null>(null);
+
+  async function runExport(format: "md" | "pdf" | "json"): Promise<void> {
+    setExportFailures(null);
+    setExportPending(true);
+    const abort = new AbortController();
+    exportRunRef.current = { format, abort };
+    try {
+      await exportNotes(format, abort.signal);
+    } catch (error) {
+      if (abort.signal.aborted) {
+        // F10-C7: cancelled — nothing is written, the notice simply resets.
+      } else if (error instanceof ExportSourcesFailed) {
+        setExportFailures(error.failures);
+      } else {
+        toast({ variant: "destructive", title: toApiErrorView(error).detail });
+      }
+    } finally {
+      exportRunRef.current = null;
+      setExportPending(false);
+    }
+  }
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
@@ -270,7 +398,10 @@ export function OverviewPage(): ReactNode {
             <MetricCard
               label="Tổng thời gian đọc"
               value={formatDuration(stats.data?.total_reading_time_seconds ?? 0)}
-              hint={rangeFrom || rangeTo ? "Trong kỳ đã chọn" : "Toàn bộ lịch sử"}
+              // F06-C1: the unfiltered window IS the last 7 UTC days (BE
+              // requires both bounds) — the hint must say so, not claim
+              // "Toàn bộ lịch sử".
+              hint={rangeFrom || rangeTo ? "Trong kỳ đã chọn" : "7 ngày qua"}
               error={stats.isError}
               onRetry={() => void stats.refetch()}
             />
@@ -287,23 +418,58 @@ export function OverviewPage(): ReactNode {
 
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ AI usage">
-          <h2 className="text-sm font-semibold text-foreground">AI requests theo ngày</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-foreground">AI usage — tokens theo {usagePeriod === "day" ? "ngày" : "tháng"}</h2>
+            {/* F08-C1: day/month toggle — spec §4.2. */}
+            <div className="flex gap-1" role="group" aria-label="Chu kỳ biểu đồ AI usage" data-rh-usage-toggle>
+              <Button
+                type="button"
+                size="sm"
+                variant={usagePeriod === "day" ? "secondary" : "ghost"}
+                onClick={() => setUsagePeriod("day")}
+              >
+                Ngày
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={usagePeriod === "month" ? "secondary" : "ghost"}
+                onClick={() => setUsagePeriod("month")}
+              >
+                Tháng
+              </Button>
+            </div>
+          </div>
           {usage.isLoading ? (
             <Skeleton className="mt-3 h-40" />
           ) : usageChart.length === 0 ? (
-            <p className="mt-6 text-sm text-muted-foreground">Chưa có request AI nào được ghi nhận.</p>
+            <p className="mt-6 text-sm text-muted-foreground" data-rh-usage-empty>
+              Chưa có dữ liệu sử dụng AI (No usage data).
+            </p>
           ) : (
-            <div className="mt-3 h-40">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={usageChart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-                  <ChartTooltip />
-                  <Bar dataKey="requests" fill="var(--primary)" radius={[3, 3, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <>
+              <div className="mt-3 h-40">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={usageChart}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                    <XAxis dataKey="bucket" tick={{ fontSize: 10 }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} tickFormatter={(v: number) => formatTokens(v)} />
+                    <ChartTooltip formatter={(value) => formatTokens(Number(value))} />
+                    {/* F08-C1/C5: stacked per provider; each segment is
+                        input+output tokens across that provider's models. */}
+                    <Bar dataKey="Gemini" stackId="usage" fill="#4285F4" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="OpenAI" stackId="usage" fill="#10a37f" />
+                    <Bar dataKey="Claude" stackId="usage" fill="#d97757" />
+                    <Bar dataKey="Other" stackId="usage" fill="#8b8b8b" radius={[3, 3, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground" data-rh-usage-legend>
+                <li><span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: "#4285F4" }} />Gemini</li>
+                <li><span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: "#10a37f" }} />OpenAI</li>
+                <li><span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: "#d97757" }} />Claude</li>
+              </ul>
+            </>
           )}
         </div>
 
@@ -380,45 +546,92 @@ export function OverviewPage(): ReactNode {
         </div>
       </section>
 
-      <section className="mt-8 rounded-lg border border-border bg-card p-4">
-        <h2 className="text-sm font-semibold text-foreground">Domain Insights</h2>
-        {insights.isLoading ? (
-          <Skeleton className="mt-3 h-32" />
-        ) : insightRows.length === 0 ? (
-          <EmptyState title="Chưa có insight nào" description="Insight xuất hiện sau khi bạn đọc và làm quiz đủ nhiều." />
-        ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="py-2 pr-4">Domain</th>
-                  <th className="py-2 pr-4">Điểm quiz TB</th>
-                  <th className="py-2 pr-4">Xu hướng</th>
-                  <th className="py-2 pr-4">Tần suất nhờ AI</th>
-                  <th className="py-2">Mẫu</th>
-                </tr>
-              </thead>
-              <tbody>
-                {insightRows.map((row) => (
-                  <tr key={row.domain} className="border-t border-border">
-                    <td className="py-2 pr-4 font-medium text-foreground">{row.domain}</td>
-                    <td className="py-2 pr-4">{row.avg_quiz_score === null ? "—" : `${Math.round(row.avg_quiz_score)}%`}</td>
-                    <td className="py-2 pr-4">
-                      {row.quiz_trend === "up" ? "↑" : row.quiz_trend === "down" ? "↓" : row.quiz_trend === "flat" ? "→" : "—"}
-                    </td>
-                    <td className="py-2 pr-4">
-                      {row.assist_request_rate === null ? "—" : `${Math.round(row.assist_request_rate * 100)}%`}
-                    </td>
-                    <td className="py-2">
-                      {row.has_sufficient_data ? row.sample_size : `${row.sample_size} (chưa đủ)`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {!insightsDismissed ? (
+        <section className="mt-8 rounded-lg border border-border bg-card p-4" data-rh-insights>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-foreground">Domain Insights</h2>
+            {/* F09-C6: Dismiss → suppress 24h (local). */}
+            <Button type="button" variant="ghost" size="sm" onClick={dismissInsights} data-rh-insights-dismiss>
+              Ẩn trong 24 giờ
+            </Button>
           </div>
-        )}
-      </section>
+          {/* F09: Privacy Mode note — the card still renders, new data simply
+              isn't recorded while Privacy Mode is on. */}
+          {mySettings.data?.privacy_mode_enabled ? (
+            <p className="mt-2 text-xs text-muted-foreground" data-rh-insights-privacy-note>
+              Chế độ Riêng tư đang bật — dữ liệu mới không được ghi lại. (New data is not being
+              recorded while Privacy Mode is on)
+            </p>
+          ) : null}
+          {/* F09-C4: viewing insights does NOT require personalization consent —
+              note links to the Privacy Center for the setting. */}
+          {mySettings.data && !mySettings.data.personalization_consent ? (
+            <p className="mt-2 text-xs text-muted-foreground" data-rh-insights-consent-note>
+              Việc xem insight không cần đồng ý cá nhân hóa — quản lý trong{" "}
+              <Link to="/settings" className="underline">
+                Trung tâm Quyền riêng tư
+              </Link>
+              .
+            </p>
+          ) : null}
+          {insights.isLoading || mySettings.isLoading ? (
+            <Skeleton className="mt-3 h-32" />
+          ) : insightRows.length === 0 ? (
+            insightCandidates.length === 0 ? (
+              <EmptyState title="Chưa có insight nào" description="Insight xuất hiện sau khi bạn đọc và làm quiz đủ nhiều." />
+            ) : (
+              // F09-C3: every BE row was filtered out (insufficient data).
+              <EmptyState
+                title="Chưa đủ dữ liệu"
+                description="Chưa có domain nào đủ dữ liệu để tạo gợi ý (Not enough data yet)."
+              />
+            )
+          ) : (
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th className="py-2 pr-4">Domain</th>
+                    <th className="py-2 pr-4">Độ khó</th>
+                    <th className="py-2 pr-4">Điểm quiz TB</th>
+                    <th className="py-2 pr-4">Xu hướng</th>
+                    <th className="py-2 pr-4">Tần suất nhờ AI</th>
+                    <th className="py-2">Mẫu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {insightRows.map((row) => (
+                    <tr key={row.domain} className="border-t border-border">
+                      <td className="py-2 pr-4 font-medium text-foreground">{row.domain}</td>
+                      {/* F09-C1: difficulty label from the BE rule engine. */}
+                      <td className="py-2 pr-4" data-rh-insight-difficulty={row.difficulty_signal}>
+                        {row.difficulty_signal === "high" ? "Rất khó" : row.difficulty_signal === "medium" ? "Khó" : "Hơi khó"}
+                      </td>
+                      {/* F09-C8: one decimal place for fractional ratios. */}
+                      <td className="py-2 pr-4">
+                        {row.avg_quiz_score === null ? "—" : `${((row.avg_quiz_score ?? 0) * 100).toFixed(1)}%`}
+                      </td>
+                      {/* F09-C7: BE vocabulary is improving/declining/stable. */}
+                      <td className="py-2 pr-4">
+                        {row.quiz_trend === "improving" ? "↑" : row.quiz_trend === "declining" ? "↓" : row.quiz_trend === "stable" ? "→" : "—"}
+                      </td>
+                      <td className="py-2 pr-4">
+                        {row.assist_request_rate === null ? "—" : `${Math.round(row.assist_request_rate * 100)}%`}
+                      </td>
+                      <td className="py-2">{row.sample_size}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {/* F09-C2: mandatory disclaimer (FR-PRV-06 heuristic semantics). */}
+              <p className="mt-3 text-xs text-muted-foreground" data-rh-insights-disclaimer>
+                Gợi ý dựa trên hành vi đọc và có thể không chính xác. (Suggestions are based on
+                reading behavior and may be inaccurate)
+              </p>
+            </div>
+          )}
+        </section>
+      ) : null}
 
       {/* FE-38 (§4.2): the browsing-history table merged into the dashboard
           (the standalone /dashboard/history route redirects here). */}
@@ -428,32 +641,110 @@ export function OverviewPage(): ReactNode {
 
       <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label="Dữ liệu và quyền riêng tư">
         <h2 className="text-sm font-semibold text-foreground">Dữ liệu của bạn</h2>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <Button variant="outline" disabled={exportCountdown > 0} onClick={() => void onExport()}>
-            {exportCountdown > 0 ? `Xuất dữ liệu (${exportCountdown}s)` : "Xuất dữ liệu (JSON)"}
-          </Button>
-          {confirmClear ? (
-            <>
+
+        {/* F10: Export notes — MD/PDF/JSON, assembled client-side from
+            highlights + conversations + history (spec §4.2). Partial failure
+            NEVER writes a file silently: the notice names the failed source
+            and offers Retry. Large exports run in a web worker; the page
+            stays interactive while the download is prepared. */}
+        <div className="mt-3" aria-label="Xuất ghi chú" data-rh-export-notes>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="outline"
+              disabled={exportPending}
+              onClick={() => void runExport("md")}
+            >
+              Xuất ghi chú (MD)
+            </Button>
+            <Button
+              variant="outline"
+              disabled={exportPending}
+              onClick={() => void runExport("pdf")}
+            >
+              Xuất ghi chú (PDF — in)
+            </Button>
+            <Button
+              variant="outline"
+              disabled={exportPending}
+              onClick={() => void runExport("json")}
+            >
+              Xuất ghi chú (JSON)
+            </Button>
+            {exportPending ? (
               <Button
-                variant="destructive"
-                disabled={clearHistory.isPending}
-                onClick={() => clearHistory.mutate()}
+                variant="ghost"
+                onClick={() => exportRunRef.current?.abort.abort()}
+                data-rh-export-cancel
               >
-                Xác nhận xóa toàn bộ lịch sử
-              </Button>
-              <Button variant="ghost" onClick={() => setConfirmClear(false)}>
                 Hủy
               </Button>
-            </>
-          ) : (
-            <Button variant="ghost" onClick={() => setConfirmClear(true)}>
-              Xóa toàn bộ lịch sử đọc
-            </Button>
-          )}
+            ) : null}
+          </div>
+          {exportFailures ? (
+            <div
+              role="alert"
+              className="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+              data-rh-export-failure
+            >
+              <p>
+                Không lấy được dữ liệu từ nguồn:{" "}
+                <strong>{exportFailures.map((f) => f.source).join(", ")}</strong> — tệp KHÔNG được
+                lưu để tránh thiếu dữ liệu. Hãy thử lại.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => exportRunRef.current && void runExport(exportRunRef.current.format)}
+              >
+                Thử lại
+              </Button>
+            </div>
+          ) : null}
+          <p className="mt-2 text-xs text-muted-foreground">
+            Ghi chú gộp từ highlights + hội thoại + lịch sử đọc. Bản xuất lớn chạy nền (web
+            worker + Blob URL) — trang vẫn dùng được trong lúc chờ.
+          </p>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Bản xuất JSON tuân theo GDPR (giới hạn 5 lần/phút). Xóa lịch sử là vĩnh viễn.
-        </p>
+
+        <div className="mt-5 border-t border-border pt-4">
+          {/* F11-C3: Privacy Mode notice on the GDPR bundle (spec §4.2). */}
+          {mySettings.data?.privacy_mode_enabled ? (
+            <p className="mb-2 text-xs text-muted-foreground" data-rh-gdpr-privacy-note>
+              Bản xuất của bạn có thể chứa rất ít hoặc không có dữ liệu vì Chế độ Riêng tư đang
+              bật. (Your export contains little or no data while Privacy Mode is on)
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline" disabled={exportCountdown > 0} onClick={() => void onExport()} data-rh-gdpr-export>
+              {exportCountdown > 0 ? `Xuất dữ liệu (${exportCountdown}s)` : "Xuất dữ liệu (JSON)"}
+            </Button>
+            {confirmClear ? (
+              <>
+                <Button
+                  variant="destructive"
+                  disabled={clearHistory.isPending}
+                  onClick={() => clearHistory.mutate()}
+                >
+                  Xác nhận xóa toàn bộ lịch sử
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirmClear(false)}>
+                  Hủy
+                </Button>
+              </>
+            ) : (
+              <Button variant="ghost" onClick={() => setConfirmClear(true)}>
+                Xóa toàn bộ lịch sử đọc
+              </Button>
+            )}
+          </div>
+          {/* F11-C7: scope message — the bundle is the user's ENTIRE data,
+              worded consistently with the Privacy Center copy. */}
+          <p className="mt-2 text-xs text-muted-foreground">
+            Tải TOÀN BỘ dữ liệu của bạn (hồ sơ, cài đặt, hội thoại, lịch sử đọc, highlights,
+            quiz) dưới dạng JSON theo GDPR — giới hạn 5 lần/phút. Xóa lịch sử là vĩnh viễn.
+          </p>
+        </div>
       </section>
     </main>
   );
