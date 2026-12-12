@@ -121,8 +121,16 @@ export async function downloadGdprExport(): Promise<void> {
 // Analytics (§4.2 — explicit metric→endpoint sources)
 // ---------------------------------------------------------------------------
 
-export async function fetchUsage(period: "day" | "month"): Promise<UsageResponse> {
-  return api<UsageResponse>("/users/me/usage", { ...bearer(), query: { period } });
+/** F08-C1: BE defaults `period=day` to TODAY ONLY and `period=month` to the
+ * current month — a 1-bar chart makes the day/month toggle pointless. The
+ * dashboard passes an explicit window instead: day = last 30 days, month =
+ * last 12 months (BE ceiling 366 days, enforced server-side). */
+export async function fetchUsage(
+  period: "day" | "month",
+  from?: string,
+  to?: string,
+): Promise<UsageResponse> {
+  return api<UsageResponse>("/users/me/usage", { ...bearer(), query: { period, from, to } });
 }
 
 export async function fetchReadingStats(from?: string, to?: string): Promise<ReadingStats> {

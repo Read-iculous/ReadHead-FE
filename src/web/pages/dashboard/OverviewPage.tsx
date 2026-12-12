@@ -182,7 +182,18 @@ export function OverviewPage(): ReactNode {
     },
     enabled: !rangeInvalid,
   });
-  const usage = useQuery({ queryKey: ["web", "usage", usagePeriod], queryFn: () => fetchUsage(usagePeriod) });
+  const usage = useQuery({
+    queryKey: ["web", "usage", usagePeriod],
+    queryFn: () => {
+      // F08-C1: BE defaults day→today-only / month→current-month, which gives
+      // a single-bar chart; pass an explicit window so the toggle is
+      // meaningful (day = 30 days, month = 12 months, BE ceiling 366 days).
+      const to = new Date().toISOString().slice(0, 10);
+      const span = usagePeriod === "day" ? 29 : 364;
+      const from = new Date(new Date().getTime() - span * 86_400_000).toISOString().slice(0, 10);
+      return fetchUsage(usagePeriod, from, to);
+    },
+  });
   const quiz = useQuery({
     queryKey: ["web", "quiz-stats"],
     queryFn: () => {
