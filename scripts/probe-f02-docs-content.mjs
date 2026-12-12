@@ -38,7 +38,7 @@ console.log("[cards] links từ trang chủ:", cardLinks.join(", "));
 const FEATURES = [
   { key: "bubble 5 nút", re: /bubble/i },
   { key: "highlight", re: /highlight/i },
-  { key: "hint chips", re: /hint/i },
+  { key: "hint chips", re: /hint|chip gợi ý/i },
   { key: "chat 2 chế độ", re: /chat/i },
   { key: "quiz", re: /quiz/i },
   { key: "gaze", re: /gaze/i },
@@ -50,7 +50,7 @@ const FEATURES = [
 const docsText = {};
 await page.goto(`${PORTAL}/docs`);
 await sleep(800);
-const DOC_PATHS = ["/docs/installation", "/docs/byok-setup", "/docs/accessibility", "/docs/troubleshooting"];
+const DOC_PATHS = ["/docs/installation", "/docs/byok-setup", "/docs/accessibility", "/docs/troubleshooting", "/docs/using-extension"];
 for (const path of DOC_PATHS) {
   await page.locator(`a[href='${path}']`).first().click();
   await sleep(600);

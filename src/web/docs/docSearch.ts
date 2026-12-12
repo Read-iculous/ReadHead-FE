@@ -39,7 +39,7 @@ export function searchArticles(articles: DocArticle[], rawQuery: string, lang: D
         ...article.keywords,
         ...article.sections.flatMap((section) => [
           t(section.heading, lang),
-          ...section.body.map((paragraph) => t(paragraph, lang)),
+          ...(section.body ?? []).map((paragraph) => t(paragraph, lang)),
           ...(section.steps ?? []).map((step) => t(step, lang)),
         ]),
       ].join("\n"),

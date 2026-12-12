@@ -42,6 +42,14 @@ describe("searchArticles", () => {
     expect(hits[0]?.article.id).toBe("installation");
   });
 
+  it("covers the 7 core features in the daily-use guide (F-L10 regression guard)", () => {
+    const queries = ["menu nổi", "hint chip", "gaze", "dwell", "quiz", "ghi chú", "chat"];
+    for (const q of queries) {
+      const hits = searchArticles(DOC_ARTICLES, q, "vi");
+      expect(hits.some((h) => h.article.id === "using-extension")).toBe(true);
+    }
+  });
+
   it("returns no hits for an unrelated query (empty state path)", () => {
     expect(searchArticles(DOC_ARTICLES, "zzzqqqxxx", "en")).toHaveLength(0);
   });

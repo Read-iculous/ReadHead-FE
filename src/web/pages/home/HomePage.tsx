@@ -243,7 +243,7 @@ export function HomePage(): ReactNode {
         <h2 className="text-base font-semibold">Quyền riêng tư</h2>
         <p className="mt-1 text-muted-foreground">
           Nội dung bạn chủ động copy ra ngoài extension nằm ngoài tầm bảo vệ của ReadHead. Xem chi tiết trong{" "}
-          <Link to="/docs/privacy-features" className="text-primary underline">
+          <Link to="/docs/troubleshooting#doc-troubleshooting-privacy-features" className="text-primary underline">
             tài liệu quyền riêng tư
           </Link>
           .

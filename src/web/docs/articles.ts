@@ -260,4 +260,124 @@ export const DOC_ARTICLES: DocArticle[] = [
       },
     ],
   },
+  {
+    id: "using-extension",
+    title: { vi: "Sử dụng extension hằng ngày", en: "Using the extension day to day" },
+    summary: {
+      vi: "Menu nổi khi bôi đen, chat với AI theo toàn bài hoặc theo đoạn, ghi chú đánh dấu, quiz & tiến độ, gợi ý khi đọc và hỗ trợ dõi mắt.",
+      en: "The selection menu, page-vs-selection chat, notes & highlights, quizzes & progress, reading hints, and webcam-based gaze assistance.",
+    },
+    keywords: [
+      "su dung", "menu nổi", "bubble", "hint", "gợi ý", "gaze", "dwell", "dõi mắt",
+      "quiz", "ghi chú", "highlight", "chat", "side panel", "bôi đen", "daily use",
+    ],
+    version: DOCS_VERSION,
+    sections: [
+      {
+        id: "open-panel",
+        heading: { vi: "Mở Side Panel", en: "Open the Side Panel" },
+        body: [
+          {
+            vi: "Có ba cách mở panel AI: bấm “Mở Side Panel” trong popup ReadHead; chuột phải trên trang → “Mở ReadHead Side Panel”; hoặc phím tắt Ctrl+Shift+Y (macOS: Command+Shift+Y).",
+            en: "Three ways to open the AI panel: click “Mở Side Panel” in the ReadHead popup; right-click the page → “Mở ReadHead Side Panel”; or press Ctrl+Shift+Y (macOS: Command+Shift+Y).",
+          },
+        ],
+      },
+      {
+        id: "selection-menu",
+        heading: { vi: "Menu nổi khi bôi đen (5 nút)", en: "The selection menu (5 buttons)" },
+        body: [
+          {
+            vi: "Bôi đen một đoạn từ hai từ trở lên trên bài viết → menu nổi xuất hiện với 5 nút: Giải thích, Tóm tắt, Dịch, Hỏi AI và Quiz (Quiz chỉ hiện khi bài đọc đủ điều kiện). Chọn một thao tác → ReadHead mở Side Panel và đưa đoạn chọn vào vùng ngữ cảnh → kiểm tra rồi bấm gửi.",
+            en: "Select two or more words on the page → a floating menu appears with 5 buttons: Explain, Summarize, Translate, Ask AI, and Quiz (Quiz shows only when the article qualifies). Pick an action → ReadHead opens the Side Panel with your selection pinned as context → review and send.",
+          },
+          {
+            vi: "Đoạn đang chọn hiển thị trong chip phía trên ô soạn thảo; bấm dấu X để bỏ đoạn và hỏi theo toàn bài. Menu không xuất hiện trong ô nhập liệu, vùng contenteditable, PDF viewer hoặc khi chỉ chọn một từ.",
+            en: "The active selection shows as a chip above the composer; click X to drop it and ask about the whole page instead. The menu never appears inside input fields, contenteditable areas, the PDF viewer, or for a single-word selection.",
+          },
+        ],
+      },
+      {
+        id: "chat-two-modes",
+        heading: { vi: "Chat với AI — hai chế độ", en: "Chat with AI — two modes" },
+        body: [
+          {
+            vi: "Chế độ TOÀN BÀI: mở Side Panel → bấm “Đọc nội dung trang này” → chọn tác vụ dưới composer (Hỏi AI, Giải thích, Tóm tắt, Dịch) → nhập câu hỏi nếu cần → gửi. Chip gợi ý chỉ chọn tác vụ, vẫn cần bấm Gửi.",
+            en: "WHOLE-PAGE mode: open the Side Panel → click “Đọc nội dung trang này” → pick a task under the composer (Ask AI, Explain, Summarize, Translate) → optionally type a question → send. Suggestion chips only select the task; you still press Send.",
+          },
+          {
+            vi: "Chế độ ĐOẠN CHỌN: bôi đen đoạn văn → chọn thao tác trên menu nổi → đoạn chọn được ghim vào ngữ cảnh, câu trả lời chỉ dựa trên đoạn đó. Enter gửi, Shift+Enter xuống dòng. Khi đang nhận câu trả lời có thể bấm Dừng phản hồi; nút + bắt đầu cuộc trò chuyện mới trong cùng ngữ cảnh.",
+            en: "SELECTION mode: highlight a passage → pick an action in the floating menu → the selection is pinned as context and answers focus on it only. Enter sends, Shift+Enter adds a newline. While streaming you can press Stop; the + button starts a fresh conversation in the same context.",
+          },
+          {
+            vi: "Mỗi tab có ngữ cảnh riêng. Khi URL thay đổi, panel tạo ngữ cảnh đọc mới — bấm “Đọc nội dung trang này” trước lần hỏi kế tiếp. Nếu mất kết nối, phần chữ đã nhận vẫn giữ; việc gửi lại là một lần gọi mới, không nối tiếp.",
+            en: "Each tab keeps its own context. When the URL changes the panel starts a new reading context — click “Đọc nội dung trang này” again before asking. If the connection drops, received text is kept; resending is a brand-new call, not a resume.",
+          },
+        ],
+      },
+      {
+        id: "notes-highlights",
+        heading: { vi: "Đánh dấu & ghi chú", en: "Highlights & notes" },
+        body: [
+          {
+            vi: "Bôi đen đoạn muốn lưu → “Lưu đoạn” trên menu nổi → thêm ghi chú, chọn màu → “Lưu ghi chú”. Trên Chrome hỗ trợ CSS Highlights, đoạn khớp chính xác trong một paragraph được tô màu lại ngay trên trang.",
+            en: "Highlight the passage to keep → “Lưu đoạn” in the floating menu → add a note, pick a color → “Lưu ghi chú”. On Chrome with CSS Highlights support, the exact match inside one paragraph is re-highlighted on the page.",
+          },
+          {
+            vi: "Ghi chú hỗ trợ sửa, đổi màu, xóa và lọc theo trang hiện tại trong thư viện. Nếu trang đã đổi nội dung, ghi chú vẫn xem được trong thư viện kể cả khi không tô lại được trên trang.",
+            en: "Notes can be edited, recolored, deleted and filtered by current page in the library. If the page changed since, the note stays readable in the library even when it can no longer be re-highlighted on the page.",
+          },
+        ],
+      },
+      {
+        id: "quiz-progress",
+        heading: { vi: "Quiz & tiến độ học tập", en: "Quizzes & progress" },
+        body: [
+          {
+            vi: "Kiểm tra mức độ hiểu bài bằng quiz tạo trực tiếp từ nội dung trang đang đọc, rồi theo dõi tiến độ theo tuần/tháng.",
+            en: "Check comprehension with quizzes generated from the page you are reading, then track progress week over week.",
+          },
+        ],
+        steps: [
+          { vi: "Đọc nội dung trang (ít nhất 20 từ), mở tab Quiz trong Side Panel.", en: "Read the page (at least 20 words), open the Quiz tab in the Side Panel." },
+          { vi: "Bấm “Tạo quiz từ bài đang đọc” — mỗi lần bấm là một yêu cầu AI mới.", en: "Click “Tạo quiz từ bài đang đọc” — every click is a new AI request." },
+          { vi: "Chọn đáp án cho từng câu; chỉ nộp được khi chọn đủ, mỗi quiz chỉ có một lượt nộp.", en: "Pick an answer for each question; submission unlocks only when all are answered, and each quiz allows a single submission." },
+          { vi: "Xem số câu đúng, đáp án và giải thích; mở lại bài đã nộp từ lịch sử bất cứ lúc nào.", en: "Review your score, answers and explanations; revisit submitted quizzes from history anytime." },
+          { vi: "Mở tab Tiến độ để xem thống kê 7/30/90 ngày, điểm theo ngày và nguồn đọc.", en: "Open the Progress tab for 7/30/90-day stats, daily scores and reading sources." },
+        ],
+        warning: {
+          vi: "Quiz tạo trong Chế độ riêng tư chỉ tồn tại 30 phút và không xuất hiện trong lịch sử.",
+          en: "Quizzes created in Privacy Mode live only 30 minutes and never appear in history.",
+        },
+      },
+      {
+        id: "reading-hints",
+        heading: { vi: "Gợi ý khi đọc (phát hiện đoạn khó)", en: "Reading hints (difficulty detection)" },
+        body: [
+          {
+            vi: "Sau khi bạn lưu tùy chọn trải nghiệm đọc (Options → Trải nghiệm đọc), ReadHead có thể phát hiện đoạn bạn đang dừng đọc lâu (dwell) và hiện một chip gợi ý nhỏ. Bấm Giải thích trên chip để đưa đoạn vào panel — bạn vẫn bấm Gửi để chạy; bấm × để bỏ qua.",
+            en: "Once you save reading-experience options (Options → Trải nghiệm đọc), ReadHead can detect paragraphs you dwell on and show a small hint chip. Click Giải thích on the chip to load the paragraph into the panel — you still press Send to run it; click × to dismiss.",
+          },
+          {
+            vi: "Gợi ý có khoảng nghỉ giữa các lần, tối đa 2 lần mỗi ngày mỗi tên miền, tự dừng khi tab ẩn và tạm tắt trong Chế độ riêng tư. Tính năng có thể gửi đoạn văn đang dừng đọc tới nhà cung cấp AI.",
+            en: "Hints are spaced out, capped at 2 per day per domain, stop when the tab is hidden, and pause in Privacy Mode. The feature may send the dwelled paragraph to the AI provider.",
+          },
+        ],
+      },
+      {
+        id: "gaze-assistance",
+        heading: { vi: "Hỗ trợ dõi mắt (gaze — tùy chọn)", en: "Gaze assistance (optional)" },
+        body: [
+          {
+            vi: "Nếu bật, ReadHead dùng webcam để ước lượng điểm nhìn và map gaze vào từng đoạn văn — giúp phát hiện đoạn khó qua mẫu nhìn (dwell, đọc lại). Cần đồng ý (consent) và hiệu chỉnh 13 điểm trước khi dùng; mọi xử lý chạy ngay trên máy, không lưu video hay ảnh.",
+            en: "When enabled, ReadHead uses the webcam to estimate where you look and maps gaze to paragraphs — detecting difficult spots from your reading pattern (dwell, re-reads). It requires consent and a 13-point calibration first; everything runs locally, no video or images are stored.",
+          },
+          {
+            vi: "Kết quả là chip gợi ý thủ công kiểu “Giải thích đoạn này đơn giản hơn?” — AI không bao giờ tự gọi mà không có bạn bấm. Có thể tắt bất cứ lúc nào trong cài đặt; camera tắt theo. Hoạt động bình thường với Chế độ riêng tư.",
+            en: "The output is a manual hint chip like “Giải thích đoạn này đơn giản hơn?” — AI is never called without your click. You can turn it off anytime in settings; the camera follows the toggle. Works normally with Privacy Mode.",
+          },
+        ],
+      },
+    ],
+  },
 ];

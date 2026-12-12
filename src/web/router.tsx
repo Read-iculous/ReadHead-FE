@@ -38,6 +38,7 @@ import { InstallationGuide } from "./pages/docs/InstallationGuide";
 import { BYOKGuide } from "./pages/docs/BYOKGuide";
 import { AccessibilityFAQ } from "./pages/docs/AccessibilityFAQ";
 import { TroubleshootingPage } from "./pages/docs/TroubleshootingPage";
+import { UsingExtensionGuide } from "./pages/docs/UsingExtensionGuide";
 
 export function WebRouter() {
   return (
@@ -65,6 +66,7 @@ export function WebRouter() {
         <Route path="byok-setup" element={<BYOKGuide />} />
         <Route path="accessibility" element={<AccessibilityFAQ />} />
         <Route path="troubleshooting" element={<TroubleshootingPage />} />
+        <Route path="using-extension" element={<UsingExtensionGuide />} />
       </Route>
 
       {/* Authenticated portal (§3/§4) — Trang chủ = Help Center */}
