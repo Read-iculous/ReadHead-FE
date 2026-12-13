@@ -491,16 +491,28 @@ export function RecoveryStep({ recoveryId, serverAddress, onNext }: RecoveryStep
 /** Step 3 — Done: summary + the BYOK pointer (Web Portal owns keys, Spec v2). */
 export interface DoneStepProps {
   fullName: string | null;
+  /** Identity mirror failed — inline alert instead of a silent no-op click. */
+  error?: string | null;
   onFinish: () => void;
 }
 
-export function DoneStep({ fullName, onFinish }: DoneStepProps) {
+export function DoneStep({ fullName, error, onFinish }: DoneStepProps) {
   return (
     <section aria-label="Thiết lập hoàn tất" data-rh-onboarding-done="">
       <h2 className="text-base font-semibold text-foreground">Sẵn sàng đọc!</h2>
       <p className="mt-1 text-xs text-muted-foreground">
         {fullName ? `Hồ sơ của ${fullName}` : "Hồ sơ của bạn"} đã kết nối với máy chủ.
       </p>
+
+      {error ? (
+        <p
+          role="alert"
+          data-rh-onboarding-finish-error=""
+          className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-left text-xs text-destructive"
+        >
+          {error}
+        </p>
+      ) : null}
 
       <ul className="mt-4 flex flex-col gap-2 text-left text-xs text-foreground">
         <li className="rounded-md border border-border px-3 py-2">

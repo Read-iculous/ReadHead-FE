@@ -63,8 +63,29 @@ export function nextStep(step: OnboardingStep): OnboardingStep {
   return "done";
 }
 
+/**
+ * Mirror the JWT handoff into the identity store — every surface gate keys
+ * on `isAuthenticated`. A live handoff carries the verified user id; the
+ * resume/heal path re-resolves it via `POST /auth/refresh` + verify.
+ */
+async function ensureJwtIdentity(userId?: string | null): Promise<boolean> {
+  if (useAuthStore.getState().isAuthenticated) return true;
+  try {
+    const id = userId ?? (await verifySession(await refreshAccessToken())).id;
+    await useAuthStore.getState().setIdentity({ userId: id });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Inline alert copy when the identity mirror cannot be restored on finish. */
+const FINISH_BLOCKED_COPY =
+  "Không khôi phục được phiên đăng nhập — kiểm tra máy chủ ReadHead đang chạy rồi bấm lại. Nếu vẫn lỗi: đăng nhập lại trên Web Portal.";
+
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNode {
   const [state, setState] = useState<OnboardingState | null>(null);
+  const [finishBlocked, setFinishBlocked] = useState(false);
   const online = useNetworkStore((state) => state.online);
   const user = useAuthStore((state) => state.user);
   const identity = useAuthStore((state) => state.identity);
@@ -90,17 +111,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
    */
   const handleHandoffComplete = useCallback(
     async (userId: string | null) => {
-      let resolved = userId;
-      if (!resolved) {
-        try {
-          resolved = (await verifySession(await refreshAccessToken())).id;
-        } catch {
-          resolved = null; // no restorable session — surface falls back to connect state
-        }
-      }
-      if (resolved) {
-        await useAuthStore.getState().setIdentity({ userId: resolved });
-      }
+      await ensureJwtIdentity(userId);
       await applyTransition({ step: "done" });
       void useAuthStore.getState().refreshUser().catch(() => undefined);
     },
@@ -135,6 +146,14 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
   }, [applyTransition, handleHandoffComplete]);
 
   const handleFinish = useCallback(async () => {
+    // Retry the identity mirror BEFORE completing: if the heal failed earlier
+    // (BE briefly unreachable / rotated refresh), leaving without it would
+    // make the auth gate re-render this wizard right after onComplete — the
+    // "Bắt đầu đọc" button would look dead. Surface the failure inline.
+    if (!(await ensureJwtIdentity(null))) {
+      setFinishBlocked(true);
+      return;
+    }
     // The ONLY place `onboarding_completed: true` is ever written.
     await markOnboardingCompleted();
     await clearOnboardingDraft();
@@ -211,6 +230,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
           ) : (
             <DoneStep
               fullName={user?.full_name ?? state.draft.fullName ?? null}
+              error={finishBlocked ? FINISH_BLOCKED_COPY : null}
               onFinish={() => void handleFinish()}
             />
           )}

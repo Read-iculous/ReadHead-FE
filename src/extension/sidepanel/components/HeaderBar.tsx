@@ -46,6 +46,8 @@ export function HeaderBar(props: {
       style={{
         display: "flex",
         alignItems: "center",
+        flexWrap: "wrap",
+        rowGap: 6,
         gap: 10,
         padding: "10px 12px",
         borderBottom: "1px solid hsl(var(--rh-border))",
@@ -60,6 +62,8 @@ export function HeaderBar(props: {
           alignItems: "center",
           gap: 5,
           maxWidth: 150,
+          minWidth: 0,
+          flexShrink: 1,
           padding: "4px 8px",
           borderRadius: 999,
           backgroundColor: "hsl(var(--rh-muted))",

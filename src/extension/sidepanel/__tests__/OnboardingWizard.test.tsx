@@ -429,6 +429,23 @@ describe("Done step — the ONLY writer of onboarding_completed", () => {
     expect(persisted.draft).toEqual({});
   });
 
+  it("surfaces an inline error and does NOT complete when the identity mirror fails", async () => {
+    // Regression (owner validation 2026-12-13): a failed heal left the
+    // wizard on Done with `authed=false` — clicking "Bắt đầu đọc" re-rendered
+    // the wizard via the auth gate and the button looked dead.
+    await saveOnboardingState({ step: "done", draft: { profileId: "1111" } });
+    const onComplete = vi.fn();
+    render(<OnboardingWizard onComplete={onComplete} />);
+    await waitFor(() => expect(screen.getByText("Sẵn sàng đọc!")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Bắt đầu đọc" }));
+    // apiMock is dead (mockReset → undefined) → refresh+verify throws → the
+    // wizard must show WHY instead of silently looping.
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    expect(onComplete).not.toHaveBeenCalled();
+    expect((await readOnboardingState()).onboarding_completed).toBe(false);
+  });
+
   it("shows the summary with the profile name and the BYOK portal pointer", async () => {
     await saveOnboardingState({ step: "done" });
     useAuthStore.setState({ user: makeUser({ full_name: "Minh Đọc Sách" }) });

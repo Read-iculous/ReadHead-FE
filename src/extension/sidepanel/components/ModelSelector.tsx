@@ -128,6 +128,11 @@ export function ModelSelector() {
             color: "hsl(var(--rh-foreground))",
             fontSize: 12,
             cursor: "pointer",
+            // Narrow side panel: cap the closed select so long provider/model
+            // strings cannot blow the header out (options list stays full).
+            maxWidth: 150,
+            minWidth: 0,
+            textOverflow: "ellipsis",
           }}
         >
           {selectOptions === null ? (
