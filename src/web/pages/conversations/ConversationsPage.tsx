@@ -4,9 +4,9 @@
  * rename (`PATCH {title}` — deliberately NO version), per-row delete (an
  * in-flight stream answers `409 CONVERSATION_BUSY` → wait toast, NEVER an
  * auto-retry, ADR-09), the destructive bulk wipe with `skipped_streaming`
- * reporting, and a message viewer that pages ASC progressively ("load
- * older") — never one giant fetch. History responses carry NO citation
- * array, so none is rendered.
+ * reporting, and a message viewer that opens at the NEWEST page and prepends
+ * older pages on demand ("load older", validation 08 BUG #10) — never one
+ * giant fetch. History responses carry NO citation array, so none is rendered.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,7 +26,7 @@ import {
   fetchConversations,
   renameConversation,
 } from "@/web/services/webPortalService";
-import type { ConversationSummary } from "@/web/types/portal";
+import type { ConversationMessage, ConversationSummary } from "@/web/types/portal";
 
 function formatWhen(iso: string): string {
   return formatDateTime(iso);
@@ -119,6 +119,10 @@ export function ConversationsPage(): ReactNode {
         <div>
           <h1 className="text-2xl font-bold">Hội thoại</h1>
           <p className="text-sm text-muted-foreground">Lịch sử chat đồng bộ từ extension trên mọi thiết bị.</p>
+          {/* Full PageData counters (§4.6, F03-C1): total alongside page x/y. */}
+          <p className="text-sm text-muted-foreground" data-rh-conv-total>
+            {list.data ? `${total} hội thoại` : "Đang tải…"}
+          </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => setConfirmWipe(true)} disabled={total === 0}>
           Xóa tất cả hội thoại
@@ -310,32 +314,67 @@ export function ConversationsPage(): ReactNode {
 }
 
 /**
- * Progressive ASC message viewer — page 1 first, "load older" prepends the
- * previous page (`keepPreviousData` semantics via placeholderData).
+ * Progressive DESC viewer (validation 08 BUG #10, §4.6): opening a
+ * conversation shows the NEWEST page (order=desc page 1, rendered
+ * oldest→newest); "Xem tin nhắn cũ hơn" fetches the NEXT (older) page and
+ * PREPENDS it — the part already read stays exactly where it is, and the
+ * browser's native scroll anchoring keeps the viewport stable.
  */
 function ConversationMessages({ conversationId }: { conversationId: string }): ReactNode {
-  const [oldestPage, setOldestPage] = useState(1);
-  const messages = useQuery({
-    queryKey: ["web", "conversation-messages", conversationId, oldestPage],
-    queryFn: () => fetchConversationMessages(conversationId, { page: oldestPage, order: "asc" }),
+  const newest = useQuery({
+    queryKey: ["web", "conversation-messages", conversationId],
+    queryFn: () => fetchConversationMessages(conversationId, { page: 1, order: "desc" }),
     placeholderData: (previous) => previous,
   });
+  const [olderPages, setOlderPages] = useState<ConversationMessage[][]>([]);
+  const [nextPage, setNextPage] = useState(2);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState(false);
 
-  if (messages.isLoading) return <Skeleton className="mt-3 h-20 w-full" />;
-  if (messages.isError)
+  const totalPages = newest.data?.total_pages ?? 1;
+  const hasOlder = nextPage <= totalPages;
+
+  async function loadOlder(): Promise<void> {
+    if (loadingOlder || !hasOlder) return;
+    setLoadingOlder(true);
+    setOlderError(false);
+    try {
+      const older = await fetchConversationMessages(conversationId, { page: nextPage, order: "desc" });
+      setOlderPages((pages) => [...pages, older.items]);
+      setNextPage((page) => page + 1);
+    } catch {
+      setOlderError(true);
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  if (newest.isLoading) return <Skeleton className="mt-3 h-20 w-full" />;
+  if (newest.isError)
     return (
       <div className="mt-3">
-        <ErrorBanner title="Không tải được tin nhắn" onDismiss={() => void messages.refetch()} />
+        <ErrorBanner title="Không tải được tin nhắn" onDismiss={() => void newest.refetch()} />
       </div>
     );
 
-  const items = messages.data?.items ?? [];
+  // Chronological display (oldest at top): every page arrives DESC, so each
+  // page is reversed; accumulated older pages render above the newest page.
+  const items = [
+    ...[...olderPages].reverse().flatMap((older) => [...older].reverse()),
+    ...[...(newest.data?.items ?? [])].reverse(),
+  ];
+
   return (
     <div className="mt-3 space-y-2 rounded-md bg-muted/40 p-3" data-rh-messages>
-      {messages.data && oldestPage < messages.data.total_pages ? (
-        <Button variant="ghost" size="sm" onClick={() => setOldestPage((p) => p + 1)}>
+      {hasOlder ? (
+        <Button variant="ghost" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>
           Xem tin nhắn cũ hơn
         </Button>
+      ) : null}
+      {olderError ? (
+        <p role="alert" className="text-xs text-destructive">
+          Không tải được tin nhắn cũ hơn — thử lại.
+        </p>
       ) : null}
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">Hội thoại trống.</p>

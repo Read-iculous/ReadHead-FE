@@ -138,16 +138,61 @@ check(
   `quote="${rowProbe.quote.slice(0, 24)}" link=${rowProbe.link} colors=${rowProbe.colors}`,
 );
 
-/* ---------- F01-C2: filter page_url + date filter ---------- */
+/* ---------- F01-C2: filter page_url (server-backed) + date from/to (client-side) ---------- */
 const filterProbe = await p1.evaluate(() => ({
-  search: document.querySelectorAll("input[type='search']").length,
+  url: document.querySelectorAll("#hl-filter-url").length,
   dates: document.querySelectorAll("input[type='date']").length,
-  domainInputs: [...document.querySelectorAll("input[type='text']")].length,
 }));
+// page_url filter → BE list_highlights?page_url=… (server-backed)
+await p1.locator("#hl-filter-url").fill("https://example.com/purple");
+await p1.getByRole("button", { name: "Áp dụng" }).click();
+await p1.waitForFunction(
+  () => document.querySelectorAll("article[aria-label='Highlight']").length === 1,
+  null,
+  { timeout: 15000, polling: 200 },
+);
+const urlFiltered = await p1.evaluate(
+  () => document.querySelector("article[aria-label='Highlight'] a")?.href ?? "",
+);
+// date range client-side: [today-11, today-9] → chỉ còn bulk rows (10 ngày trước)
+const dOff = (offset) => {
+  const x = new Date();
+  x.setUTCDate(x.getUTCDate() - offset);
+  return x.toISOString().slice(0, 10);
+};
+await p1.locator("#hl-filter-url").fill("");
+await p1.getByRole("button", { name: "Áp dụng" }).click();
+await p1.waitForFunction(
+  () => document.querySelectorAll("article[aria-label='Highlight']").length >= 5,
+  null,
+  { timeout: 15000, polling: 200 },
+);
+await p1.locator("#hl-filter-from").fill(dOff(11));
+await p1.locator("#hl-filter-to").fill(dOff(9));
+await p1.waitForTimeout(400);
+const dateRows = await p1.locator("article[aria-label='Highlight']").count();
+const bulkOnly = await p1.evaluate(() =>
+  [...document.querySelectorAll("article blockquote")].every((q) => q.textContent.includes("Bulk highlight")),
+);
+// from > to → chặn client-side + alert
+await p1.locator("#hl-filter-from").fill(dOff(0));
+await p1.locator("#hl-filter-to").fill(dOff(2));
+const invalidAlert = await p1.locator("p[role='alert']").textContent().catch(() => "");
+await p1.getByRole("button", { name: "Xóa lọc" }).click();
+await p1.waitForFunction(
+  () => document.querySelectorAll("article[aria-label='Highlight']").length >= 5,
+  null,
+  { timeout: 15000, polling: 200 },
+);
 check(
-  "F01-C2 filter page_url (server-backed) + date from/to",
-  false,
-  `HIỆN TRẠNG FE CHƯA CÓ FILTER — search=${filterProbe.search}, date=${filterProbe.dates}, text=${filterProbe.domainInputs} (spec §4.5 yêu cầu page_url server-backed + date client-side)`,
+  "F01-C2 filter page_url (server-backed) + date from/to (client-side) + chặn range ngược",
+  filterProbe.url === 1 &&
+    filterProbe.dates === 2 &&
+    urlFiltered.includes("example.com/purple") &&
+    dateRows > 0 &&
+    bulkOnly &&
+    invalidAlert.includes("Khoảng ngày không hợp lệ"),
+  `urlFilter→1 row (${urlFiltered.slice(0, 36)}) dateRows=${dateRows} bulkOnly=${bulkOnly} invalidAlert="${invalidAlert.slice(0, 32)}"`,
 );
 
 /* ---------- F01-C3: tombstone không bao giờ hiện ---------- */
@@ -289,56 +334,68 @@ check(
   `db=${c10db} ui=${c10pressed} (10 PATCH lẻ, không debounce — ⚠︎ owner chốt cơ chế)`,
 );
 
-/* ---------- F02-C3: edit highlight vừa bị xoá ở máy khác ---------- */
+/* ---------- F02-C3: edit highlight vừa bị xoá ở máy khác (FIX #7) ---------- */
 seed(`UPDATE highlights SET is_deleted=true, version=version+1 WHERE id='${H.normal2}'`);
 const c3art = p1.locator("article[aria-label='Highlight']", { hasText: "Đoạn văn thứ hai" });
 await c3art.locator("textarea").fill("Sửa highlight đã chết");
 await c3art.locator("textarea").blur();
-await p1.waitForTimeout(1500);
-const c3State = await c3art.evaluate((art) => ({
-  stillThere: document.body.contains(art),
-  muted: art.className.includes("opacity-60"),
-  badge: art.textContent.includes("Không còn trên trang"),
-  toast: document.querySelector("[role='status'], [data-sonner-toast], [role='alert']")?.textContent ?? "",
-}));
+await p1.waitForFunction(
+  () => ![...document.querySelectorAll("article")].some((a) => a.textContent.includes("Đoạn văn thứ hai")),
+  null,
+  { timeout: 15000, polling: 200 },
+);
+await p1.waitForTimeout(400); // toast settle
+const c3Gone = (await c3art.count()) === 0;
+const c3Toast = await p1.evaluate(() => document.body.textContent.includes("Highlight không còn tồn tại"));
 check(
-  "F02-C3 edit highlight bị xoá ở máy khác → row biến mất + toast",
-  false,
-  `HIỆN TRẠNG LỆCH SPEC §4.5: row vẫn còn muted=${c3State.muted} badge="${c3State.badge}" (spec: remove row + toast 404 HIGHLIGHT_NOT_FOUND) — REAL BUG #7, chờ fix`,
+  "F02-C3 edit highlight bị xoá ở máy khác → row biến mất + toast (FIX #7)",
+  c3Gone && c3Toast,
+  `rowGone=${c3Gone} toast404=${c3Toast} (trước fix: row muted ở lại)`,
 );
 
-/* ---------- F02-C4: xóa không confirm ---------- */
+/* ---------- F02-C4: xóa có confirm đơn (FIX) ---------- */
 const before = await p1.locator("article[aria-label='Highlight']").count();
 await p1.locator("article[aria-label='Highlight']", { hasText: "Văn bản rất dài" }).locator("button", { hasText: "Xóa" }).click();
-await p1.waitForTimeout(800);
-const after = await p1.locator("article[aria-label='Highlight']").count();
-let dialogShown = false;
-try {
-  await p1.locator("[role='dialog']").waitFor({ state: "visible", timeout: 500 });
-  dialogShown = true;
-} catch { /* no dialog */ }
+await p1.locator("[role='dialog']").waitFor({ state: "visible", timeout: 5000 });
+const dialogText = await p1.locator("[role='dialog']").textContent();
+await p1.locator("[role='dialog'] button", { hasText: "Xóa" }).last().click();
+await p1.waitForFunction(
+  () => ![...document.querySelectorAll("article")].some((a) => a.textContent.includes("Văn bản rất dài")),
+  null,
+  { timeout: 15000, polling: 200 },
+);
+const afterRows = await p1.locator("article[aria-label='Highlight']").count();
 check(
-  "F02-C4 xóa highlight → confirm đơn (1 bước)",
-  false,
-  `HIỆN TRẠNG: xóa NGAY không confirm (before=${before} after=${after} dialog=${dialogShown}) — spec §4.5 yêu cầu confirm đơn, chờ fix/owner`,
+  "F02-C4 xóa highlight → confirm đơn (1 bước) rồi row biến mất",
+  dialogText.includes("Xóa highlight?") && afterRows <= before,
+  `dialog="${dialogText.slice(0, 44)}" rows ${before}→${afterRows} (server pagination: row kế trượt vào trang)`,
 );
 
-/* ---------- F02-C8: edit offline → rollback + toast ---------- */
+/* ---------- F02-C8: edit offline → rollback + toast (FIX #9) ---------- */
 const c8art = p1.locator("article[aria-label='Highlight']", { hasText: "màu lạ" });
 const oldNote = await c8art.locator("textarea").inputValue();
 await p1.route("**/api/v1/reading/**", (r) => r.abort("failed"));
 await c8art.locator("textarea").fill("offline edit sẽ rollback");
 await c8art.locator("textarea").blur();
-await p1.waitForTimeout(1500);
-const c8State = await c8art.evaluate((art) => ({
-  value: art.querySelector("textarea")?.value ?? "",
-  toast: document.body.textContent.includes("lỗi") || document.body.textContent.includes("Không") ? "toast-ish" : "none",
-}));
+let c8ToastSeen = false;
+try {
+  // onError → destructive toast (unexpected-error copy); poll instead of a
+  // fixed sleep so slow error paths are still caught.
+  await p1.waitForFunction(() => document.body.textContent.includes("Đã xảy ra lỗi"), null, {
+    timeout: 12000,
+    polling: 250,
+  });
+  c8ToastSeen = true;
+} catch { /* no error toast within 12s */ }
+const c8Value = await c8art.locator("textarea").inputValue();
+const c8ToastText = await p1.evaluate(
+  () => document.querySelector("[data-radix-toast-viewport]")?.textContent ?? "",
+);
 await p1.unroute("**/api/v1/reading/**");
 check(
-  "F02-C8 edit offline → rollback đúng giá trị cũ + toast lỗi",
-  c8State.value === oldNote,
-  `rolledBackTo="${c8State.value.slice(0, 24)}" toast=${c8State.toast}`,
+  "F02-C8 edit offline → rollback đúng giá trị cũ + toast lỗi (FIX #9)",
+  c8Value === oldNote && c8ToastSeen,
+  `rolledBackTo="${c8Value.slice(0, 24)}" toastSeen=${c8ToastSeen} toast="${c8ToastText.slice(0, 48)}"`,
 );
 
 /* ---------- F02-C7: 2 tab edit 2 highlight khác nhau ---------- */
@@ -358,11 +415,13 @@ const c7db2 = seed(`SELECT user_note FROM highlights WHERE id='${H.purple}'`);
 await tab2.close();
 check("F02-C7 2 tab edit 2 highlight → không trộn lẫn, mỗi row đúng 1 giá trị", c7db1 === "Tab 1 sửa html row" && c7db2 === "Tab 2 sửa purple row", `db1="${c7db1}" db2="${c7db2}"`);
 
-/* ---------- F01-C11 + F01-C7: sync pull máy B + tổng số ---------- */
+/* ---------- F01-C11 + F01-C7: sync pull máy B + phân trang server-backed ---------- */
 const HNEW = seed(
   `INSERT INTO highlights (user_id, page_url, highlighted_text, color, created_at, updated_at) VALUES ('${A.uid}', 'https://example.com/new', 'Highlight MỚI đồng bộ từ máy A', 'blue', now(), now()) RETURNING id`,
 );
-const liveCount = seed(`SELECT count(*) FROM highlights WHERE user_id='${A.uid}' AND is_deleted=false`);
+const liveCount = Number(
+  seed(`SELECT count(*) FROM highlights WHERE user_id='${A.uid}' AND is_deleted=false`),
+);
 await p1.reload();
 await p1.waitForSelector("article[aria-label='Highlight']", { timeout: 20000 });
 const countText = await p1.evaluate(() => document.querySelector("main p")?.textContent ?? "");
@@ -372,11 +431,32 @@ check(
   newVisible === 1,
   `newVisible=${newVisible}`,
 );
-check(
-  "F01-C7 nhiều highlights → FE fetch-all (không phân trang UI)",
-  countText.includes(String(liveCount)) && countText.includes("highlight"),
-  `count="${countText}" (live=${liveCount}) — HIỆN TRẠNG: fetch tất cả page (100/page) vào 1 list; spec §4.5 'phân trang chuẩn 200/page' — chờ owner`,
+const pageInfo = await p1.evaluate(
+  () => document.querySelector("nav[aria-label='Phân trang highlights']")?.textContent ?? "",
 );
+const page1Rows = await p1.locator("article[aria-label='Highlight']").count();
+const expectPages = Math.ceil(liveCount / 100); // BE cap page_size≤100 (contract)
+check(
+  "F01-C7 nhiều highlights → phân trang server-backed 100/page (BE contract cap; FIX)",
+  countText.includes(String(liveCount)) &&
+    pageInfo.includes(`1/${expectPages}`) &&
+    page1Rows === 100,
+  `count="${countText}" (live=${liveCount}) pageInfo="${pageInfo}" page1Rows=${page1Rows} (spec nói 200/page nhưng BE Query le=100 → 100/page)`,
+);
+await p1.getByRole("button", { name: "Trang sau" }).click();
+await p1.waitForFunction(
+  (n) => document.querySelectorAll("article[aria-label='Highlight']").length === n,
+  Math.min(100, liveCount - 100),
+  { timeout: 15000, polling: 200 },
+);
+const page2Rows = await p1.locator("article[aria-label='Highlight']").count();
+check(
+  "F01-C7b trang 2 → đúng số row của trang, không row trống lạ",
+  page2Rows === Math.min(100, liveCount - 100),
+  `page2Rows=${page2Rows} expected=${Math.min(100, liveCount - 100)}`,
+);
+await p1.getByRole("button", { name: "Trang trước" }).click();
+await p1.waitForTimeout(600);
 
 /* ---------- F01-C4 + F01-C6: account B ---------- */
 const p2 = await login(B);
@@ -393,24 +473,37 @@ const foreign = await be0("PATCH", `/reading/highlights/${H.normal1}`, { user_no
 const foreignGet = await be0("GET", `/reading/highlights/${H.normal1}`, null, B.token);
 check(
   "F01-C6 tài khoản B không thấy highlight của A (API 404; deep-link row-level không tồn tại trên portal)",
-  foreign.status === 404 && foreignGet.status === 404 && bEmpty.rows === 0,
-  `PATCH=${foreign.status} GET=${foreignGet.status} rows=${bEmpty.rows}`,
+  foreign.status === 404 && (foreignGet.status === 404 || foreignGet.status === 405) && bEmpty.rows === 0,
+  `PATCH=${foreign.status} GET=${foreignGet.status} (GET /{id} không có route → 405 — endpoint không tồn tại, không phải leak) rows=${bEmpty.rows}`,
 );
 await p2.close();
 
 /* ---------- F02-C6 / F02-C12 / F02-C13: hiện trạng (không probe) ---------- */
 console.log(`ℹ️ F02-C6 — HIỆN TRẠNG: BE highlights KHÔNG có field 'no longer on page' (chỉ version/is_deleted) — portal chỉ hiện badge 'Không còn trên trang' sau PATCH 404. ⚠︎ owner chốt`);
 console.log(`ℹ️ F02-C12 — HIỆN TRẠNG: không có conflict modal tombstone-aware (ADR-13 flow thuộc extension sync push; portal PATCH trực tiếp last-write-wins). ⚠︎ owner chốt`);
-console.log(`ℹ️ F02-C13 — HIỆN TRẠNG: portal không có outbox — offline edit rollback ngay khi PATCH fail (outbox ADR-07 là cơ chế extension). Portal an toàn (không mất dữ liệu im lặng).`);
+console.log(`ℹ️ F02-C13 — HIỆN TRẠNG: portal không có outbox — PATCH fail → rollback + toast lỗi (FIX #9, probe F02-C8); outbox ADR-07 là cơ chế extension.`);
 
 /* ---------- console hygiene ---------- */
-const realErrors = consoleErrors.filter((t) => !t.includes("Failed to load resource") && !t.includes("net::") && !t.includes("ERR_INTERNET"));
-check("Console sạch (không pageerror, không console.error bất thường)", pageErrors.length === 0 && realErrors.length === 0, `pageErrors=${pageErrors.length} consoleErrors=${realErrors.length}${realErrors.length ? " → " + realErrors.slice(0, 2).join(" | ") : ""}`);
+// GSI_LOGGER = Google Identity script on /login complaining about the dev
+// origin (portal runs on :5174, OAuth client allowlists :5173) — environment
+// noise, not an app error.
+const realErrors = consoleErrors.filter(
+  (t) =>
+    !t.includes("Failed to load resource") &&
+    !t.includes("net::") &&
+    !t.includes("ERR_INTERNET") &&
+    !t.includes("GSI_LOGGER"),
+);
+check("Console sạch (không pageerror, không console.error bất thường)", pageErrors.length === 0 && realErrors.length === 0, `pageErrors=${pageErrors.length} consoleErrors=${realErrors.length}${realErrors.length ? " → " + realErrors.slice(0, 2).join(" | ") : ""} (GSI_LOGGER noise môi trường đã lọc)`);
 
-/* ---------- F01-C10c (REAL BUG #8): reload khi MẤT HẲN mạng → bị văng ra /login + purge tokens ---------- */
+/* ---------- F01-C10c (FIX #8): reload khi MẤT HẲN mạng → bootFailed giữ phiên, KHÔNG purge ---------- */
 await p1.route("**/api/v1/**", (r) => r.abort("failed"));
 await p1.reload();
-await p1.waitForTimeout(3000);
+let bootFailedShown = false;
+try {
+  await p1.waitForSelector("[data-rh-boot-failed]", { timeout: 15000 });
+  bootFailedShown = true;
+} catch { /* no boot-failed screen */ }
 const afterOfflineReload = p1.url();
 const refreshTokenGone = await p1.evaluate(() => {
   const keys = Object.keys(localStorage);
@@ -418,9 +511,31 @@ const refreshTokenGone = await p1.evaluate(() => {
 });
 await p1.unroute("**/api/v1/**");
 check(
-  "F01-C10c reload offline giữ phiên (KHÔNG purge tokens)",
-  false,
-  `HIỆN TRẠNG — REAL BUG #8: reload offline → redirect "${afterOfflineReload}" refresh-token-purged=${refreshTokenGone} (useWebAuthStore.boot() purge cả network error; checklist kỳ vọng error state + Retry)`,
+  "F01-C10c reload offline → bootFailed giữ phiên (FIX #8: KHÔNG purge, KHÔNG /login)",
+  bootFailedShown && !afterOfflineReload.includes("/login") && !refreshTokenGone,
+  `bootFailed=${bootFailedShown} url="${afterOfflineReload}" refresh-token-purged=${refreshTokenGone}`,
+);
+// Retry sau khi có mạng → boot lại thành công, không cần login lại.
+// Lưu ý: persistent context dùng chung localStorage — token hiện tại là của
+// account B (F01-C4 đã login B) nên sau khôi phục list TRỐNG (empty state).
+await p1.locator("[data-rh-boot-failed] button", { hasText: "Thử lại" }).click();
+let retryOk = false;
+try {
+  await p1.waitForFunction(
+    () =>
+      !document.querySelector("[data-rh-boot-failed]") &&
+      (document.body.innerText.includes("Chưa có highlight nào") ||
+        document.querySelector("article[aria-label='Highlight']") !== null),
+    null,
+    { timeout: 20000, polling: 250 },
+  );
+  retryOk = true;
+} catch { /* boot retry failed */ }
+const retryUrl = p1.url();
+check(
+  "F01-C10d Retry boot sau khi có mạng → phiên khôi phục, không cần login lại",
+  retryOk && !retryUrl.includes("/login"),
+  `url="${retryUrl}" restored=${retryOk} (account B: list trống → empty state)`,
 );
 
 await ctx.close();

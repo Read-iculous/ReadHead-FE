@@ -5,9 +5,13 @@
  * `GET /users/me`); the login form is NEVER flashed mid-restore. Anon →
  * redirect `/login` preserving the intended location (internal only —
  * external-origin `?redirect=` values are ignored, open-redirect guard).
+ * `bootFailed` (validation 08, BUG #8) — the boot refresh failed for a
+ * NON-auth reason (offline, 5xx): the refresh token is kept, so the guard
+ * shows a retryable error instead of the login form (a retry re-enters boot).
  */
 import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
+import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 
 function Splash(): ReactNode {
@@ -36,9 +40,33 @@ export function safeInternalRedirect(candidate: string | null): string | null {
 
 export function RequireAuth({ children }: { children: ReactNode }) {
   const status = useWebAuthStore((state) => state.status);
+  const boot = useWebAuthStore((state) => state.boot);
   const location = useLocation();
 
   if (status === "booting") return <Splash />;
+  if (status === "bootFailed") {
+    return (
+      <div
+        role="status"
+        className="flex min-h-screen items-center justify-center bg-background px-6 text-foreground"
+      >
+        <div className="w-full max-w-md" data-rh-boot-failed>
+          <ErrorBanner
+            title="Không có kết nối"
+            description="Không khôi phục được phiên đăng nhập. Kiểm tra mạng rồi thử lại — phiên của bạn vẫn được giữ."
+          >
+            <button
+              type="button"
+              onClick={() => void boot()}
+              className="mt-2 shrink-0 rounded-md border border-destructive/60 px-3 py-1 text-sm font-medium hover:bg-destructive/10"
+            >
+              Thử lại
+            </button>
+          </ErrorBanner>
+        </div>
+      </div>
+    );
+  }
   if (status === "anon") {
     const target = encodeURIComponent(
       `${location.pathname}${location.search}${location.hash}`,

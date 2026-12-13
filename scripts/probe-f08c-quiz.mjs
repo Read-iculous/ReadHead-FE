@@ -327,12 +327,19 @@ check("F05-C8 ~1370 bài / 69 trang → chuyển trang mượt", page2 < 1500 &&
 /* ---------- F07-C2/C3/C4: chart overall + session filter + empty ---------- */
 const chartProbe = await p1.evaluate(() => {
   const section = document.querySelector("section[aria-label='Biểu đồ độ chính xác quiz']");
-  return { heading: section?.textContent ?? "", hasOverall: /Tổng|overall/i.test(section?.textContent ?? ""), svg: Boolean(section?.querySelector("svg")) };
+  const overall = section?.querySelector("[data-rh-quiz-overall]")?.textContent ?? "";
+  return { hasOverall: overall.length > 0, overall, svg: Boolean(section?.querySelector("svg")) };
 });
+const Estats = await be0("GET", `/quiz/stats?from=${d(30)}&to=${d(0)}`, null, E.token);
+const Eoverall = (await Estats.json()).data.overall;
+const expectPct = Math.round(Eoverall.avg_score * 100);
 check(
-  "F07-C2 khối overall (điểm tổng) hiển thị khi có data",
-  false,
-  `HIỆN TRẠNG: FE KHÔNG render overall (API /quiz/stats trả overall nhưng UI chỉ vẽ days[]) — spec §4.7 'khối overall hiển thị' — thiếu, chờ fix/owner`,
+  "F07-C2 khối overall (điểm tổng) hiển thị khi có data (FIX)",
+  chartProbe.hasOverall &&
+    chartProbe.overall.includes(`${expectPct}%`) &&
+    chartProbe.overall.includes(String(Eoverall.total_submitted)) &&
+    chartProbe.svg,
+  `overall="${chartProbe.overall}" (api avg=${Eoverall.avg_score} → ${expectPct}%, submitted=${Eoverall.total_submitted})`,
 );
 console.log(`ℹ️ F07-C3 — filter theo phiên đọc/tab: FE KHÔNG có control này (spec-gap decision §2 yêu cầu filter client-side theo reading_session_id) — hiện trạng: chưa implement`);
 const G0stats = await be0("GET", `/quiz/stats?from=${d(30)}&to=${d(0)}`, null, G0.token);
@@ -359,7 +366,7 @@ check(
   `chartPoints=${gapChart.points} apiDays=${Gdays.length} [${Gdays.join(", ")}]`,
 );
 
-/* ---------- F07-C6 + BUG #6: trục [0,100] vs avg_score 0-1 ---------- */
+/* ---------- F07-C6 + BUG #6: chart scale ×100 (FIX) ---------- */
 const axisProbe = await p2.evaluate(() => {
   const svg = document.querySelector("svg.recharts-surface");
   const curve = document.querySelector(".recharts-line-curve");
@@ -370,15 +377,16 @@ const axisProbe = await p2.evaluate(() => {
     const nums = [...s.matchAll(/-?[\d.]+/g)].map(Number);
     return nums[nums.length - 1];
   });
-  const frac = ys.length && h ? Math.min(...ys) / h : null;
-  return { h, frac, ys };
+  return { h, fracs: ys.map((y) => (h ? y / h : null)).filter((x) => x !== null) };
 });
-// avg ngày -1 = 0.5 (2/4) → nếu trục đúng [0,1] thì điểm nằm giữa chart (frac ≈ 0.5);
-// hiện trục [0,100] → 0.5 nằm sát đáy (frac ≈ 0.995)
+// FIX #6: avg_score (0-1) ×100 → ngày 4/4 đúng (100%) nằm ở ĐỈNH chart (frac thấp),
+// ngày 2/4 (50%) nằm ở GIỮA (frac ≈ 0.5). Trước fix: cả 2 sát đáy (min frac 0.774).
+const topFrac = Math.min(...axisProbe.fracs);
+const bottomFrac = Math.max(...axisProbe.fracs);
 check(
-  "F07-C6 giá trị chart nhất quán với list (số câu đúng)",
-  false,
-  `HIỆN TRẠNG — REAL BUG #6: avg_score là tỉ lệ 0-1 (0.5 = 2/4 đúng) nhưng YAxis domain [0,100] → đường đồ thị nằm sát đáy (yFrac=${axisProbe.frac?.toFixed(3)}) — chart vô dụng; cần scale ×100 (hoặc trục [0,1]). ⚠︎ owner chốt format hiển thị (% vs 'x/y')`,
+  "F07-C6 chart scale ×100: 100% đúng ở đỉnh, 50% ở giữa (FIX #6)",
+  topFrac < 0.3 && bottomFrac > 0.35 && bottomFrac < 0.7,
+  `topFrac=${topFrac?.toFixed(3)} (điểm 100%) bottomFrac=${bottomFrac?.toFixed(3)} (điểm 50%) — tooltip hiển thị % (owner chốt)`,
 );
 
 /* ---------- F07-C5: chart 1 năm (365 điểm) — account E có batch 366 ngày ---------- */

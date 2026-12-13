@@ -11,7 +11,9 @@
  *    available" empty state.
  *  - Accuracy chart (`GET /quiz/stats?from&to` — both REQUIRED): days with
  *    no attempt may be omitted OR zero-entries — the chart tolerates BOTH
- *    shapes (no fabricated zero rows outside the axis).
+ *    shapes (no fabricated zero rows outside the axis). `avg_score` is a
+ *    0-1 ratio, plotted as PERCENT (×100 — validation 08 BUG #6), with the
+ *    `overall` block (§4.7) shown alongside when data exists.
  */
 import { useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -339,6 +341,16 @@ function AccuracyChart({
 }: {
   stats: { isLoading: boolean; isError: boolean; data?: QuizStats; refetch: () => void };
 }): ReactNode {
+  // BE avg_score is a 0-1 ratio — the chart plots PERCENT (×100) so the
+  // [0,100] axis is honest (validation 08 BUG #6: before the fix a 100%-
+  // correct day sat near the bottom of the chart). No fabricated zero rows:
+  // the axis simply spans the days the BE returned.
+  const days = (stats.data?.days ?? []).map((day) => ({
+    date: day.date,
+    accuracy: Math.round(day.avg_score * 100),
+  }));
+  const overall = stats.data?.overall;
+
   return (
     <section className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ độ chính xác quiz">
       <h2 className="text-sm font-semibold text-foreground">Độ chính xác theo ngày</h2>
@@ -348,24 +360,38 @@ function AccuracyChart({
         <div className="mt-3">
           <ErrorBanner title="Không tải được thống kê quiz" onDismiss={() => stats.refetch()} />
         </div>
-      ) : (stats.data?.days ?? []).length === 0 ? (
+      ) : days.length === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground" data-rh-quiz-stats-empty>
           Chưa có dữ liệu quiz.
         </p>
       ) : (
-        <div className="mt-3 h-40">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={stats.data?.days ?? []}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-              {/* avg_score is a 0-1 ratio on /quiz/stats — no fabricated zero
-                  rows: the axis simply spans the days the BE returned. */}
-              <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
-              <ChartTooltip />
-              <Line type="monotone" dataKey="avg_score" stroke="var(--primary)" dot={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        <>
+          {/* Overall block (§4.7, F07-C2) — only with data; 0-quiz accounts
+              get the empty state above, never a fabricated 0%. */}
+          {overall ? (
+            <p className="mt-1 text-xs text-muted-foreground" data-rh-quiz-overall>
+              Độ chính xác trung bình: {Math.round(overall.avg_score * 100)}% ·{" "}
+              {overall.total_submitted} bài đã nộp
+            </p>
+          ) : null}
+          <div className="mt-3 h-40">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={days}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="date" tick={{ fontSize: 10 }} />
+                <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
+                <ChartTooltip formatter={(value) => `${value}%`} />
+                <Line
+                  type="monotone"
+                  dataKey="accuracy"
+                  name="Độ chính xác"
+                  stroke="var(--primary)"
+                  dot={false}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </>
       )}
     </section>
   );

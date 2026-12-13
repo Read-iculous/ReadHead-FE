@@ -1,9 +1,13 @@
 /**
  * Web auth store (FE-20, ui/web-dashboard.md §6) — zustand.
  *
- * `status: "booting" | "authed" | "anon"` — protected routes render a SPLASH
- * while booting and never flash the login form mid-restore. `user.role` is
- * sourced EXCLUSIVELY from `GET /users/me` (RequireAdmin trusts nothing else).
+ * `status: "booting" | "authed" | "anon" | "bootFailed"` — protected routes
+ * render a SPLASH while booting and never flash the login form mid-restore.
+ * `bootFailed` = the boot refresh failed for a NON-auth reason (network down,
+ * 5xx) — the refresh token is KEPT and the guard shows a retryable error
+ * instead of silently destroying the session (validation 08, BUG #8).
+ * `user.role` is sourced EXCLUSIVELY from `GET /users/me` (RequireAdmin
+ * trusts nothing else).
  */
 import { create } from "zustand";
 import { ApiError, purgeInflightRequests } from "@/shared/services/apiClient";
@@ -18,7 +22,7 @@ import {
 } from "./tokenStore";
 import type { User } from "@/shared/types/auth";
 
-export type WebAuthStatus = "booting" | "authed" | "anon";
+export type WebAuthStatus = "booting" | "authed" | "anon" | "bootFailed";
 
 interface WebAuthState {
   status: WebAuthStatus;
@@ -46,6 +50,9 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
       set({ status: "anon", user: null });
       return;
     }
+    // A re-boot (bfcache pageshow, boot-failure retry) must go through the
+    // splash again — never leave a stale bootFailed/authed frame visible.
+    set({ status: "booting", user: null });
     try {
       const access = await refreshAccessToken();
       const user = await fetchCurrentUser(access);
@@ -57,6 +64,16 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
       // the user to /login on the next load. The unloading document needs no
       // state; the next document re-boots and re-reads the token.
       if (error instanceof DOMException && error.name === "AbortError") return;
+      // BUG #8 (validation 08): only a DEFINITIVE auth rejection ends the
+      // session. A network failure (TypeError) or a 5xx/0 response says
+      // nothing about the refresh token's validity — purging here turned an
+      // offline reload into a silent sign-out. Keep the token and surface a
+      // retryable boot error instead; only 400/401 prove the session is dead.
+      const definitive = error instanceof ApiError && (error.status === 400 || error.status === 401);
+      if (!definitive) {
+        set({ status: "bootFailed", user: null });
+        return;
+      }
       // expired/invalid refresh — the session is over, never a half state
       purgeTokens();
       set({ status: "anon", user: null });

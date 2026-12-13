@@ -146,11 +146,15 @@ await p1.goto(`${PORTAL}/conversations`);
 await p1.waitForSelector("[data-rh-conversation-row]", { timeout: 20000 });
 
 /* ---------- F03-C1: counters + search ---------- */
+const convTotal = Number(
+  psql(`SELECT count(*) FROM conversations WHERE user_id='${C.uid}' AND is_deleted=false`),
+);
+const totalText = await p1.evaluate(() => document.querySelector("[data-rh-conv-total]")?.textContent ?? "");
 const counterText = await p1.evaluate(() => document.querySelector("nav[aria-label='Phân trang']")?.textContent ?? "");
 check(
-  "F03-C1a phân trang hiển thị (trang hiện tại/tổng trang)",
-  /Trang 1\/2/.test(counterText),
-  `counter="${counterText}" — hiện trạng: thiếu TỔNG SỐ items (PageData.total không render)`,
+  "F03-C1a phân trang (trang/tổng trang) + TỔNG SỐ items (FIX)",
+  /Trang 1\/2/.test(counterText) && totalText.includes(String(convTotal)),
+  `counter="${counterText}" total="${totalText}" (db=${convTotal})`,
 );
 await p1.locator("input[type='search']").fill("Wikipedia");
 await p1.getByRole("button", { name: "Tìm", exact: true }).click();
@@ -169,7 +173,7 @@ const withSource = await p1.locator(`[data-rh-conversation-row='${CONV.main}'] a
 const noSourceBtn = await p1.locator(`[data-rh-conversation-row='${CONV.nourl}'] a`, { hasText: "Mở trang gốc" }).count();
 check("F03-C5 Open page: có nguồn → link đúng URL; không nguồn → nút ẩn", withSource === "https://example.com/art1" && noSourceBtn === 0, `href=${withSource} noUrlBtn=${noSourceBtn}`);
 
-/* ---------- F03-C3: viewer ASC progressive ---------- */
+/* ---------- F03-C3: viewer DESC (mở ở MỚI NHẤT, prepend cũ hơn — FIX #10) ---------- */
 await p1.locator(`[data-rh-conversation-row='${CONV.long}'] button`, { hasText: "Hội thoại dài 1005 tin" }).click();
 await p1.waitForSelector("[data-rh-messages]", { timeout: 20000 });
 const v1 = await p1.evaluate(() => {
@@ -178,21 +182,21 @@ const v1 = await p1.evaluate(() => {
   return { count: msgs.length, first: msgs[0]?.textContent ?? "", last: msgs[msgs.length - 1]?.textContent ?? "", btn: box.textContent.includes("Xem tin nhắn cũ hơn") };
 });
 check(
-  "F03-C3a viewer nạp page 1 (50 tin, page_size=50) + nút xem thêm",
-  v1.count === 50 && v1.btn && v1.first.includes("Tin nhắn #1") && v1.last.includes("Tin nhắn #50"),
+  "F03-C3a viewer mở ở trang MỚI NHẤT (#956–1005, oldest→newest) + nút xem thêm (FIX #10)",
+  v1.count === 50 && v1.btn && v1.first.includes("Tin nhắn #956") && v1.last.includes("Tin nhắn #1005"),
   `count=${v1.count} first="${v1.first}" last="${v1.last}"`,
 );
 await p1.locator("button", { hasText: "Xem tin nhắn cũ hơn" }).click();
-await p1.waitForFunction(() => (document.querySelector("[data-rh-messages]")?.textContent ?? "").includes("Tin nhắn #100"), null, { timeout: 15000, polling: 200 });
+await p1.waitForFunction(() => (document.querySelector("[data-rh-messages]")?.textContent ?? "").includes("Tin nhắn #906"), null, { timeout: 15000, polling: 200 });
 const v2 = await p1.evaluate(() => {
   const box = document.querySelector("[data-rh-messages]");
   const msgs = [...box.querySelectorAll(".text-sm > p")];
-  return { count: msgs.length, first: msgs[0]?.textContent ?? "" };
+  return { count: msgs.length, first: msgs[0]?.textContent ?? "", last: msgs[msgs.length - 1]?.textContent ?? "" };
 });
 check(
-  "F03-C3b nạp page tiếp theo → NỘI DUNG BỊ THAY THẾ (không cộng dồn)",
-  v2.count === 50 && v2.first.includes("Tin nhắn #51"),
-  `count=${v2.count} first="${v2.first}" — HIỆN TRẠNG LỆCH SPEC §4.6: nút 'Xem tin nhắn cũ hơn' thực tế nạp tin MỚI HƠN (page asc tăng dần) + replace thay vì giữ phần đã xem — REAL BUG #10, chờ fix/owner`,
+  "F03-C3b 'Xem tin nhắn cũ hơn' → PREPEND trang cũ hơn, GIỮ phần đã xem (FIX #10)",
+  v2.count === 100 && v2.first.includes("Tin nhắn #906") && v2.last.includes("Tin nhắn #1005"),
+  `count=${v2.count} first="${v2.first}" last="${v2.last}" (trước fix: nạp MỚI hơn + replace)`,
 );
 
 /* ---------- F03-C4: không có citation block bịa thêm ---------- */
@@ -205,29 +209,32 @@ check("F03-C4 history KHÔNG render citation metadata (chỉ content đã lưu)"
 /* ---------- F03-C7: hội thoại dài responsive ---------- */
 const t0 = Date.now();
 await p1.locator("button", { hasText: "Xem tin nhắn cũ hơn" }).click();
-await p1.waitForFunction(() => (document.querySelector("[data-rh-messages]")?.textContent ?? "").includes("Tin nhắn #150"), null, { timeout: 15000, polling: 200 });
+await p1.waitForFunction(() => (document.querySelector("[data-rh-messages]")?.textContent ?? "").includes("Tin nhắn #856"), null, { timeout: 15000, polling: 200 });
 const dt = Date.now() - t0;
-check("F03-C7 hội thoại 1005 tin — nạp trang mượt (<3s/Trang)", dt < 3000, `page3 load=${dt}ms`);
+const v3Count = await p1.evaluate(() => [...document.querySelectorAll("[data-rh-messages] .text-sm > p")].length);
+check("F03-C7 hội thoại 1005 tin — nạp trang mượt (<3s/Trang)", dt < 3000 && v3Count === 150, `page3 load=${dt}ms messages=${v3Count} (first="#856")`);
 
-/* ---------- F03-C11: offline giữa lúc xem → retry ---------- */
+/* ---------- F03-C11: offline giữa lúc nạp older → inline alert, giữ phần đã xem ---------- */
 await p1.route("**/api/v1/conversations/*/messages**", (r) => r.abort("failed"));
 await p1.locator("button", { hasText: "Xem tin nhắn cũ hơn" }).click();
 let midError = null;
 try {
-  // TanStack default retry=3 (1s+2s+4s backoff); banner render NGOÀI [data-rh-messages]
-  await p1.locator("[role='alert']", { hasText: "Không tải được tin nhắn" }).first().waitFor({ timeout: 25000 });
-  midError = await p1.evaluate(() => document.querySelector("[role='alert']")?.textContent ?? "");
+  // imperative fetch (no TanStack retry) — inline alert renders immediately;
+  // the already-viewed 150 messages STAY in the DOM (no banner replacement)
+  await p1.locator("p[role='alert']", { hasText: "Không tải được tin nhắn cũ hơn" }).waitFor({ timeout: 10000 });
+  midError = await p1.evaluate(() => document.querySelector("p[role='alert']")?.textContent ?? "");
 } catch { /* none */ }
 await p1.unroute("**/api/v1/conversations/*/messages**");
+const keptMessages = await p1.evaluate(() => [...document.querySelectorAll("[data-rh-messages] .text-sm > p")].length);
 check(
-  "F03-C11 offline giữa lúc nạp → error state (không duplicate)",
-  midError?.includes("Không tải được tin nhắn") === true,
-  `error="${midError?.slice(0, 40)}" — hiện trạng: nội dung đang xem bị thay bằng banner (không giữ page cũ trong khi lỗi; retry mặc định ~7s)`,
+  "F03-C11 offline giữa lúc nạp older → inline alert, PHẦN ĐÃ XEM GIỮ NGUYÊN",
+  midError?.includes("Không tải được tin nhắn cũ hơn") === true && keptMessages === 150,
+  `error="${midError?.slice(0, 44)}" kept=${keptMessages}`,
 );
-await p1.locator("[role='alert'] button").first().click();
-await p1.waitForFunction(() => (document.querySelector("[data-rh-messages]")?.textContent ?? "").includes("Tin nhắn #1"), null, { timeout: 20000, polling: 200 });
+await p1.locator("button", { hasText: "Xem tin nhắn cũ hơn" }).click();
+await p1.waitForFunction(() => (document.querySelector("[data-rh-messages]")?.textContent ?? "").includes("Tin nhắn #806"), null, { timeout: 20000, polling: 200 });
 const vRetry = await p1.evaluate(() => [...document.querySelectorAll("[data-rh-messages] .text-sm > p")].length);
-check("F03-C11b Retry sau khi có mạng → nạp lại thành công (1 page, không duplicate)", vRetry === 50, `messages=${vRetry}`);
+check("F03-C11b Retry sau khi có mạng → nạp older thành công (200 tin, không duplicate)", vRetry === 200, `messages=${vRetry} (first="#806", last="#1005")`);
 
 /* ---------- F03-C8: search ký tự lạ ---------- */
 for (const q of ["%", "'", "📚"]) {

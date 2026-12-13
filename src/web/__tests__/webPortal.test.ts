@@ -20,6 +20,7 @@ import {
   purgeTokens,
   setTokens,
 } from "@/web/auth/tokenStore";
+import { ApiError } from "@/shared/services/apiClient";
 import { adoptOAuthTokens, useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { safeInternalRedirect } from "@/web/guards/RequireAuth";
 import { formatTokens, groupUsageByPeriod } from "@/web/pages/dashboard/OverviewPage";
@@ -99,6 +100,27 @@ describe("useWebAuthStore", () => {
     // The rotated tokens are persisted (§6 silent boot writes back).
     expect(getAccessToken()).toBe("fresh-access");
     expect(getRefreshToken()).toBe("rotated-refresh");
+  });
+
+  it("keeps the session on a NETWORK boot failure — bootFailed, never a purge (BUG #8)", async () => {
+    setTokens("stale-access", "refresh-1");
+    // Offline reload: the fetch itself fails — that says NOTHING about the
+    // refresh token's validity, so the session must survive.
+    apiMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    await useWebAuthStore.getState().boot();
+    expect(useWebAuthStore.getState().status).toBe("bootFailed");
+    expect(hasRefreshToken()).toBe(true);
+    expect(useWebAuthStore.getState().user).toBeNull();
+  });
+
+  it("purges only on a DEFINITIVE 401 boot rejection (BUG #8)", async () => {
+    setTokens("stale-access", "refresh-1");
+    apiMock.mockRejectedValueOnce(
+      new ApiError(401, { code: "INVALID_REFRESH_TOKEN", detail: "expired" }),
+    );
+    await useWebAuthStore.getState().boot();
+    expect(useWebAuthStore.getState().status).toBe("anon");
+    expect(hasRefreshToken()).toBe(false);
   });
 
   it("forceSignOut purges tokens and drops the user", () => {

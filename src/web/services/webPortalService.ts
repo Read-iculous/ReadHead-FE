@@ -192,6 +192,27 @@ export async function fetchWebHighlights(): Promise<HighlightItem[]> {
   }
 }
 
+/**
+ * Server-backed page for `/highlights` (§4.5, validation 08 F01-C7): the BE
+ * paginates with an optional `page_url` filter — no fetch-all on the portal
+ * page (the fetch-all helper above stays for data export only). page_size=100
+ * is the BE router cap (`Query(20, ge=1, le=100)`) — the spec's "200/page"
+ * cannot be sent; 100/page is the contract ceiling.
+ */
+export async function fetchWebHighlightsPage(params: {
+  page?: number;
+  page_url?: string;
+}): Promise<Page<HighlightItem>> {
+  return api<Page<HighlightItem>>("/reading/highlights", {
+    ...bearer(),
+    query: {
+      page: params.page ?? 1,
+      page_size: 100,
+      page_url: params.page_url || undefined,
+    },
+  });
+}
+
 /** Optimistic PATCH — color/note; the caller applies the server row back. */
 export async function patchWebHighlight(
   id: string,
