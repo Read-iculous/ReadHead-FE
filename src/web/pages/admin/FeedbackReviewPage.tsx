@@ -9,6 +9,7 @@
  *   BE already redacts server-side).
  */
 import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
@@ -21,19 +22,27 @@ import { toApiErrorView } from "@/web/lib/errorMessages";
 import { maskComment } from "@/web/lib/piiMasking";
 import type { AIFeedbackReason } from "@/shared/types/feedback";
 
-const REASON_LABELS: Record<AIFeedbackReason, string> = {
-  inaccurate: "inaccurate",
-  hallucination: "hallucination",
-  harmful: "harmful",
-  other: "other",
-};
+/** Canonical reason enum (stray values fall back to `other`). */
+const REASONS: readonly AIFeedbackReason[] = ["inaccurate", "hallucination", "harmful", "other"];
+
+/** i18n key for a reason value: inaccurate → web.admin.feedbackReasonInaccurate. */
+const reasonKey = (reason: AIFeedbackReason): string =>
+  `web.admin.feedbackReason${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
 
 export function FeedbackReviewPage(): ReactNode {
+  const { t } = useTranslation();
   const [page, setPage] = useState(1);
+  // Server-side filters (F06-C9) — empty string = no filter for that facet.
+  const [ratingFilter, setRatingFilter] = useState<"helpful" | "unhelpful" | "">("");
+  const [reasonFilter, setReasonFilter] = useState<AIFeedbackReason | "">("");
 
   const query = useQuery({
-    queryKey: ["admin", "feedback", page],
-    queryFn: () => fetchAdminFeedback(page),
+    queryKey: ["admin", "feedback", page, { rating: ratingFilter, reason: reasonFilter }],
+    queryFn: () =>
+      fetchAdminFeedback(page, {
+        rating: ratingFilter || undefined,
+        reason: reasonFilter || undefined,
+      }),
     placeholderData: (previous) => previous,
   });
 
@@ -47,12 +56,48 @@ export function FeedbackReviewPage(): ReactNode {
     <section aria-label="Xem xét phản hồi" className="mt-8">
       <div className="flex items-center gap-4 text-sm text-muted-foreground">
         <span className="inline-flex items-center gap-1">
-          <ThumbsUp className="h-4 w-4" aria-hidden /> {helpful} helpful (trang này)
+          <ThumbsUp className="h-4 w-4" aria-hidden /> {helpful} {t("web.admin.feedbackTallyHelpful")}
         </span>
         <span className="inline-flex items-center gap-1">
-          <ThumbsDown className="h-4 w-4" aria-hidden /> {unhelpful} unhelpful (trang này)
+          <ThumbsDown className="h-4 w-4" aria-hidden /> {unhelpful} {t("web.admin.feedbackTallyUnhelpful")}
         </span>
         <span>{query.data ? `${query.data.total} bản ghi` : ""}</span>
+      </div>
+
+      {/* F06-C9: server-side filter chips — each click resets to page 1. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted-foreground">{t("web.admin.feedbackFilterRating")}</span>
+        {(["", "helpful", "unhelpful"] as const).map((value) => (
+          <Button
+            key={value || "all"}
+            size="sm"
+            variant={ratingFilter === value ? "default" : "outline"}
+            aria-pressed={ratingFilter === value}
+            onClick={() => {
+              setRatingFilter(value);
+              setPage(1);
+            }}
+          >
+            {value === ""
+              ? t("web.admin.feedbackFilterAll")
+              : t(value === "helpful" ? "web.admin.feedbackRatingHelpful" : "web.admin.feedbackRatingUnhelpful")}
+          </Button>
+        ))}
+        <span className="ml-3 text-muted-foreground">{t("web.admin.feedbackFilterReason")}</span>
+        {(["", ...REASONS] as const).map((value) => (
+          <Button
+            key={value || "all"}
+            size="sm"
+            variant={reasonFilter === value ? "default" : "outline"}
+            aria-pressed={reasonFilter === value}
+            onClick={() => {
+              setReasonFilter(value);
+              setPage(1);
+            }}
+          >
+            {value === "" ? t("web.admin.feedbackFilterAll") : t(reasonKey(value))}
+          </Button>
+        ))}
       </div>
 
       {query.isError ? (
@@ -78,20 +123,22 @@ export function FeedbackReviewPage(): ReactNode {
         <div className="mt-4 space-y-2">
           {rows.map((row) => {
             const reason: AIFeedbackReason =
-              row.report_reason && row.report_reason in REASON_LABELS ? row.report_reason : "other";
+              row.report_reason && (REASONS as readonly string[]).includes(row.report_reason)
+                ? (row.report_reason as AIFeedbackReason)
+                : "other";
             return (
               <article key={row.id} className="rounded-lg border border-border bg-card p-3">
                 <div className="flex items-center gap-3 text-sm">
                   {row.rating === "helpful" ? (
                     <span className="inline-flex items-center gap-1 text-green-600">
-                      <ThumbsUp className="h-4 w-4" aria-hidden /> Helpful
+                      <ThumbsUp className="h-4 w-4" aria-hidden /> {t("web.admin.feedbackRatingHelpful")}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-destructive">
-                      <ThumbsDown className="h-4 w-4" aria-hidden /> Unhelpful
+                      <ThumbsDown className="h-4 w-4" aria-hidden /> {t("web.admin.feedbackRatingUnhelpful")}
                     </span>
                   )}
-                  {row.report_reason ? <Badge variant="outline">{REASON_LABELS[reason]}</Badge> : null}
+                  {row.report_reason ? <Badge variant="outline">{t(reasonKey(reason))}</Badge> : null}
                   <time dateTime={row.created_at} className="ml-auto text-xs text-muted-foreground">
                     {new Date(row.created_at).toLocaleString()}
                   </time>

@@ -130,7 +130,7 @@ function decodeJwtPayload(jwt: string): { sid?: string } | null {
 function assertSameSession(access: string): void {
   const sid = decodeJwtPayload(access)?.sid;
   if (typeof sid !== "string" || sid === "") return; // undecodable — never brick the boot
-  let stored: string | null = null;
+  let stored: string | null; // assigned in try / catch returns — no initializer needed
   try {
     stored = sessionStorage.getItem(SID_KEY);
   } catch {

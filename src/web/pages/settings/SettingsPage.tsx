@@ -127,6 +127,9 @@ export function SettingsPage(): ReactNode {
   const settingsQuery = useQuery({ queryKey: ["web", "settings"], queryFn: fetchMySettings });
   const writer = useSettingsWriter();
   const [confirmGaze, setConfirmGaze] = useState(false);
+  // F09-C2: out-of-range font-size input used to be dropped SILENTLY — show
+  // an inline hint instead (cleared as soon as a valid value is entered).
+  const [fontRangeError, setFontRangeError] = useState(false);
 
   // Option lists resolve through i18n at render time (F17-C1) — the module
   // scope has no active language context.
@@ -343,20 +346,33 @@ export function SettingsPage(): ReactNode {
           />
         </Row>
         <Row title={t("web.settings.fontSizeRow")} hint={t("web.settings.fontSizeHint")}>
-          <input
-            type="number"
-            aria-label={t("web.settings.fontSizeAria")}
-            className="w-24 rounded-md border bg-background p-2 text-sm"
-            min={-8}
-            max={24}
-            value={profile.font_size_delta}
-            disabled={writer.pending}
-            onChange={(e) => {
-              const next = Number(e.target.value);
-              if (!Number.isInteger(next) || next < -8 || next > 24) return;
-              writer.patch({ accessibility_profile: { ...profile, font_size_delta: next } }, t("web.settings.fontSizeAria"));
-            }}
-          />
+          <div className="flex flex-col gap-1">
+            <input
+              type="number"
+              aria-label={t("web.settings.fontSizeAria")}
+              className="w-24 rounded-md border bg-background p-2 text-sm"
+              min={-8}
+              max={24}
+              value={profile.font_size_delta}
+              disabled={writer.pending}
+              aria-invalid={fontRangeError || undefined}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const next = Number(raw);
+                if (raw === "" || !Number.isInteger(next) || next < -8 || next > 24) {
+                  setFontRangeError(true);
+                  return;
+                }
+                setFontRangeError(false);
+                writer.patch({ accessibility_profile: { ...profile, font_size_delta: next } }, t("web.settings.fontSizeAria"));
+              }}
+            />
+            {fontRangeError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {t("web.settings.fontSizeRangeError")}
+              </p>
+            ) : null}
+          </div>
         </Row>
         <Row title={t("web.settings.lineSpacingRow")} hint={t("web.settings.lineSpacingHint")}>
           <select

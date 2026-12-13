@@ -80,11 +80,14 @@ export function HighlightPopover({
   const savedRef = useRef(item.user_note ?? "");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onNoteSaveRef = useRef(onNoteSave);
-  onNoteSaveRef.current = onNoteSave;
-  // Restore focus to the element focused before the popover opened — the
-  // first render's activeElement (idempotent under StrictMode re-renders).
-  const restoreFocusRef = useRef<Element | null>(null);
-  if (restoreFocusRef.current === null) restoreFocusRef.current = document.activeElement;
+  useEffect(() => {
+    // Latest-callback ref — assigned in an effect, never during render
+    // (react-hooks/refs).
+    onNoteSaveRef.current = onNoteSave;
+  });
+  // Restore focus to the element focused before the popover opened — captured
+  // once via lazy state initializer (idempotent under StrictMode re-renders).
+  const [restoreFocusElement] = useState(() => document.activeElement);
 
   /** Save immediately, cancelling any pending debounce. No-op when unchanged. */
   const saveNoteNow = (value: string): void => {
@@ -131,7 +134,7 @@ export function HighlightPopover({
 
   /** Escape closes AND restores the element focused before the popover opened. */
   const dismissAndRestore = (): void => {
-    const previous = restoreFocusRef.current;
+    const previous = restoreFocusElement;
     onDismiss();
     if (previous instanceof HTMLElement) previous.focus?.();
   };

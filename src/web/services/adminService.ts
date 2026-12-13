@@ -67,10 +67,22 @@ export async function sendAdminResetLink(id: string): Promise<string> {
   return message ?? "If that account exists, a reset link has been sent.";
 }
 
-/** `GET /admin/feedback` — paginated stream; no aggregate endpoint exists. */
-export async function fetchAdminFeedback(page = 1): Promise<AdminFeedbackPage> {
+/**
+ * `GET /admin/feedback` — paginated stream; no aggregate endpoint exists.
+ * Optional server-side filters (finding F06-C9): `rating` and `report_reason`
+ * narrow the stream so admins can review, e.g., only hallucination reports.
+ */
+export async function fetchAdminFeedback(
+  page = 1,
+  filters: { rating?: "helpful" | "unhelpful"; reason?: string } = {},
+): Promise<AdminFeedbackPage> {
   return api<AdminFeedbackPage>("/admin/feedback", {
     ...bearer(),
-    query: { page, page_size: 50 },
+    query: {
+      page,
+      page_size: 50,
+      rating: filters.rating || undefined,
+      report_reason: filters.reason || undefined,
+    },
   });
 }

@@ -392,7 +392,10 @@ function ConversationMessages({ conversationId }: { conversationId: string }): R
         <p className="text-sm text-muted-foreground">{t("web.conversations.emptyMessages")}</p>
       ) : (
         items.map((message) => (
-          <div key={message.id} className="text-sm">
+          <div
+            key={message.id}
+            className="text-sm [content-visibility:auto] [contain-intrinsic-size:auto_72px]"
+          >
             <span className="font-medium">{message.sender_role === "assistant" ? "ReadHead" : t("web.conversations.you")}</span>
             <span className="ml-2 text-xs text-muted-foreground">{formatWhen(message.created_at)}</span>
             <p className="whitespace-pre-wrap">{message.content}</p>

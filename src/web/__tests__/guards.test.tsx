@@ -6,10 +6,14 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RequireAuth } from "@/web/guards/RequireAuth";
 import { RequireAdmin } from "@/web/guards/RequireAdmin";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
+import "@/shared/i18n"; // real instance — assertions assert vi strings (F01-C1)
+
+const toastMock = vi.hoisted(() => vi.fn());
+vi.mock("@/shared/components/ui/use-toast", () => ({ toast: toastMock }));
 
 function renderAt(path: string): void {
   render(
@@ -70,6 +74,24 @@ describe("RequireAdmin", () => {
     renderAt("/admin");
     expect(screen.getByText("DASHBOARD-PAGE")).toBeTruthy();
     expect(screen.queryByText("ADMIN-PAGE")).toBeNull();
+  });
+
+  it("toasts an access-denied message when bouncing a non-admin (F01-C1)", () => {
+    useWebAuthStore.setState({ status: "authed", user: { id: "u1", role: "user" } as never });
+    renderAt("/admin");
+    expect(screen.getByText("DASHBOARD-PAGE")).toBeTruthy();
+    expect(toastMock).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Bạn không có quyền truy cập khu vực quản trị" }),
+    );
+  });
+
+  it("does not toast when the user IS an admin", () => {
+    toastMock.mockClear();
+    useWebAuthStore.setState({ status: "authed", user: { id: "u1", role: "admin" } as never });
+    renderAt("/admin");
+    expect(screen.getByText("ADMIN-PAGE")).toBeTruthy();
+    expect(toastMock).not.toHaveBeenCalled();
   });
 
   it("lets admins through", () => {

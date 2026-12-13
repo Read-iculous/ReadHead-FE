@@ -10,9 +10,10 @@
  *   demotes the role, clears cached admin queries, redirects and toasts
  *   "Your admin access was revoked". No background role polling in the MVP.
  */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Navigate } from "react-router-dom";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/shared/components/ui/use-toast";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
@@ -40,13 +41,27 @@ export function useAdminForbiddenHandler(): (error: unknown) => boolean {
 export function RequireAdmin({ children }: { children: ReactNode }) {
   const status = useWebAuthStore((state) => state.status);
   const role = useWebAuthStore((state) => state.user?.role ?? null);
+  const { t } = useTranslation();
+
+  const denied = status === "authed" && role !== "admin";
+
+  // F01-C1: the redirect used to happen silently — the user bounced back to
+  // /dashboard with no explanation. Toast once per mount (the ref guards the
+  // StrictMode dev double-effect; a fresh navigation to /admin toasts again).
+  const deniedToastShown = useRef(false);
+  useEffect(() => {
+    if (denied && !deniedToastShown.current) {
+      deniedToastShown.current = true;
+      toast({ variant: "destructive", title: t("web.admin.adminAccessDenied") });
+    }
+  }, [denied, t]);
 
   if (status !== "authed") {
     // RequireAuth wraps this guard — reaching here unauthenticated is a
     // programming error; redirect conservatively.
     return <Navigate to="/login" replace />;
   }
-  if (role !== "admin") return <Navigate to="/dashboard" replace />;
+  if (denied) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
 

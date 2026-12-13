@@ -173,6 +173,29 @@
     }
   },
   "web": {
+
+    "admin": {
+      "statusActive": "Đang hoạt động",
+      "statusSuspended": "Tạm khóa",
+      "statusBanned": "Bị cấm",
+      "statusAll": "Mọi trạng thái",
+      "statusUpdatedToast": "Đã cập nhật trạng thái: {{label}}.",
+      "statusActionActive": "Kích hoạt lại (Active)",
+      "statusActionSuspended": "Tạm khóa (Suspended)",
+      "statusActionBanned": "Cấm vĩnh viễn (Banned)",
+      "adminAccessDenied": "Bạn không có quyền truy cập khu vực quản trị",
+      "feedbackTallyHelpful": "hữu ích (trang này)",
+      "feedbackTallyUnhelpful": "không hữu ích (trang này)",
+      "feedbackFilterAll": "Tất cả",
+      "feedbackFilterReason": "Lý do:",
+      "feedbackFilterRating": "Đánh giá:",
+      "feedbackReasonInaccurate": "Không chính xác",
+      "feedbackReasonHallucination": "Ảo giác",
+      "feedbackReasonHarmful": "Có hại",
+      "feedbackReasonOther": "Khác",
+      "feedbackRatingHelpful": "Hữu ích",
+      "feedbackRatingUnhelpful": "Không hữu ích"
+    },
     "common": {
       "logout": "Đăng xuất",
       "loggingOut": "Đang đăng xuất…"
@@ -567,6 +590,8 @@
       "bionicAria": "Bionic reading",
       "highContrastRow": "Tương phản cao",
       "highContrastAria": "Tương phản cao",
+      "fontSizeRangeError": "Chỉ nhận giá trị từ -8 đến 24",
+      "fontSizeRangeError": "Chỉ nhận giá trị từ -8 đến 24",
       "fontSizeRow": "Cỡ chữ (+/-)",
       "fontSizeHint": "Điều chỉnh từ -8 đến +24 px so với mặc định.",
       "fontSizeAria": "Điều chỉnh cỡ chữ",

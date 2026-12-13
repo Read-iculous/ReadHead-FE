@@ -13,6 +13,7 @@
  *   per-row cooldown; 404 → "User no longer exists" + table refresh.
  */
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -39,19 +40,22 @@ import type { AdminUserStatus, AdminUserView } from "@/web/types/admin";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-const STATUS_BADGE: Record<AdminUserStatus, { label: string; variant: "default" | "secondary" | "destructive" }> = {
-  active: { label: "Active", variant: "default" },
-  suspended: { label: "Suspended", variant: "secondary" },
-  banned: { label: "Banned", variant: "destructive" },
+// Status labels resolve through i18n (`web.admin.status*`) — the pill used to
+// hardcode EN while the rest of the page is Vietnamese (finding F02-C8).
+const STATUS_BADGE: Record<AdminUserStatus, { labelKey: string; variant: "default" | "secondary" | "destructive" }> = {
+  active: { labelKey: "web.admin.statusActive", variant: "default" },
+  suspended: { labelKey: "web.admin.statusSuspended", variant: "secondary" },
+  banned: { labelKey: "web.admin.statusBanned", variant: "destructive" },
 };
 
-const STATUS_ACTIONS: Array<{ value: AdminUserStatus; label: string }> = [
-  { value: "active", label: "Kích hoạt lại (Active)" },
-  { value: "suspended", label: "Tạm khóa (Suspended)" },
-  { value: "banned", label: "Cấm vĩnh viễn (Banned)" },
+const STATUS_ACTIONS: Array<{ value: AdminUserStatus; labelKey: string }> = [
+  { value: "active", labelKey: "web.admin.statusActionActive" },
+  { value: "suspended", labelKey: "web.admin.statusActionSuspended" },
+  { value: "banned", labelKey: "web.admin.statusActionBanned" },
 ];
 
 export function UserManagementPage(): ReactNode {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const currentUserId = useWebAuthStore((state) => state.user?.id ?? null);
 
@@ -108,7 +112,10 @@ export function UserManagementPage(): ReactNode {
               }
             : old,
       );
-      toast({ variant: "success", title: `Đã cập nhật trạng thái: ${STATUS_BADGE[result.new_status].label}.` });
+      toast({
+        variant: "success",
+        title: t("web.admin.statusUpdatedToast", { label: t(STATUS_BADGE[result.new_status].labelKey) }),
+      });
     },
     onError: (error: unknown, _input, context) => {
       if (context?.previous) {
@@ -176,10 +183,10 @@ export function UserManagementPage(): ReactNode {
           }}
           className="rounded-md border border-input bg-background px-3 py-2 text-sm"
         >
-          <option value="">Mọi trạng thái</option>
-          <option value="active">Active</option>
-          <option value="suspended">Suspended</option>
-          <option value="banned">Banned</option>
+          <option value="">{t("web.admin.statusAll")}</option>
+          <option value="active">{t("web.admin.statusActive")}</option>
+          <option value="suspended">{t("web.admin.statusSuspended")}</option>
+          <option value="banned">{t("web.admin.statusBanned")}</option>
         </select>
         <span className="text-sm text-muted-foreground">
           {query.data ? `${query.data.total} người dùng` : ""}
@@ -230,7 +237,7 @@ export function UserManagementPage(): ReactNode {
                     <td className="px-3 py-2">{row.role}</td>
                     <td className="px-3 py-2">{new Date(row.created_at).toLocaleDateString()}</td>
                     <td className="px-3 py-2">
-                      <Badge variant={STATUS_BADGE[row.status].variant}>{STATUS_BADGE[row.status].label}</Badge>
+                      <Badge variant={STATUS_BADGE[row.status].variant}>{t(STATUS_BADGE[row.status].labelKey)}</Badge>
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
@@ -245,7 +252,7 @@ export function UserManagementPage(): ReactNode {
                         >
                           {STATUS_ACTIONS.map((action) => (
                             <option key={action.value} value={action.value}>
-                              {action.label}
+                              {t(action.labelKey)}
                             </option>
                           ))}
                         </select>

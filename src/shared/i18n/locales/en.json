@@ -173,6 +173,29 @@
     }
   },
   "web": {
+
+    "admin": {
+      "statusActive": "Active",
+      "statusSuspended": "Suspended",
+      "statusBanned": "Banned",
+      "statusAll": "All statuses",
+      "statusUpdatedToast": "Status updated: {{label}}.",
+      "statusActionActive": "Reactivate (Active)",
+      "statusActionSuspended": "Suspend (Suspended)",
+      "statusActionBanned": "Ban permanently (Banned)",
+      "adminAccessDenied": "You don't have access to the admin area",
+      "feedbackTallyHelpful": "helpful (this page)",
+      "feedbackTallyUnhelpful": "unhelpful (this page)",
+      "feedbackFilterAll": "All",
+      "feedbackFilterReason": "Reason:",
+      "feedbackFilterRating": "Rating:",
+      "feedbackReasonInaccurate": "Inaccurate",
+      "feedbackReasonHallucination": "Hallucination",
+      "feedbackReasonHarmful": "Harmful",
+      "feedbackReasonOther": "Other",
+      "feedbackRatingHelpful": "Helpful",
+      "feedbackRatingUnhelpful": "Unhelpful"
+    },
     "common": {
       "logout": "Log out",
       "loggingOut": "Logging out…"
@@ -567,6 +590,8 @@
       "bionicAria": "Bionic reading",
       "highContrastRow": "High contrast",
       "highContrastAria": "High contrast",
+      "fontSizeRangeError": "Value must be between -8 and 24",
+      "fontSizeRangeError": "Value must be between -8 and 24",
       "fontSizeRow": "Font size (+/-)",
       "fontSizeHint": "Adjust between -8 and +24 px from the default.",
       "fontSizeAria": "Adjust font size",

@@ -31,6 +31,7 @@ import { UserManagementPage } from "@/web/pages/admin/UserManagementPage";
 import { applyMasking, maskComment } from "@/web/lib/piiMasking";
 import { FeedbackReviewPage } from "@/web/pages/admin/FeedbackReviewPage";
 import type { AdminUserView, AdminUsersPage } from "@/web/types/admin";
+import "@/shared/i18n"; // real instance — status pills / chips / tally assert vi strings
 
 function userRow(partial: Partial<AdminUserView> = {}): AdminUserView {
   return {
@@ -221,10 +222,51 @@ describe("FeedbackReviewPage", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText("1 helpful (trang này)")).toBeTruthy();
-    expect(screen.getByText("2 unhelpful (trang này)")).toBeTruthy();
-    // A stray reason value renders as `other` (canonical enum).
-    expect(screen.getByText("other")).toBeTruthy();
+    expect(await screen.findByText("1 hữu ích (trang này)")).toBeTruthy();
+    expect(screen.getByText("2 không hữu ích (trang này)")).toBeTruthy();
+    // A stray reason value renders as `other` (canonical enum). The row badge
+    // lives inside an <article>; the identically-labelled filter chip does not.
+    const strayBadge = screen
+      .getAllByText("Khác")
+      .find((el) => el.closest("article") !== null);
+    expect(strayBadge).toBeTruthy();
+  });
+
+  it("server-filters via chips: clicking a rating/reason chip refetches with params (F06-C9)", async () => {
+    adminServiceMocks.fetchAdminFeedback.mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 50,
+      total_pages: 0,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/admin/feedback"]}>
+          <FeedbackReviewPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Chưa có phản hồi nào");
+
+    await userEvent.click(screen.getByRole("button", { name: "Không hữu ích" }));
+    await waitFor(() =>
+      expect(adminServiceMocks.fetchAdminFeedback).toHaveBeenLastCalledWith(1, {
+        rating: "unhelpful",
+        reason: undefined,
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Ảo giác" }));
+    await waitFor(() =>
+      expect(adminServiceMocks.fetchAdminFeedback).toHaveBeenLastCalledWith(1, {
+        rating: "unhelpful",
+        reason: "hallucination",
+      }),
+    );
   });
 
   it("shows the dedicated empty state for an account with no feedback", async () => {
