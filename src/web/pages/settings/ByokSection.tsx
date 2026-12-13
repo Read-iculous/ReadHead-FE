@@ -329,6 +329,9 @@ export function ByokSection(): ReactNode {
             value={model}
             onChange={(e) => setModel(e.target.value)}
           />
+          <span className="mt-1 block text-xs text-muted-foreground">
+            {t("web.settings.modelHint")}
+          </span>
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={makeActive} onChange={(e) => setMakeActive(e.target.checked)} />
