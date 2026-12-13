@@ -41,6 +41,7 @@ import {
 import { exportNotes, ExportSourcesFailed, type ExportFormat, type ExportSourceFailure } from "@/web/services/exportNotesService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
+import { PortalNav } from "@/web/pages/PortalNav";
 import type { UsageItem } from "@/shared/types/analytics";
 
 /** "Xh Ym" duration formatter (F06-C4 boundary contract) — exported for tests. */
@@ -312,36 +313,14 @@ export function OverviewPage(): ReactNode {
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
-      <header className="flex items-center justify-between">
+      <header className="space-y-3">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("web.dashboard.subtitle")}</p>
         </div>
-        <nav className="flex flex-wrap gap-3 text-sm">
-          {/* FE-38: sub-page nav — the connect-extension card moved to the
-              Help Center home page (§3). */}
-          <Link to="/" className="text-primary underline" data-rh-home-link="">
-            {t("web.dashboard.navHome")}
-          </Link>
-          <Link to="/conversations" className="text-primary underline">
-            {t("web.dashboard.navConversations")}
-          </Link>
-          <Link to="/quiz" className="text-primary underline">
-            {t("web.dashboard.navQuiz")}
-          </Link>
-          <Link to="/settings" className="text-primary underline">
-            {t("web.dashboard.navSettings")}
-          </Link>
-          <Link to="/preferences" className="text-primary underline">
-            {t("web.dashboard.navPreferences")}
-          </Link>
-          <Link to="/highlights" className="text-primary underline">
-            {t("web.dashboard.navHighlights")}
-          </Link>
-          <Link to="/account" className="text-primary underline">
-            {t("web.dashboard.navAccount")}
-          </Link>
-        </nav>
+        {/* Shared nav row (validation 2026-12-13): identical link set + the
+            portal's logout button. */}
+        <PortalNav />
       </header>
 
       {stats.isError ? (

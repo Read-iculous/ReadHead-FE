@@ -36,6 +36,8 @@ import {
   type OnboardingStep,
 } from "@/shared/services/onboardingState";
 import { hasSession, refreshAccessToken, verifySession } from "@/shared/services/extensionTokenStore";
+import { isExtension } from "@/shared/services/config";
+import { onExtensionMessage } from "@/extension/background/messageBus";
 import {
   AuthStep,
   DoneStep,
@@ -81,7 +83,7 @@ async function ensureJwtIdentity(userId?: string | null): Promise<boolean> {
 
 /** Inline alert copy when the identity mirror cannot be restored on finish. */
 const FINISH_BLOCKED_COPY =
-  "Không khôi phục được phiên đăng nhập — kiểm tra máy chủ ReadHead đang chạy rồi bấm lại. Nếu vẫn lỗi: đăng nhập lại trên Web Portal.";
+  "Không khôi phục được phiên đăng nhập — kiểm tra máy chủ ReadHead đang chạy rồi bấm lại. Nếu vẫn lỗi: bấm \"Đăng nhập lại qua Web Portal\" để nhận phiên mới.";
 
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNode {
   const [state, setState] = useState<OnboardingState | null>(null);
@@ -160,6 +162,30 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
     onComplete();
   }, [onComplete]);
 
+  const handleReconnect = useCallback(async () => {
+    // Dead session on Done (rotated refresh / revoked session): go back to
+    // the auth step so the portal hands over a FRESH token pair — the
+    // AuthStep listener then re-advances to Done with a mirrored identity.
+    setFinishBlocked(false);
+    await applyTransition({ step: "auth" });
+  }, [applyTransition]);
+
+  // A FRESH handoff heard while ALREADY sitting on Done (the user pressed
+  // "Kết nối với extension" on the portal again after a dead session) heals
+  // the identity mirror in place — "Bắt đầu đọc" then works without leaving
+  // the Done step. Mutually exclusive with AuthStep's listener (auth step).
+  useEffect(() => {
+    if (state?.step !== "done") return undefined;
+    if (useAuthStore.getState().isAuthenticated) return undefined;
+    if (!isExtension()) return undefined;
+    return onExtensionMessage((message) => {
+      if (message.type === "AUTH_HANDOFF_COMPLETED") {
+        const payload = message as { user_id?: unknown };
+        void ensureJwtIdentity(typeof payload.user_id === "string" ? payload.user_id : null);
+      }
+    });
+  }, [state?.step]);
+
   if (!state) {
     // One-frame resume read — a bare skeleton, never the profile form flash.
     return (
@@ -231,6 +257,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
             <DoneStep
               fullName={user?.full_name ?? state.draft.fullName ?? null}
               error={finishBlocked ? FINISH_BLOCKED_COPY : null}
+              onReconnect={() => void handleReconnect()}
               onFinish={() => void handleFinish()}
             />
           )}

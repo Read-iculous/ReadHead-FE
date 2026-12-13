@@ -10,14 +10,23 @@
  *    explicit-button handoff only (never on page load), install guidance
  *    when the extension is absent, `handoff.html` fallback on failure.
  *  - Privacy FAQ keeps the required disclosure line.
+ *
+ * Validation 2026-12-13: every string goes through i18n (`web.home.*`) —
+ * the page follows the synced `ui_language` like the rest of the portal,
+ * and the bundled-doc titles/summaries pick their vi/en variant from the
+ * same language (the /docs layout keeps its OWN switcher by design, BR-38).
+ * Navigation = the shared PortalNav (links + logout).
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DOC_ARTICLES, DOCS_VERSION } from "@/web/docs/articles";
 import { isMajorDrift, searchArticles } from "@/web/docs/docSearch";
 import { isDriftDismissed as driftDismissedInStorage, markDriftDismissed } from "@/web/docs/driftDismiss";
+import type { DocsLang } from "@/web/docs/types";
+import { PortalNav } from "@/web/pages/PortalNav";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import {
   buildHandoffFallbackUrl,
@@ -26,19 +35,10 @@ import {
 } from "@/web/auth/extensionHandoff";
 import { getAccessToken, getRefreshToken } from "@/web/auth/tokenStore";
 
-const NAV_LINKS: Array<{ to: string; label: string }> = [
-  { to: "/dashboard", label: "Dashboard" },
-  { to: "/highlights", label: "Highlights" },
-  { to: "/conversations", label: "Hội thoại" },
-  { to: "/quiz", label: "Quiz" },
-  { to: "/settings", label: "Cài đặt" },
-  { to: "/preferences", label: "Hệ thống" },
-  { to: "/account", label: "Tài khoản" },
-];
-
 type ConnectPhase = "idle" | "not-installed" | "sent" | "fallback";
 
 export function HomePage(): ReactNode {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const role = useWebAuthStore((state) => state.user?.role);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -48,6 +48,9 @@ export function HomePage(): ReactNode {
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [extensionId, setExtensionId] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(true);
+
+  // Bundled docs are vi/en objects — pick the variant matching ui_language.
+  const docsLang: DocsLang = i18n.language?.startsWith("en") ? "en" : "vi";
 
   // Version drift: the extension may hand its version via ?ext_version=
   // (same rule as the docs layout — MAJOR drift only, patch/minor never warn).
@@ -80,8 +83,8 @@ export function HomePage(): ReactNode {
   const results = useMemo(() => {
     const trimmed = query.trim();
     if (!trimmed) return null;
-    return searchArticles(DOC_ARTICLES, trimmed, "vi");
-  }, [query]);
+    return searchArticles(DOC_ARTICLES, trimmed, docsLang);
+  }, [query, docsLang]);
 
   async function onConnect(): Promise<void> {
     const access = getAccessToken();
@@ -110,20 +113,14 @@ export function HomePage(): ReactNode {
     <div className="mx-auto max-w-4xl space-y-8 p-6" data-rh-home>
       <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold">Trung tâm trợ giúp ReadHead</h1>
+          <h1 className="text-2xl font-bold">{t("web.home.title")}</h1>
           {role === "admin" ? (
             <Button variant="outline" size="sm" onClick={() => navigate("/admin")}>
-              Trang quản trị
+              {t("web.home.adminPanel")}
             </Button>
           ) : null}
         </div>
-        <nav className="flex flex-wrap gap-3 text-sm" aria-label="Điều hướng portal">
-          {NAV_LINKS.map((link) => (
-            <Link key={link.to} to={link.to} className="text-primary underline" data-rh-home-nav={link.to}>
-              {link.label}
-            </Link>
-          ))}
-        </nav>
+        <PortalNav />
       </header>
 
       {drift && !driftDismissed ? (
@@ -131,9 +128,7 @@ export function HomePage(): ReactNode {
           className="flex items-start justify-between gap-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
           role="status"
         >
-          <p>
-            Bạn đang xem tài liệu cho phiên bản cũ — một số bước có thể khác với phiên bản extension bạn đang dùng.
-          </p>
+          <p>{t("web.home.driftNotice")}</p>
           <Button
             variant="ghost"
             size="sm"
@@ -145,64 +140,58 @@ export function HomePage(): ReactNode {
               setSearchParams(next, { replace: true });
             }}
           >
-            Đã hiểu
+            {t("web.home.driftDismiss")}
           </Button>
         </div>
       ) : null}
 
       {/* FE-37 connect card (§3: nút "Kết nối extension" trên Trang chủ) */}
-      <section className="rounded-md border p-4" aria-label="Kết nối extension" data-rh-home-connect>
+      <section className="rounded-md border p-4" aria-label={t("web.home.connectTitle")} data-rh-home-connect>
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold">Kết nối với extension</h2>
-          {connectPhase === "sent" ? <Badge>Đã kết nối</Badge> : null}
+          <h2 className="text-base font-semibold">{t("web.home.connectTitle")}</h2>
+          {connectPhase === "sent" ? <Badge>{t("web.home.connectBadge")}</Badge> : null}
         </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Đã đăng nhập trên web và mới cài extension? Chuyển phiên đăng nhập sang extension mà không cần đăng nhập
-          lại. Token chỉ được gửi sau khi bạn bấm nút — không bao giờ tự động khi tải trang.
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("web.home.connectIntro")}</p>
         {connectPhase === "idle" && !detecting ? (
           <Button className="mt-3" onClick={() => void onConnect()} disabled={!extensionId} data-rh-home-connect-button="">
-            Kết nối với extension
+            {t("web.home.connectButton")}
           </Button>
         ) : null}
         {detecting && connectPhase === "idle" ? (
           <p className="mt-3 text-sm text-muted-foreground" role="status">
-            Đang tìm extension ReadHead…
+            {t("web.home.connectDetecting")}
           </p>
         ) : null}
         {connectPhase === "not-installed" ? (
           <p className="mt-3 text-sm text-muted-foreground" data-rh-home-connect-missing="">
-            Chưa phát hiện extension ReadHead.{" "}
+            {t("web.home.connectMissingPrefix")}{" "}
             <Link to="/docs/installation" className="text-primary underline">
-              Xem hướng dẫn cài đặt
+              {t("web.home.connectMissingLink")}
             </Link>
-            . Sau khi cài, quay lại đây và bấm kết nối.
+            {t("web.home.connectMissingSuffix")}
           </p>
         ) : null}
         {connectPhase === "sent" ? (
           <p className="mt-3 text-sm text-muted-foreground" role="status">
-            Extension đã nhận và xác thực phiên đăng nhập. Mở Side Panel để bắt đầu đọc.
+            {t("web.home.connectSent")}
           </p>
         ) : null}
         {connectPhase === "fallback" && fallbackUrl ? (
           <div className="mt-3" data-rh-home-connect-fallback="">
-            <p className="text-sm text-muted-foreground">
-              Không gửi được phiên trực tiếp — mở trang kết nối của extension để hoàn tất (nó tự đóng tab sau khi
-              nhận).
-            </p>
+            <p className="text-sm text-muted-foreground">{t("web.home.connectFallback")}</p>
             <Button className="mt-2" size="sm" onClick={() => window.location.assign(fallbackUrl)}>
-              Hoàn tất kết nối
+              {t("web.home.connectFallbackAction")}
             </Button>
           </div>
         ) : null}
       </section>
 
       {/* Search (full-text over the bundled docs) */}
-      <section aria-label="Tìm kiếm trợ giúp" className="space-y-3">
+      <section aria-label={t("web.home.searchAria")} className="space-y-3">
         <input
           type="search"
-          aria-label="Tìm kiếm tài liệu"
-          placeholder="Tìm hướng dẫn — ví dụ: cài đặt, BYOK, dyslexia…"
+          aria-label={t("web.home.searchLabel")}
+          placeholder={t("web.home.searchPlaceholder")}
           className="w-full rounded-md border bg-background p-3 text-sm"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -210,16 +199,16 @@ export function HomePage(): ReactNode {
         {results !== null ? (
           results.length === 0 ? (
             <p className="rounded-md border p-3 text-sm text-muted-foreground" data-rh-search-empty>
-              Không có bài nào khớp từ khóa. Thử từ khóa khác, hoặc duyệt toàn bộ danh sách bên dưới.
+              {t("web.home.searchEmpty")}
             </p>
           ) : (
             <ul className="space-y-2">
               {results.map((hit) => (
                 <li key={hit.article.id} className="rounded-md border p-3 text-sm">
                   <Link to={`/docs/${hit.article.id}`} className="font-medium text-primary underline">
-                    {hit.article.title.vi}
+                    {hit.article.title[docsLang]}
                   </Link>
-                  <p className="mt-1 text-xs text-muted-foreground">{hit.article.summary?.vi ?? ""}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{hit.article.summary?.[docsLang] ?? ""}</p>
                 </li>
               ))}
             </ul>
@@ -228,8 +217,8 @@ export function HomePage(): ReactNode {
       </section>
 
       {/* Guidance cards — bundled docs, offline-first (FE-22) */}
-      <section aria-label="Hướng dẫn sử dụng" className="space-y-3">
-        <h2 className="text-base font-semibold">Hướng dẫn tính năng &amp; cấu hình</h2>
+      <section aria-label={t("web.home.guidesAria")} className="space-y-3">
+        <h2 className="text-base font-semibold">{t("web.home.guidesTitle")}</h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {DOC_ARTICLES.map((article) => (
             <Link
@@ -238,24 +227,21 @@ export function HomePage(): ReactNode {
               className="rounded-md border p-4 text-sm transition-colors hover:bg-muted/40"
               data-rh-help-card={article.id}
             >
-              <p className="font-medium text-foreground">{article.title.vi}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{article.summary?.vi ?? ""}</p>
-              <p className="mt-2 text-xs text-primary">Xem bài viết →</p>
+              <p className="font-medium text-foreground">{article.title[docsLang]}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{article.summary?.[docsLang] ?? ""}</p>
+              <p className="mt-2 text-xs text-primary">{t("web.home.readArticle")}</p>
             </Link>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Nội dung hướng dẫn đóng gói theo bản build (hoạt động khi offline, không tải từ CDN) — phiên bản tài liệu
-          v{DOCS_VERSION}.
-        </p>
+        <p className="text-xs text-muted-foreground">{t("web.home.bundleNote", { version: DOCS_VERSION })}</p>
       </section>
 
-      <section aria-label="Quyền riêng tư" className="rounded-md border p-4 text-sm">
-        <h2 className="text-base font-semibold">Quyền riêng tư</h2>
+      <section aria-label={t("web.home.privacyTitle")} className="rounded-md border p-4 text-sm">
+        <h2 className="text-base font-semibold">{t("web.home.privacyTitle")}</h2>
         <p className="mt-1 text-muted-foreground">
-          Nội dung bạn chủ động copy ra ngoài extension nằm ngoài tầm bảo vệ của ReadHead. Xem chi tiết trong{" "}
+          {t("web.home.privacyBody")}{" "}
           <Link to="/docs/troubleshooting#doc-troubleshooting-privacy-features" className="text-primary underline">
-            tài liệu quyền riêng tư
+            {t("web.home.privacyLink")}
           </Link>
           .
         </p>

@@ -493,10 +493,12 @@ export interface DoneStepProps {
   fullName: string | null;
   /** Identity mirror failed — inline alert instead of a silent no-op click. */
   error?: string | null;
+  /** Shown with the error: re-run the portal handoff with FRESH tokens. */
+  onReconnect: () => void;
   onFinish: () => void;
 }
 
-export function DoneStep({ fullName, error, onFinish }: DoneStepProps) {
+export function DoneStep({ fullName, error, onReconnect, onFinish }: DoneStepProps) {
   return (
     <section aria-label="Thiết lập hoàn tất" data-rh-onboarding-done="">
       <h2 className="text-base font-semibold text-foreground">Sẵn sàng đọc!</h2>
@@ -505,13 +507,23 @@ export function DoneStep({ fullName, error, onFinish }: DoneStepProps) {
       </p>
 
       {error ? (
-        <p
-          role="alert"
-          data-rh-onboarding-finish-error=""
-          className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-left text-xs text-destructive"
-        >
-          {error}
-        </p>
+        <>
+          <p
+            role="alert"
+            data-rh-onboarding-finish-error=""
+            className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-left text-xs text-destructive"
+          >
+            {error}
+          </p>
+          <button
+            type="button"
+            onClick={onReconnect}
+            data-rh-onboarding-relogin=""
+            className="mt-2 inline-flex w-full items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground"
+          >
+            Đăng nhập lại qua Web Portal
+          </button>
+        </>
       ) : null}
 
       <ul className="mt-4 flex flex-col gap-2 text-left text-xs text-foreground">

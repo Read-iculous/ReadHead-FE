@@ -14,9 +14,13 @@
  *    shapes (no fabricated zero rows outside the axis). `avg_score` is a
  *    0-1 ratio, plotted as PERCENT (×100 — validation 08 BUG #6), with the
  *    `overall` block (§4.7) shown alongside when data exists.
+ *
+ * Validation 2026-12-13: every string goes through i18n (`web.quiz.*`) and
+ * the shared PortalNav (back-nav + logout) sits under the title.
  */
 import { useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Line, LineChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -25,6 +29,7 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
 import { ApiError } from "@/shared/services/apiClient";
 import { formatDateTime } from "@/shared/i18n";
+import { PortalNav } from "@/web/pages/PortalNav";
 import type { QuizStats } from "@/shared/types/analytics";
 import {
   fetchQuizDetail,
@@ -34,12 +39,6 @@ import {
 } from "@/web/services/webPortalService";
 import type { QuizDetailView, QuizHistoryRow, QuizStatusFilter } from "@/web/types/portal";
 
-const STATUSES: Array<{ value: QuizStatusFilter; label: string }> = [
-  { value: "all", label: "Tất cả" },
-  { value: "submitted", label: "Đã nộp" },
-  { value: "unsubmitted", label: "Chưa nộp" },
-];
-
 function defaultFrom(): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() - 30);
@@ -47,6 +46,7 @@ function defaultFrom(): string {
 }
 
 export function QuizPage(): ReactNode {
+  const { t } = useTranslation();
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState<QuizStatusFilter>("all");
   const [from, setFrom] = useState("");
@@ -54,6 +54,12 @@ export function QuizPage(): ReactNode {
   const [domain, setDomain] = useState("");
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+
+  const statuses: Array<{ value: QuizStatusFilter; label: string }> = [
+    { value: "all", label: t("web.quiz.filterAll") },
+    { value: "submitted", label: t("web.quiz.filterSubmitted") },
+    { value: "unsubmitted", label: t("web.quiz.filterUnsubmitted") },
+  ];
 
   // from > to → blocked client-side (§4.2 convention, §4.7 history filter).
   const rangeInvalid = Boolean(from && to && from > to);
@@ -80,7 +86,7 @@ export function QuizPage(): ReactNode {
   function applyRange(nextFrom: string, nextTo: string): void {
     setRangeError(null);
     if (nextFrom && nextTo && nextFrom > nextTo) {
-      setRangeError("Khoảng ngày không hợp lệ: \"Từ\" phải trước \"Đến\".");
+      setRangeError(t("web.quiz.invalidRange"));
       return;
     }
     setFrom(nextFrom);
@@ -90,19 +96,20 @@ export function QuizPage(): ReactNode {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6" data-rh-quiz>
-      <header>
-        <h1 className="text-2xl font-bold">Quiz</h1>
-        <p className="text-sm text-muted-foreground">
-          Bài quiz được tạo từ extension — xem lại kết quả và tiến độ tại đây.
-        </p>
+      <header className="space-y-3">
+        <div>
+          <h1 className="text-2xl font-bold">{t("web.quiz.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("web.quiz.subtitle")}</p>
+        </div>
+        <PortalNav />
       </header>
 
       <AccuracyChart stats={stats} />
 
-      <section className="space-y-3" aria-label="Lịch sử quiz">
+      <section className="space-y-3" aria-label={t("web.quiz.historyAria")}>
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-sm">
-            Từ
+            {t("web.quiz.fromLabel")}
             <input
               type="date"
               className="mt-1 block rounded-md border bg-background p-2 text-sm"
@@ -111,7 +118,7 @@ export function QuizPage(): ReactNode {
             />
           </label>
           <label className="text-sm">
-            Đến
+            {t("web.quiz.toLabel")}
             <input
               type="date"
               className="mt-1 block rounded-md border bg-background p-2 text-sm"
@@ -120,9 +127,9 @@ export function QuizPage(): ReactNode {
             />
           </label>
           <label className="text-sm">
-            Trạng thái
+            {t("web.quiz.statusLabel")}
             <select
-              aria-label="Lọc theo trạng thái"
+              aria-label={t("web.quiz.statusAria")}
               className="mt-1 block rounded-md border bg-background p-2 text-sm"
               value={status}
               onChange={(e) => {
@@ -130,7 +137,7 @@ export function QuizPage(): ReactNode {
                 setPage(1);
               }}
             >
-              {STATUSES.map((s) => (
+              {statuses.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>
@@ -138,11 +145,11 @@ export function QuizPage(): ReactNode {
             </select>
           </label>
           <label className="text-sm">
-            Domain
+            {t("web.quiz.domainLabel")}
             <input
               type="text"
-              aria-label="Lọc theo domain"
-              placeholder="ví dụ: wikipedia.org"
+              aria-label={t("web.quiz.domainAria")}
+              placeholder={t("web.quiz.domainPlaceholder")}
               className="mt-1 block rounded-md border bg-background p-2 text-sm"
               value={domain}
               onChange={(e) => {
@@ -163,7 +170,7 @@ export function QuizPage(): ReactNode {
                 setPage(1);
               }}
             >
-              Xóa lọc
+              {t("web.quiz.clearFilter")}
             </Button>
           ) : null}
         </div>
@@ -179,12 +186,9 @@ export function QuizPage(): ReactNode {
             <Skeleton className="h-14 w-full" />
           </div>
         ) : history.isError ? (
-          <ErrorBanner title="Không tải được lịch sử quiz" onDismiss={() => void history.refetch()} />
+          <ErrorBanner title={t("web.quiz.loadError")} onDismiss={() => void history.refetch()} />
         ) : (history.data?.items ?? []).length === 0 ? (
-          <EmptyState
-            title="Chưa có quiz nào"
-            description="Tạo bài quiz từ bất kỳ trang đọc nào trong extension — kết quả sẽ xuất hiện tại đây."
-          />
+          <EmptyState title={t("web.quiz.emptyTitle")} description={t("web.quiz.emptyDescription")} />
         ) : (
           <ul className="space-y-2">
             {(history.data?.items ?? []).map((row) => (
@@ -199,12 +203,12 @@ export function QuizPage(): ReactNode {
         )}
 
         {(history.data?.total_pages ?? 1) > 1 ? (
-          <nav className="flex items-center justify-center gap-3" aria-label="Phân trang">
+          <nav className="flex items-center justify-center gap-3" aria-label={t("web.quiz.paginationAria")}>
             <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-              Trước
+              {t("web.quiz.prev")}
             </Button>
             <span className="text-sm text-muted-foreground">
-              Trang {page}/{history.data?.total_pages}
+              {t("web.quiz.pageInfo", { page, total: history.data?.total_pages })}
             </span>
             <Button
               variant="outline"
@@ -212,7 +216,7 @@ export function QuizPage(): ReactNode {
               disabled={page >= (history.data?.total_pages ?? 1)}
               onClick={() => setPage((p) => p + 1)}
             >
-              Sau
+              {t("web.quiz.next")}
             </Button>
           </nav>
         ) : null}
@@ -222,6 +226,7 @@ export function QuizPage(): ReactNode {
 }
 
 function QuizRow({ row, expanded, onToggle }: { row: QuizHistoryRow; expanded: boolean; onToggle: () => void }): ReactNode {
+  const { t } = useTranslation();
   return (
     <li className="rounded-md border p-3" data-rh-quiz-row={row.id}>
       <div className="flex flex-wrap items-center gap-2">
@@ -230,12 +235,10 @@ function QuizRow({ row, expanded, onToggle }: { row: QuizHistoryRow; expanded: b
         </button>
         {row.is_submitted ? (
           row.score !== null ? (
-            <Badge>
-              {row.score}/{row.total_questions} đúng
-            </Badge>
+            <Badge>{t("web.quiz.correctOf", { score: row.score, total: row.total_questions })}</Badge>
           ) : null
         ) : (
-          <Badge variant="outline">Chưa làm</Badge>
+          <Badge variant="outline">{t("web.quiz.notTakenBadge")}</Badge>
         )}
         <span className="ml-auto text-xs text-muted-foreground">{formatDateTime(row.created_at)}</span>
       </div>
@@ -245,6 +248,7 @@ function QuizRow({ row, expanded, onToggle }: { row: QuizHistoryRow; expanded: b
 }
 
 function QuizDetail({ quizId, isSubmitted }: { quizId: string; isSubmitted: boolean }): ReactNode {
+  const { t } = useTranslation();
   const detail = useQuery({
     queryKey: ["web", "quiz-detail", quizId],
     queryFn: () => fetchQuizDetail(quizId),
@@ -259,18 +263,18 @@ function QuizDetail({ quizId, isSubmitted }: { quizId: string; isSubmitted: bool
       // empty state (never a generic error banner).
       return (
         <p className="mt-3 rounded-md bg-muted p-3 text-sm text-muted-foreground" data-rh-quiz-unavailable>
-          Bài quiz này không còn khả dụng.
+          {t("web.quiz.unavailable")}
         </p>
       );
     }
     if (error instanceof ApiError && error.status === 400 && error.code === "QUIZ_ALREADY_SUBMITTED") {
       // Marked review exists server-side even though the row metadata was
       // stale — surface the review, not an error.
-      return <p className="mt-3 text-sm text-muted-foreground">Bài này đã nộp trước đó.</p>;
+      return <p className="mt-3 text-sm text-muted-foreground">{t("web.quiz.alreadySubmitted")}</p>;
     }
     return (
       <div className="mt-3">
-        <ErrorBanner title="Không tải được bài quiz" onDismiss={() => void detail.refetch()} />
+        <ErrorBanner title={t("web.quiz.loadQuizError")} onDismiss={() => void detail.refetch()} />
       </div>
     );
   }
@@ -279,7 +283,7 @@ function QuizDetail({ quizId, isSubmitted }: { quizId: string; isSubmitted: bool
   if (!data.is_submitted && !isSubmitted) {
     return (
       <p className="mt-3 rounded-md bg-muted p-3 text-sm text-muted-foreground" data-rh-quiz-not-taken>
-        Bạn chưa làm bài này — không xem trước đáp án. Tạo bài mới từ trang trong extension nếu muốn luyện lại.
+        {t("web.quiz.notTaken")}
       </p>
     );
   }
@@ -294,7 +298,7 @@ function QuizDetail({ quizId, isSubmitted }: { quizId: string; isSubmitted: bool
               {index + 1}. {question.question_text}
               {graded ? (
                 <Badge variant={question.is_correct ? "default" : "outline"} className="ml-2">
-                  {question.is_correct ? "Đúng" : "Sai"}
+                  {question.is_correct ? t("web.quiz.correct") : t("web.quiz.incorrect")}
                 </Badge>
               ) : null}
             </p>
@@ -328,8 +332,8 @@ function QuizDetail({ quizId, isSubmitted }: { quizId: string; isSubmitted: bool
       })}
       {data.is_submitted && data.score !== null && data.total !== null ? (
         <li className="text-sm font-medium" data-rh-quiz-score>
-          Kết quả: {data.score}/{data.total} câu đúng
-          {data.submitted_at ? ` — nộp lúc ${formatDateTime(data.submitted_at)}` : ""}
+          {t("web.quiz.scoreLine", { score: data.score, total: data.total })}
+          {data.submitted_at ? ` — ${t("web.quiz.submittedAt", { time: formatDateTime(data.submitted_at) })}` : ""}
         </li>
       ) : null}
     </ol>
@@ -341,6 +345,7 @@ function AccuracyChart({
 }: {
   stats: { isLoading: boolean; isError: boolean; data?: QuizStats; refetch: () => void };
 }): ReactNode {
+  const { t } = useTranslation();
   // BE avg_score is a 0-1 ratio — the chart plots PERCENT (×100) so the
   // [0,100] axis is honest (validation 08 BUG #6: before the fix a 100%-
   // correct day sat near the bottom of the chart). No fabricated zero rows:
@@ -352,17 +357,17 @@ function AccuracyChart({
   const overall = stats.data?.overall;
 
   return (
-    <section className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ độ chính xác quiz">
-      <h2 className="text-sm font-semibold text-foreground">Độ chính xác theo ngày</h2>
+    <section className="rounded-lg border border-border bg-card p-4" aria-label={t("web.quiz.chartAria")}>
+      <h2 className="text-sm font-semibold text-foreground">{t("web.quiz.chartTitle")}</h2>
       {stats.isLoading ? (
         <Skeleton className="mt-3 h-40" />
       ) : stats.isError ? (
         <div className="mt-3">
-          <ErrorBanner title="Không tải được thống kê quiz" onDismiss={() => stats.refetch()} />
+          <ErrorBanner title={t("web.quiz.statsError")} onDismiss={() => stats.refetch()} />
         </div>
       ) : days.length === 0 ? (
         <p className="mt-6 text-sm text-muted-foreground" data-rh-quiz-stats-empty>
-          Chưa có dữ liệu quiz.
+          {t("web.quiz.statsEmpty")}
         </p>
       ) : (
         <>
@@ -370,8 +375,10 @@ function AccuracyChart({
               get the empty state above, never a fabricated 0%. */}
           {overall ? (
             <p className="mt-1 text-xs text-muted-foreground" data-rh-quiz-overall>
-              Độ chính xác trung bình: {Math.round(overall.avg_score * 100)}% ·{" "}
-              {overall.total_submitted} bài đã nộp
+              {t("web.quiz.overall", {
+                percent: Math.round(overall.avg_score * 100),
+                count: overall.total_submitted,
+              })}
             </p>
           ) : null}
           <div className="mt-3 h-40">
@@ -384,7 +391,7 @@ function AccuracyChart({
                 <Line
                   type="monotone"
                   dataKey="accuracy"
-                  name="Độ chính xác"
+                  name={t("web.quiz.accuracySeries")}
                   stroke="var(--primary)"
                   dot={false}
                 />

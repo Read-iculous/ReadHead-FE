@@ -7,9 +7,14 @@
  * reporting, and a message viewer that opens at the NEWEST page and prepends
  * older pages on demand ("load older", validation 08 BUG #10) — never one
  * giant fetch. History responses carry NO citation array, so none is rendered.
+ *
+ * Validation 2026-12-13: every string goes through i18n
+ * (`web.conversations.*`) and the shared PortalNav (back-nav + logout) sits
+ * under the title.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
@@ -19,6 +24,7 @@ import { Skeleton } from "@/shared/components/feedback/skeleton";
 import { toast } from "@/shared/components/ui/use-toast";
 import { ApiError } from "@/shared/services/apiClient";
 import { formatDateTime } from "@/shared/i18n";
+import { PortalNav } from "@/web/pages/PortalNav";
 import {
   deleteAllConversations,
   deleteConversation,
@@ -33,6 +39,7 @@ function formatWhen(iso: string): string {
 }
 
 export function ConversationsPage(): ReactNode {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
@@ -58,11 +65,11 @@ export function ConversationsPage(): ReactNode {
     onSuccess: () => {
       setRenaming(null);
       invalidate();
-      toast({ title: "Đã đổi tên hội thoại" });
+      toast({ title: t("web.conversations.renamed") });
     },
     onError: (error) =>
       toast({
-        title: "Không đổi được tên",
+        title: t("web.conversations.renameFailed"),
         description: error instanceof ApiError ? error.code : undefined,
         variant: "destructive",
       }),
@@ -73,16 +80,20 @@ export function ConversationsPage(): ReactNode {
     onSuccess: () => {
       if (openId) setOpenId(null);
       invalidate();
-      toast({ title: "Đã xóa hội thoại" });
+      toast({ title: t("web.conversations.deleted") });
     },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 409 && error.code === "CONVERSATION_BUSY") {
         // ADR-09: the conversation is streaming — ask the user to wait; the
         // UI NEVER auto-retries a failed request.
-        toast({ title: "Hội thoại đang stream", description: "Chờ stream kết thúc rồi xóa lại.", variant: "destructive" });
+        toast({
+          title: t("web.conversations.busyTitle"),
+          description: t("web.conversations.busyDescription"),
+          variant: "destructive",
+        });
         return;
       }
-      toast({ title: "Không xóa được hội thoại", variant: "destructive" });
+      toast({ title: t("web.conversations.deleteFailed"), variant: "destructive" });
     },
   });
 
@@ -93,14 +104,14 @@ export function ConversationsPage(): ReactNode {
       setOpenId(null);
       invalidate();
       toast({
-        title: `Đã xóa ${result.deleted_count} hội thoại`,
+        title: t("web.conversations.wipeDone", { count: result.deleted_count }),
         description:
           result.skipped_streaming > 0
-            ? `${result.skipped_streaming} hội thoại vẫn đang stream nên chưa bị xóa.`
+            ? t("web.conversations.wipeSkipped", { count: result.skipped_streaming })
             : undefined,
       });
     },
-    onError: () => toast({ title: "Không xóa được hội thoại", variant: "destructive" }),
+    onError: () => toast({ title: t("web.conversations.deleteFailed"), variant: "destructive" }),
   });
 
   function submitSearch(event: FormEvent): void {
@@ -115,31 +126,34 @@ export function ConversationsPage(): ReactNode {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-6" data-rh-conversations>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Hội thoại</h1>
-          <p className="text-sm text-muted-foreground">Lịch sử chat đồng bộ từ extension trên mọi thiết bị.</p>
-          {/* Full PageData counters (§4.6, F03-C1): total alongside page x/y. */}
-          <p className="text-sm text-muted-foreground" data-rh-conv-total>
-            {list.data ? `${total} hội thoại` : "Đang tải…"}
-          </p>
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold">{t("web.conversations.title")}</h1>
+            <p className="text-sm text-muted-foreground">{t("web.conversations.subtitle")}</p>
+            {/* Full PageData counters (§4.6, F03-C1): total alongside page x/y. */}
+            <p className="text-sm text-muted-foreground" data-rh-conv-total>
+              {list.data ? t("web.conversations.totalCount", { count: total }) : t("web.conversations.loading")}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setConfirmWipe(true)} disabled={total === 0}>
+            {t("web.conversations.wipeButton")}
+          </Button>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setConfirmWipe(true)} disabled={total === 0}>
-          Xóa tất cả hội thoại
-        </Button>
+        <PortalNav />
       </header>
 
       <form className="flex gap-2" onSubmit={submitSearch}>
         <input
           type="search"
-          aria-label="Tìm kiếm hội thoại"
-          placeholder="Tìm theo tiêu đề…"
+          aria-label={t("web.conversations.searchAria")}
+          placeholder={t("web.conversations.searchPlaceholder")}
           className="w-full rounded-md border bg-background p-2 text-sm"
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
         />
         <Button type="submit" variant="outline">
-          Tìm
+          {t("web.conversations.searchAction")}
         </Button>
         {search ? (
           <Button
@@ -151,7 +165,7 @@ export function ConversationsPage(): ReactNode {
               setPage(1);
             }}
           >
-            Xóa lọc
+            {t("web.conversations.clearFilter")}
           </Button>
         ) : null}
       </form>
@@ -164,17 +178,17 @@ export function ConversationsPage(): ReactNode {
         </div>
       ) : list.isError ? (
         <ErrorBanner
-          title="Không tải được hội thoại"
-          description="Kiểm tra kết nối rồi thử lại."
+          title={t("web.conversations.loadError")}
+          description={t("web.conversations.loadErrorHint")}
           onDismiss={() => void list.refetch()}
         />
       ) : rows.length === 0 ? (
         <EmptyState
-          title={search ? "Không có hội thoại nào khớp" : "Chưa có hội thoại nào"}
+          title={search ? t("web.conversations.emptySearchTitle") : t("web.conversations.emptyTitle")}
           description={
             search
-              ? "Thử từ khóa khác, hoặc xóa bộ lọc để xem toàn bộ danh sách."
-              : "Bắt đầu chat từ extension trên bất kỳ trang đọc nào — hội thoại sẽ xuất hiện tại đây."
+              ? t("web.conversations.emptySearchDescription")
+              : t("web.conversations.emptyDescription")
           }
           action={
             search ? (
@@ -186,7 +200,7 @@ export function ConversationsPage(): ReactNode {
                   setPage(1);
                 }}
               >
-                Xóa bộ lọc
+                {t("web.conversations.clearFilters")}
               </Button>
             ) : undefined
           }
@@ -215,12 +229,12 @@ export function ConversationsPage(): ReactNode {
                     setRenameTitle(conversation.title);
                   }}
                 >
-                  Đổi tên
+                  {t("web.conversations.rename")}
                 </Button>
                 {conversation.page_url ? (
                   <Button variant="ghost" size="sm" asChild>
                     <a href={conversation.page_url} target="_blank" rel="noreferrer">
-                      Mở trang gốc
+                      {t("web.conversations.openOriginal")}
                     </a>
                   </Button>
                 ) : null}
@@ -231,7 +245,7 @@ export function ConversationsPage(): ReactNode {
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(conversation.id)}
                 >
-                  Xóa
+                  {t("web.conversations.delete")}
                 </Button>
               </div>
               {openId === conversation.id ? <ConversationMessages conversationId={conversation.id} /> : null}
@@ -241,15 +255,15 @@ export function ConversationsPage(): ReactNode {
       )}
 
       {totalPages > 1 ? (
-        <nav className="flex items-center justify-center gap-3" aria-label="Phân trang">
+        <nav className="flex items-center justify-center gap-3" aria-label={t("web.conversations.paginationAria")}>
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-            Trước
+            {t("web.conversations.prev")}
           </Button>
           <span className="text-sm text-muted-foreground">
-            Trang {page}/{totalPages}
+            {t("web.conversations.pageInfo", { page, total: totalPages })}
           </span>
           <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
-            Sau
+            {t("web.conversations.next")}
           </Button>
         </nav>
       ) : null}
@@ -258,7 +272,7 @@ export function ConversationsPage(): ReactNode {
       <Dialog open={renaming !== null} onOpenChange={(open) => !open && setRenaming(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Đổi tên hội thoại</DialogTitle>
+            <DialogTitle>{t("web.conversations.renameDialogTitle")}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(event) => {
@@ -270,7 +284,7 @@ export function ConversationsPage(): ReactNode {
           >
             <input
               type="text"
-              aria-label="Tiêu đề hội thoại"
+              aria-label={t("web.conversations.renameAria")}
               className="w-full rounded-md border bg-background p-2 text-sm"
               value={renameTitle}
               maxLength={255}
@@ -279,10 +293,10 @@ export function ConversationsPage(): ReactNode {
             />
             <DialogFooter className="mt-4">
               <Button type="button" variant="outline" onClick={() => setRenaming(null)}>
-                Hủy
+                {t("web.conversations.cancel")}
               </Button>
               <Button type="submit" disabled={!renameTitle.trim() || rename.isPending}>
-                Lưu
+                {t("web.conversations.save")}
               </Button>
             </DialogFooter>
           </form>
@@ -293,18 +307,15 @@ export function ConversationsPage(): ReactNode {
       <Dialog open={confirmWipe} onOpenChange={setConfirmWipe}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Xóa tất cả hội thoại?</DialogTitle>
+            <DialogTitle>{t("web.conversations.wipeDialogTitle")}</DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            Thao tác này xóa vĩnh viễn tất cả hội thoại trên mọi thiết bị của bạn. Lịch sử đọc không bị ảnh hưởng. Dữ
-            liệu đã xóa có thể còn trong bản backup mã hóa trong thời gian lưu trữ giới hạn.
-          </p>
+          <p className="text-sm text-muted-foreground">{t("web.conversations.wipeBody")}</p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmWipe(false)}>
-              Hủy
+              {t("web.conversations.cancel")}
             </Button>
             <Button variant="destructive" disabled={wipe.isPending} onClick={() => wipe.mutate()}>
-              Xóa tất cả
+              {t("web.conversations.wipeConfirm")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -321,6 +332,7 @@ export function ConversationsPage(): ReactNode {
  * browser's native scroll anchoring keeps the viewport stable.
  */
 function ConversationMessages({ conversationId }: { conversationId: string }): ReactNode {
+  const { t } = useTranslation();
   const newest = useQuery({
     queryKey: ["web", "conversation-messages", conversationId],
     queryFn: () => fetchConversationMessages(conversationId, { page: 1, order: "desc" }),
@@ -353,7 +365,7 @@ function ConversationMessages({ conversationId }: { conversationId: string }): R
   if (newest.isError)
     return (
       <div className="mt-3">
-        <ErrorBanner title="Không tải được tin nhắn" onDismiss={() => void newest.refetch()} />
+        <ErrorBanner title={t("web.conversations.loadMessagesError")} onDismiss={() => void newest.refetch()} />
       </div>
     );
 
@@ -368,20 +380,20 @@ function ConversationMessages({ conversationId }: { conversationId: string }): R
     <div className="mt-3 space-y-2 rounded-md bg-muted/40 p-3" data-rh-messages>
       {hasOlder ? (
         <Button variant="ghost" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>
-          Xem tin nhắn cũ hơn
+          {t("web.conversations.loadOlder")}
         </Button>
       ) : null}
       {olderError ? (
         <p role="alert" className="text-xs text-destructive">
-          Không tải được tin nhắn cũ hơn — thử lại.
+          {t("web.conversations.loadOlderError")}
         </p>
       ) : null}
       {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Hội thoại trống.</p>
+        <p className="text-sm text-muted-foreground">{t("web.conversations.emptyMessages")}</p>
       ) : (
         items.map((message) => (
           <div key={message.id} className="text-sm">
-            <span className="font-medium">{message.sender_role === "assistant" ? "ReadHead" : "Bạn"}</span>
+            <span className="font-medium">{message.sender_role === "assistant" ? "ReadHead" : t("web.conversations.you")}</span>
             <span className="ml-2 text-xs text-muted-foreground">{formatWhen(message.created_at)}</span>
             <p className="whitespace-pre-wrap">{message.content}</p>
           </div>

@@ -25,6 +25,9 @@ vi.mock("@/web/auth/tokenStore", () => ({ getAccessToken: mocks.getAccessToken, 
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { DOC_ARTICLES } from "@/web/docs/articles";
 import { HomePage } from "@/web/pages/home/HomePage";
+// Initialize the shared i18n instance (default vi) — HomePage now routes all
+// copy through `web.home.*` keys (validation 2026-12-13).
+import "@/shared/i18n";
 
 afterEach(cleanup);
 

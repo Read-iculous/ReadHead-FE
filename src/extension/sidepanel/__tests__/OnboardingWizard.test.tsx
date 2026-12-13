@@ -440,10 +440,17 @@ describe("Done step — the ONLY writer of onboarding_completed", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Bắt đầu đọc" }));
     // apiMock is dead (mockReset → undefined) → refresh+verify throws → the
-    // wizard must show WHY instead of silently looping.
+    // wizard must show WHY instead of silently looping, and offer the
+    // re-handoff path (a fresh portal handoff carries fresh tokens).
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
     expect(onComplete).not.toHaveBeenCalled();
     expect((await readOnboardingState()).onboarding_completed).toBe(false);
+
+    // Re-login escapes the dead-end: back to the auth step, where the
+    // portal handoff listener takes over again.
+    fireEvent.click(screen.getByRole("button", { name: "Đăng nhập lại qua Web Portal" }));
+    expect(await screen.findByText("Đăng nhập ReadHead")).toBeTruthy();
+    expect((await readOnboardingState()).step).toBe("auth");
   });
 
   it("shows the summary with the profile name and the BYOK portal pointer", async () => {
