@@ -139,10 +139,27 @@ function extensionActive(): boolean {
 /** Apply the combined master+domain state to every live surface. */
 function applyActiveState(): void {
   if (extensionActive()) {
-    void syncAccessibility(true);
-    ensureDwellTracker();
-    highlightFeature?.reactivate(); // FE-19: re-apply marks + resume observer
-    if (surfacesBooted && !chatBubble) void mountChatBubble(); // FE-34 re-attach
+    // FE-41 re-attach — every step is isolated: one failing surface must
+    // never block the others (the bubble re-mount used to be the LAST
+    // statement, so a throw above it silently skipped the revive).
+    try {
+      void syncAccessibility(true);
+    } catch (error) {
+      console.debug("[ReadHead] typography re-attach failed", error);
+    }
+    try {
+      ensureDwellTracker();
+    } catch (error) {
+      console.debug("[ReadHead] dwell tracker re-attach failed", error);
+    }
+    try {
+      highlightFeature?.reactivate(); // FE-19: re-apply marks + resume observer
+    } catch (error) {
+      console.debug("[ReadHead] highlight re-attach failed", error);
+    }
+    // FE-34 re-attach: also revive a CLOSED-but-non-null controller — after
+    // a master OFF→ON cycle a stale pointer must never suppress the mount.
+    if (surfacesBooted && (!chatBubble || !chatBubble.isMounted())) void mountChatBubble();
     return;
   }
   // OFF / blocked — in-page teardown, synchronous, no BE dependency.
@@ -204,10 +221,22 @@ async function reevaluateDomainGate(): Promise<void> {
 /** Boot-time read + live subscription (popup toggles apply instantly). */
 function startMasterGate(): void {
   void getMasterEnabled().then((value) => {
-    if (!value) applyActiveState(); // initial state may already be OFF
+    // BUG (owner validation 2026-12-13): the resolved value was never
+    // assigned, so a page loaded while OFF ran applyActiveState() with the
+    // default `true` — the ACTIVE branch mounted every surface while the
+    // switch said OFF (spec: pristine page), and the redundant call raced
+    // bootSurfaces' in-flight bubble mount (orphaned controllers).
+    masterEnabled = value;
+    if (!value) applyActiveState();
   });
   subscribeMasterEnabled((enabled) => {
     masterEnabled = enabled;
+    if (enabled && !surfacesBooted && !domainBlocked) {
+      // The frame booted inert (deferred boot) — turning ON revives the
+      // full stack WITHOUT a reload (mirrors reevaluateDomainGate).
+      bootSurfaces();
+      return;
+    }
     applyActiveState();
   });
 }
@@ -612,13 +641,43 @@ async function openSidePanel(): Promise<void> {
  */
 let chatBubble: ChatBubbleController | null = null;
 
+/**
+ * In-flight bubble mount — SINGLE-FLIGHT. bootSurfaces and the master-gate
+ * re-attach can both request a mount while `resolveTabId()` is still
+ * awaiting the (cold) service worker; two concurrent mounts orphan one
+ * controller and corrupt the `chatBubble` pointer (owner validation
+ * 2026-12-13: OFF → reload → ON left the bubble permanently dead).
+ */
+let bubbleMount: Promise<void> | null = null;
+
 /** Mount the bubble (if this frame may host it) and restore its state. */
 async function mountChatBubble(): Promise<void> {
   if (window.top !== window.self) return; // iframes never host the bubble
   const url = chatSurfaceUrl();
   if (!url) return; // non-extension context / web-accessible resource missing
-  const tabId = await resolveTabId();
-  chatBubble = await restoreChatBubbleSurface({ shadow: attachOverlay().shadow, tabId, url });
+  if (bubbleMount) return bubbleMount;
+  bubbleMount = (async () => {
+    try {
+      const tabId = await resolveTabId();
+      const controller = await restoreChatBubbleSurface({
+        shadow: attachOverlay().shadow,
+        tabId,
+        url,
+      });
+      chatBubble = controller;
+      // The master switch may have flipped OFF while the mount was in
+      // flight — never let a late mount surface while the extension is off.
+      if (controller && !extensionActive()) {
+        controller.close();
+        chatBubble = null;
+      }
+    } catch (error) {
+      console.debug("[ReadHead] chat bubble mount failed", error);
+    }
+  })().finally(() => {
+    bubbleMount = null;
+  });
+  return bubbleMount;
 }
 
 /**
@@ -964,8 +1023,15 @@ function toPageContent(article: ExtractedArticle) {
   };
 }
 
+function bootContentScript(): void {
+  // A rejected init used to vanish as an unhandled rejection — the page
+  // stayed dead with zero signal (no surfaces, no gate subscription, and a
+  // later popup ON toggle had nothing to revive). Surface the failure.
+  init().catch((error) => console.warn("[ReadHead] content boot failed", error));
+}
+
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => void init(), { once: true });
+  document.addEventListener("DOMContentLoaded", bootContentScript, { once: true });
 } else {
-  void init();
+  bootContentScript();
 }
