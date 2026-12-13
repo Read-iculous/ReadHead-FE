@@ -100,6 +100,27 @@ describe("PreferencesPage (FE-38 §4.4)", () => {
     expect(window.localStorage.getItem("rh.theme")).toBe("dark");
   });
 
+  it("PATCHes ui_theme with the version when switching theme (BE-37, F16-C2)", async () => {
+    service.patchMySettings.mockResolvedValue(settingsRecord({ ui_theme: "dark", version: 4 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Tối" }));
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ ui_theme: "dark", version: 3 }),
+      ),
+    );
+  });
+
+  it("adopts ui_theme saved on another device when the page loads (machine B)", async () => {
+    service.fetchMySettings.mockResolvedValue(settingsRecord({ ui_theme: "dark" }));
+    renderPage();
+    await waitFor(() =>
+      expect(document.documentElement.getAttribute("data-theme")).toBe("dark"),
+    );
+    expect(window.localStorage.getItem("rh.theme")).toBe("dark");
+  });
+
   it("PATCHes ui_language with the version and applies it to i18next immediately", async () => {
     service.patchMySettings.mockResolvedValue(settingsRecord({ ui_language: "en", version: 4 }));
     const user = userEvent.setup();

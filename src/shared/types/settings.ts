@@ -65,6 +65,12 @@ export interface Settings {
   default_model: string;
   target_language: TargetLanguage;
   ui_language: UiLanguage;
+  /**
+   * BE-37 (F16-C2): UI theme for the web portal + extension surfaces.
+   * Optional so records from BE versions before BE-37 (and the pre-sync
+   * local cache) fall back to the device's localStorage choice.
+   */
+  ui_theme?: "light" | "dark";
   explanation_level: ExplanationLevel;
   accessibility_profile: AccessibilityProfile;
   proactive_assistance_enabled: boolean;

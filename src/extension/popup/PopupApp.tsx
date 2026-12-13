@@ -7,6 +7,7 @@ import {
   subscribeMasterEnabled,
 } from "@/shared/services/masterSwitch";
 import { portalUrl } from "@/shared/services/config";
+import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 
 /**
  * Extension Action Popup — Spec v2 §2 / FE-41 (replaces the FE-15 popup
@@ -26,6 +27,10 @@ export function PopupApp() {
   const [enabled, setEnabled] = useState(true);
 
   useEffect(() => {
+    // F16-C2 (BE-37): the popup is an extension surface too — hydrate the
+    // settings store (cache-first) so SettingsThemeSync can follow the
+    // account `ui_theme`. No extra UI; the popup stays two components.
+    void useSettingsStore.getState().hydrate().catch(() => undefined);
     let cancelled = false;
     void getMasterEnabled().then((value) => {
       if (cancelled) return;

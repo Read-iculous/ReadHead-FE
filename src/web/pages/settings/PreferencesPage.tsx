@@ -8,7 +8,7 @@
  *    i18next instance immediately (reactive runtime switch — NOT the
  *    translation language, which is separate).
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
@@ -32,6 +32,45 @@ export function PreferencesPage(): ReactNode {
   const settingsQuery = useQuery({ queryKey: ["web", "settings"], queryFn: fetchMySettings });
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+
+  // BE-37 (F16-C2): theme persists to the account (ui_theme) with the same
+  // version discipline as every settings field, on top of the instant local
+  // apply from setTheme (localStorage). No settings record yet (query still
+  // loading or signed out) → device-local choice only.
+  const themeMutation = useMutation({
+    mutationFn: async (next: RhTheme) => {
+      const current = queryClient.getQueryData<Settings>(["web", "settings"]);
+      if (!current) return null;
+      return patchMySettings({ ui_theme: next, version: current.version } as SettingsPatch);
+    },
+    onSuccess: async (settings) => {
+      if (!settings) return;
+      queryClient.setQueryData(["web", "settings"], settings);
+      try {
+        await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
+      } catch {
+        /* cache best-effort */
+      }
+    },
+    onError: (mutationError) => {
+      if (mutationError instanceof ApiError && mutationError.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ["web", "settings"] });
+        setError("Cài đặt đã đổi trên thiết bị khác — tải lại rồi chọn lại giao diện.");
+        return;
+      }
+      setError("Không đổi được giao diện.");
+    },
+  });
+
+  // BE-37 (F16-C2): another device saved a theme → adopt it when this page
+  // loads (machine B picks up machine A's choice on next /preferences visit).
+  const beTheme = settingsQuery.data?.ui_theme;
+  useEffect(() => {
+    if ((beTheme === "light" || beTheme === "dark") && beTheme !== theme) {
+      setTheme(beTheme);
+    }
+  }, [beTheme, theme, setTheme]);
+
 
   const languageMutation = useMutation({
     mutationFn: async (next: UiLanguage) => {
@@ -88,7 +127,10 @@ export function PreferencesPage(): ReactNode {
               key={option}
               variant={theme === option ? "default" : "outline"}
               size="sm"
-              onClick={() => setTheme(option)}
+              onClick={() => {
+              setTheme(option); // instant local apply (FE-02 tokens)
+              themeMutation.mutate(option); // BE-37 account sync
+            }}
             >
               {option === "light" ? "Sáng" : "Tối"}
             </Button>

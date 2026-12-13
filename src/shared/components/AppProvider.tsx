@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/shared/components/ui/tooltip";
 import { Toaster } from "@/shared/components/ui/toast";
 import { TelemetryErrorBoundary } from "@/shared/components/TelemetryErrorBoundary";
 import { ThemeProvider } from "@/shared/theme/ThemeProvider";
+import { SettingsThemeSync } from "@/shared/components/SettingsThemeSync";
 import { I18nBridge } from "@/shared/i18n/I18nBridge";
 import { initTelemetryPrivacyGate } from "@/shared/services/errorTelemetry";
 
@@ -41,6 +42,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <I18nBridge />
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
+          <SettingsThemeSync />
           <TelemetryErrorBoundary>
             <TooltipProvider>{children}</TooltipProvider>
           </TelemetryErrorBoundary>
