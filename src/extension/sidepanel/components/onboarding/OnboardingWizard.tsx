@@ -69,8 +69,23 @@ export function nextStep(step: OnboardingStep): OnboardingStep {
  * Mirror the JWT handoff into the identity store — every surface gate keys
  * on `isAuthenticated`. A live handoff carries the verified user id; the
  * resume/heal path re-resolves it via `POST /auth/refresh` + verify.
+ *
+ * BUG (owner validation 2026-12-13): the early `isAuthenticated` return let
+ * a STALE mirrored identity (an earlier account — the owner validated with
+ * throwaway test users) shadow a FRESH handoff. The extension kept sending
+ * `X-User-ID` of the OLD user, so `GET /api-keys` came back empty ("Chưa có
+ * key nào") even though the real account owned an active Gemini key. A live
+ * handoff user id is server truth and ALWAYS wins over the local mirror.
  */
-async function ensureJwtIdentity(userId?: string | null): Promise<boolean> {
+export async function ensureJwtIdentity(userId?: string | null): Promise<boolean> {
+  if (userId && userId !== useAuthStore.getState().identity?.userId) {
+    try {
+      await useAuthStore.getState().setIdentity({ userId });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   if (useAuthStore.getState().isAuthenticated) return true;
   try {
     const id = userId ?? (await verifySession(await refreshAccessToken())).id;
@@ -174,9 +189,11 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
   // "Kết nối với extension" on the portal again after a dead session) heals
   // the identity mirror in place — "Bắt đầu đọc" then works without leaving
   // the Done step. Mutually exclusive with AuthStep's listener (auth step).
+  // No isAuthenticated guard: a handoff must also RE-MIRROR when the panel
+  // holds a stale identity of a previous account (ensureJwtIdentity itself
+  // no-ops for a same-user handoff).
   useEffect(() => {
     if (state?.step !== "done") return undefined;
-    if (useAuthStore.getState().isAuthenticated) return undefined;
     if (!isExtension()) return undefined;
     return onExtensionMessage((message) => {
       if (message.type === "AUTH_HANDOFF_COMPLETED") {

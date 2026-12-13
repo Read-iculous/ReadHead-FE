@@ -10,7 +10,7 @@
  * Portal /settings. Custom (OpenAI-compatible) keys are a portal-managed
  * surface (FE-25/FE-18) and intentionally not selectable here.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import type { Provider } from "@/shared/types/api";
 import type { ApiKeyMeta } from "@/shared/types/settings";
@@ -46,9 +46,18 @@ const PROVIDER_LABEL: Record<string, string> = {
 
 export function ModelSelector() {
   const authed = useAuthStore((state) => state.isAuthenticated);
+  // A re-handoff re-mirrors the identity (account switch) — the key list
+  // MUST reload for the new account, otherwise the dropdown keeps showing
+  // the previous account's (possibly empty) keys.
+  const identityUserId = useAuthStore((state) => state.identity?.userId ?? null);
   const { provider, model, setModel, hydrate } = useActiveModelStore();
   const [options, setOptions] = useState<ModelOption[] | null>(null); // null = loading
   const [failed, setFailed] = useState(false);
+  // Mirror for the poll gate — avoids a stale closure inside the interval.
+  const staleRef = useRef(true);
+  useEffect(() => {
+    staleRef.current = options === null || options.length === 0 || failed;
+  }, [options, failed]);
 
   useEffect(() => {
     void hydrate();
@@ -57,7 +66,7 @@ export function ModelSelector() {
   useEffect(() => {
     if (!authed) return;
     let cancelled = false;
-    (async () => {
+    const load = async (): Promise<void> => {
       try {
         const keys = await api<ApiKeyMeta[]>("/api-keys");
         if (!cancelled) {
@@ -67,11 +76,31 @@ export function ModelSelector() {
       } catch {
         if (!cancelled) setFailed(true); // BE down — selector degrades, never crashes
       }
-    })();
+    };
+    void load();
+    // BUG (owner validation 2026-12-13): this list was fetched EXACTLY once
+    // per mount — a key added on the portal while the panel stayed open (the
+    // side panel / chat bubble persist for the whole browsing session) never
+    // appeared: the dropdown stayed frozen at "Chưa có key nào". Refetch when
+    // the mirrored identity changes (re-handoff account switch), when the
+    // panel becomes visible/focused again (portal used in another tab), and —
+    // only while the list is empty or failed — on a poll (the portal may sit
+    // in ANOTHER WINDOW, so no visibilitychange fires on the panel).
+    const poll = window.setInterval(() => {
+      if (!cancelled && staleRef.current) void load();
+    }, 20_000);
+    const onVisible = (): void => {
+      if (!cancelled && document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     return () => {
       cancelled = true;
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     };
-  }, [authed]);
+  }, [authed, identityUserId]);
 
   const selected = useMemo(
     () =>

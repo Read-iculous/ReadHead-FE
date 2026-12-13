@@ -125,4 +125,63 @@ describe("ModelSelector (FE-11)", () => {
       warn.mockRestore();
     }
   });
+
+  it("refetches when the mirrored identity changes (re-handoff account switch)", async () => {
+    // Regression (owner validation 2026-12-13): the list was fetched exactly
+    // once per mount — after a re-handoff re-mirrored a DIFFERENT account the
+    // dropdown kept showing the previous account's (empty) key list.
+    apiMock.mockResolvedValue([] as never); // both fetches succeed
+    render(<ModelSelector />);
+    await act(flush);
+    expect(apiMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      useAuthStore.setState({
+        identity: { userId: "user-b" },
+        isAuthenticated: true,
+      });
+    });
+    await act(flush);
+    expect(apiMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("refetches on visibilitychange while empty (key added on the portal)", async () => {
+    // Regression (owner validation 2026-12-13): a key added while the panel
+    // stayed open never appeared — "Chưa có key nào" was frozen.
+    apiMock.mockResolvedValueOnce([] as never); // first fetch: no keys yet
+    render(<ModelSelector />);
+    await act(flush);
+    const empty = screen.getByLabelText("Chọn model AI") as HTMLSelectElement;
+    expect(empty.disabled).toBe(true);
+    expect(empty.options[0].text).toBe("Chưa có key nào");
+
+    apiMock.mockResolvedValueOnce([keyMeta("gemini", true)] as never);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(flush);
+    const select = screen.getByLabelText("Chọn model AI") as HTMLSelectElement;
+    expect(select.disabled).toBe(false);
+    expect(select.options[0].text).toContain("gemini-3.5-flash-lite");
+  });
+
+  it("refetches on visibilitychange even when populated (key deleted on the portal)", async () => {
+    apiMock.mockResolvedValueOnce([keyMeta("gemini", true)] as never);
+    render(<ModelSelector />);
+    await act(flush);
+    expect((screen.getByLabelText("Chọn model AI") as HTMLSelectElement).disabled).toBe(false);
+    expect(apiMock).toHaveBeenCalledTimes(1);
+
+    // The key was DELETED on the portal while the panel stayed open — a
+    // stale-only gate would never notice; visibility always reloads.
+    apiMock.mockResolvedValueOnce([] as never);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(flush);
+    const select = screen.getByLabelText("Chọn model AI") as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+    expect(select.options[0].text).toBe("Chưa có key nào");
+    expect(apiMock).toHaveBeenCalledTimes(2);
+  });
 });

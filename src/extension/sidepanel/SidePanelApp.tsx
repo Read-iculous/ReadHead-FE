@@ -43,7 +43,11 @@ import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { markOnboardingCompleted, readOnboardingState } from "@/shared/services/onboardingState";
-import { OnboardingWizard } from "@/extension/sidepanel/components/onboarding/OnboardingWizard";
+import { isExtension } from "@/shared/services/config";
+import {
+  OnboardingWizard,
+  ensureJwtIdentity,
+} from "@/extension/sidepanel/components/onboarding/OnboardingWizard";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 import { useChatStore, CHAT_KEY_PREFIX } from "@/shared/stores/useChatStore";
 import { currentIdentity } from "@/shared/services/identity";
@@ -205,6 +209,25 @@ export function SidePanelApp() {
       cancelled = true;
       unsubscribe();
     };
+  }, []);
+
+  // FE-37 handoff heal (ANY panel state): the portal's "Kết nối với
+  // extension" click broadcasts AUTH_HANDOFF_COMPLETED — the wizard's own
+  // listeners only run on its auth/done steps, so a handoff landing while
+  // the panel is mid-chat (wizard closed) must still re-mirror the identity.
+  // Owner validation 2026-12-13: the panel kept the X-User-ID of a previous
+  // (test) account — empty key list, wrong-user data everywhere. Idempotent
+  // with the wizard listeners (same-user handoff is a no-op).
+  useEffect(() => {
+    if (!isExtension()) return undefined;
+    return onExtensionMessage((message) => {
+      if (message.type !== "AUTH_HANDOFF_COMPLETED") return;
+      const payload = message as { user_id?: unknown };
+      void (async () => {
+        await ensureJwtIdentity(typeof payload.user_id === "string" ? payload.user_id : null);
+        void useAuthStore.getState().refreshUser().catch(() => undefined);
+      })();
+    });
   }, []);
 
   // FE-18: hydrate the synced cache, then attach the sync engine — the

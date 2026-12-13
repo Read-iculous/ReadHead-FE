@@ -463,6 +463,61 @@ describe("Done step — the ONLY writer of onboarding_completed", () => {
     expect(link.href).toContain("/settings");
     expect(link.target).toBe("_blank");
   });
+
+  it("RE-MIRRORS the identity when a handoff arrives for a DIFFERENT user", async () => {
+    // Regression (owner validation 2026-12-13): the early isAuthenticated
+    // return let a STALE identity (a previous test account) shadow a fresh
+    // portal handoff — the panel kept sending the OLD user's X-User-ID, so
+    // GET /api-keys returned an empty list ("Chưa có key nào") even though
+    // the real account owned an active key. A live handoff always wins.
+    await saveOnboardingState({ step: "done", draft: { profileId: "1111" } });
+    useAuthStore.setState({
+      identity: { userId: "stale-test-user" },
+      isAuthenticated: true,
+      user: makeUser({ full_name: "Tài Khoản Cũ" }),
+    });
+    installChromeMock();
+    render(<OnboardingWizard onComplete={() => undefined} />);
+    await waitFor(() => expect(screen.getByText("Sẵn sàng đọc!")).toBeTruthy());
+
+    const listeners = (
+      chrome.runtime.onMessage as unknown as {
+        listeners: Array<(message: unknown) => void>;
+      }
+    ).listeners;
+    listeners.forEach((listener) =>
+      listener({ type: "AUTH_HANDOFF_COMPLETED", user_id: "real-user-66f6" }),
+    );
+
+    await waitFor(() =>
+      expect(useAuthStore.getState().identity?.userId).toBe("real-user-66f6"),
+    );
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+  });
+
+  it("does not clobber the identity when a handoff carries the SAME user", async () => {
+    await saveOnboardingState({ step: "done", draft: { profileId: "1111" } });
+    useAuthStore.setState({
+      identity: { userId: "same-user", apiOrigin: "https://srv.example" },
+      isAuthenticated: true,
+    });
+    installChromeMock();
+    render(<OnboardingWizard onComplete={() => undefined} />);
+    await waitFor(() => expect(screen.getByText("Sẵn sàng đọc!")).toBeTruthy());
+
+    const listeners = (
+      chrome.runtime.onMessage as unknown as {
+        listeners: Array<(message: unknown) => void>;
+      }
+    ).listeners;
+    listeners.forEach((listener) =>
+      listener({ type: "AUTH_HANDOFF_COMPLETED", user_id: "same-user" }),
+    );
+    await flush();
+    // Same user → the mirror is untouched (apiOrigin override preserved).
+    expect(useAuthStore.getState().identity?.userId).toBe("same-user");
+    expect(useAuthStore.getState().identity?.apiOrigin).toBe("https://srv.example");
+  });
 });
 
 describe("Resume mid-wizard (MV3 worker-death safety)", () => {
