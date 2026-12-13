@@ -5,6 +5,12 @@
  * with the server response — BE bumps `version` + emits a sync update event);
  * a queued offline edit stands optimistically until the outbox flush.
  *
+ * Note auto-save: the note PATCHes debounced (~700 ms) while typing AND
+ * flushes on unmount. Saving only on blur silently LOST typed notes when the
+ * popover closed via Escape — Chrome fires no blur/focusout when a focused
+ * element is removed from the DOM (bug F-NOTE-1, real-stack probe 2026-12-13).
+ * No explicit save button: the popover applies edits immediately per spec.
+ *
  * States (spec edge cases):
  *  - remaining-count warning as the page approaches the 200-highlight cap
  *  - "Privacy Mode" tag while Privacy Mode is ON (explicit highlights still
@@ -15,7 +21,7 @@
  * WCAG 2.1 AA: real buttons, visible focus, Escape closes and restores the
  * previously focused element.
  */
-import { StrictMode, useRef, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Trash2 } from "lucide-react";
 import {
@@ -34,6 +40,8 @@ const COLOR_LABEL: Record<HighlightColor, string> = {
 };
 
 const REMAINING_WARN_THRESHOLD = 20;
+/** Debounce window for the note auto-save while typing (spec F06-C2 "áp dụng ngay"). */
+const NOTE_SAVE_DEBOUNCE_MS = 700;
 
 export interface HighlightPopoverProps {
   item: HighlightItem;
@@ -62,10 +70,64 @@ export function HighlightPopover({
   onDismiss,
 }: HighlightPopoverProps) {
   const [note, setNote] = useState(item.user_note ?? "");
+  // Latest typed value + the last value dispatched to onNoteSave. The popover
+  // can disappear WITHOUT a blur ever firing (Escape unmounts the focused
+  // textarea — Chrome fires no focusout for removed elements), so saving only
+  // on blur silently lost typed notes (bug F-NOTE-1). Notes now save debounced
+  // while typing AND flush on unmount; savedRef also makes StrictMode's
+  // mount→unmount→mount cycle a no-op.
+  const noteRef = useRef(note);
+  const savedRef = useRef(item.user_note ?? "");
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onNoteSaveRef = useRef(onNoteSave);
+  onNoteSaveRef.current = onNoteSave;
   // Restore focus to the element focused before the popover opened — the
   // first render's activeElement (idempotent under StrictMode re-renders).
   const restoreFocusRef = useRef<Element | null>(null);
   if (restoreFocusRef.current === null) restoreFocusRef.current = document.activeElement;
+
+  /** Save immediately, cancelling any pending debounce. No-op when unchanged. */
+  const saveNoteNow = (value: string): void => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (value === savedRef.current) return;
+    savedRef.current = value;
+    onNoteSaveRef.current(value);
+  };
+
+  /** Debounced auto-save while typing. */
+  const handleNoteChange = (value: string): void => {
+    noteRef.current = value;
+    setNote(value);
+    if (value === savedRef.current) return;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      const pending = noteRef.current;
+      if (pending === savedRef.current) return;
+      savedRef.current = pending;
+      onNoteSaveRef.current(pending);
+    }, NOTE_SAVE_DEBOUNCE_MS);
+  };
+
+  // Unmount flush (Escape / hide / delete): no blur fires when the focused
+  // textarea is removed from the DOM — flush any unsaved note here instead.
+  useEffect(
+    () => () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      const pending = noteRef.current;
+      if (pending !== savedRef.current) {
+        savedRef.current = pending;
+        onNoteSaveRef.current(pending);
+      }
+    },
+    [],
+  );
 
   /** Escape closes AND restores the element focused before the popover opened. */
   const dismissAndRestore = (): void => {
@@ -167,10 +229,8 @@ export function HighlightPopover({
         placeholder="Thêm ghi chú…"
         value={note}
         maxLength={10_000}
-        onChange={(event) => setNote(event.target.value)}
-        onBlur={() => {
-          if (note !== (item.user_note ?? "")) onNoteSave(note);
-        }}
+        onChange={(event) => handleNoteChange(event.target.value)}
+        onBlur={() => saveNoteNow(noteRef.current)}
         style={{
           width: "100%",
           minHeight: "56px",

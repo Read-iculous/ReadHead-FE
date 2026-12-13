@@ -236,8 +236,8 @@ try {
   );
 
   console.log(
-    '\nKết luận: popover KHÔNG có nút Lưu (i18n có key "Lưu" nhưng không dùng); note chỉ lưu onBlur —',
-    "Escape/closed-overlay làm mất note đã gõ. Chờ owner chọn fix: debounce auto-save khi gõ (đúng spec \"áp dụng ngay\") hoặc thêm nút Lưu.",
+    "\nKết luận (sau fix F-NOTE-1): note tự lưu DEBOUNCED 700ms khi gõ + FLUSH khi popover unmount (Escape) —",
+    "test B giữ được note (DB có user_note, version bump). Không cần nút Lưu: đúng spec 'áp dụng ngay'.",
   );
 } catch (error) {
   console.log(`💥 FATAL: ${String(error).slice(0, 300)}`);
