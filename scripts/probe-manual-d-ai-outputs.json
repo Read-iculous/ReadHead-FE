@@ -1,0 +1,201 @@
+{
+  "outputs": {
+    "general": {
+      "text": "Chào bạn, tôi là ReadHead. Dưới đây là giải thích về thuật toán Quicksort dựa trên đoạn văn bạn cung cấp:\n\n**1. Nguyên lý hoạt động (Chiến lược \"Chia để trị\")**\n*   **Cách làm:** Thuật toán hoạt động bằng cách chọn một phần tử làm \"chốt\" (pivot). Sau đó, nó chia mảng thành hai nhóm: một nhóm chứa các phần tử nhỏ hơn pivot và một nhóm chứa các phần tử lớn hơn hoặc bằng pivot [p-1].\n*   **Đệ quy:** Sau khi đã chia xong, nó tiếp tục lặp lại quá trình này (đệ quy) cho từng nhóm nhỏ cho đến khi toàn bộ mảng được sắp xếp [p-1].\n\n**2. Độ phức tạp (Hiệu năng)**\n*   **Trung bình:** Thuật toán thường đạt độ phức tạp $O(n \\log n)$, cho phép xử lý dữ liệu nhanh chóng vì mỗi bước chia đều giúp thu hẹp đáng kể không gian tìm kiếm [p-1].\n*   **Trường hợp xấu nhất:** Nếu cách chọn pivot không tốt (ví dụ: chọn ngay phần tử nhỏ nhất hoặc lớn nhất trong mảng đã có thứ tự), hiệu năng sẽ giảm xuống mức $O(n²)$ [p-1].\n\n**3. Các yếu tố ảnh hưởng khác**\n*   **Cải tiến:** Để giảm khả năng rơi vào trường hợp xấu nhất, người ta sử dụng các biến thể như *dual-pivot* (hai chốt) hoặc *median-of-three* (chọn trung vị của ba phần tử), dù chúng không thể loại bỏ hoàn toàn rủi ro này [p-1].\n*   **Thực tế:** Hiệu năng của thuật toán không chỉ phụ thuộc vào lý thuyết mà còn chịu ảnh hưởng bởi phần cứng như bộ đệm CPU (cache) và chi phí thực hiện các thao tác hoán đổi dữ liệu [p-1].\n\nNếu bạn cần làm rõ thêm phần nào hoặc muốn biết về các thuật toán khác, hãy cho tôi biết nhé!",
+      "chars": 1463,
+      "sentences": 12,
+      "avgSent": 25.1,
+      "jargon": 21,
+      "enumerated": true,
+      "glossed": 8
+    },
+    "student": {
+      "text": "Chào bạn, mình là ReadHead, trợ lý đọc hiểu của bạn. Dựa trên nội dung được cung cấp, mình xin giải thích thuật toán **Quicksort** một cách đơn giản nhất cho bạn như sau:\n\n### 1. Quicksort là gì?\nQuicksort là một thuật toán dùng để sắp xếp các phần tử (ví dụ: các số trong một dãy) theo thứ tự từ bé đến lớn hoặc ngược lại. Nó hoạt động dựa trên chiến lược **\"Chia để trị\" (divide and conquer)** [p-1].\n\n*   **Chia để trị là gì?** Hãy tưởng tượng bạn có một chồng bài lớn và muốn sắp xếp chúng. Thay vì xếp cả chồng, bạn chia nó thành hai chồng nhỏ hơn, rồi lại chia tiếp cho đến khi các chồng chỉ còn một lá bài. Khi đó, việc sắp xếp trở nên rất dễ dàng.\n\n### 2. Các bước hoạt động của thuật toán\n*   **Chọn Pivot:** Đầu tiên, thuật toán chọn một phần tử làm \"chốt\" (gọi là **pivot**) [p-1].\n*   **Phân hoạch:** Thuật toán di chuyển tất cả các số nhỏ hơn pivot sang bên trái, và các số lớn hơn (hoặc bằng) pivot sang bên phải [p-1].\n*   **Đệ quy:** Sau khi đã có hai nhóm, nó tiếp tục áp dụng y hệt quy trình trên (chọn pivot, chia nhóm) cho từng nhóm nhỏ cho đến khi toàn bộ dãy được sắp xếp [p-1].\n\n### 3. Hiệu năng của thuật toán\nĐể đánh giá tốc độ, người ta dùng khái niệm \"độ phức tạp\" (thời gian tính toán):\n\n*   **Trường hợp tốt/trung bình $O(n \\log n)$:** Đây là tốc độ rất nhanh. Nó xảy ra khi pivot chia mảng thành hai nửa bằng nhau, giúp rút ngắn không gian tìm kiếm một cách tối ưu [p-1].\n*   **Trường hợp xấu nhất $O(n^2)$:** Nếu bạn chọn pivot không khéo (ví dụ: mảng đã được sắp xếp sẵn nhưng bạn luôn chọn phần tử đầu làm pivot), thuật toán sẽ bị \"suy biến\". Lúc này, mỗi lần chia chỉ tách ra được 1 phần tử, khiến máy tính phải làm việc vất vả hơn rất nhiều [p-1].\n\n### 4. Lưu ý thêm\n*   **Sự cải tiến:** Để tránh trường hợp xấu nhất, các kỹ sư sử dụng một số kỹ thuật như **median-of-three** (chọn pivot là giá trị trung vị của ba phần tử) hoặc **dual-pivot** (sử dụng hai chốt cùng lúc) để giảm thiểu rủi ro [p-1].\n*   **Hiệu năng thực tế:** Ngoài thuật toán, tốc độ thực tế còn phụ thuộc vào phần cứng như bộ đệm của CPU và số lần \"hoán đổi\" (đổi chỗ các phần tử) trong bộ nhớ [p-1].\n\n**Tóm tắt:** Quicksort là thuật toán cực kỳ phổ biến vì tốc độ trung bình rất nhanh, nhưng nó cần một chiến lược chọn \"pivot\" thông minh để tránh việc mất thời gian do bị suy biến thành trường hợp xấu nhất.\n\nNếu bạn cần làm rõ thêm thuật ngữ nào, hãy cho mình biết nhé!",
+      "chars": 2375,
+      "sentences": 22,
+      "avgSent": 22.5,
+      "jargon": 30,
+      "enumerated": true,
+      "glossed": 11
+    },
+    "researcher": {
+      "text": "Chào bạn, với tư cách là trợ lý nghiên cứu, tôi xin giải thích nội dung đoạn văn về thuật toán Quicksort theo các khía cạnh kỹ thuật như sau:\n\n**1. Nguyên lý vận hành (Paradigm)**\nQuicksort vận hành dựa trên tư duy **chia để trị (divide and conquer)** [p-1]. Cụ thể, thuật toán tiến hành phân vùng (partitioning) mảng dựa trên một điểm chốt (pivot). Quy trình bao gồm:\n*   **Phân hoạch:** Mọi phần tử nhỏ hơn pivot được chuyển sang bên trái, các phần tử lớn hơn hoặc bằng được chuyển sang bên phải [p-1].\n*   **Đệ quy:** Quá trình này được áp dụng lặp lại cho hai phân vùng con cho đến khi toàn bộ mảng được sắp xếp [p-1].\n\n**2. Độ phức tạp tính toán (Computational Complexity)**\n*   **Trường hợp trung bình (Average case):** Đạt mức $O(n \\log n)$. Hiệu suất này đạt được nhờ khả năng chia đôi không gian dữ liệu trong mỗi lần phân hoạch [p-1].\n*   **Trường hợp xấu nhất (Worst case):** Suy biến xuống mức $O(n^2)$. Điều này xảy ra khi việc chọn pivot không tối ưu, khiến không gian tìm kiếm không được chia tách hiệu quả (ví dụ: chọn pivot là phần tử đầu tiên của một mảng đã có thứ tự sẵn) [p-1].\n\n**3. Tối ưu hóa và Hạn chế thực tế**\nHiệu năng của Quicksort trong thực tế chịu ảnh hưởng bởi kiến trúc phần cứng (đặc biệt là tính ổn định của bộ đệm CPU) và chi phí thực hiện thao tác hoán đổi (swap) [p-1].\n*   **Các biến thể giảm rủi ro suy biến:** Các kỹ thuật như *dual-pivot* (sử dụng hai điểm chốt) hoặc *median-of-three* (chọn pivot dựa trên trung vị của ba phần tử) được sử dụng để giảm xác suất rơi vào trường hợp xấu nhất, mặc dù về mặt lý thuyết, chúng không triệt tiêu hoàn toàn rủi ro này [p-1].\n\n**Lưu ý về nguồn tin:**\nCác thông tin trên được rút trích trực tiếp từ [p-1]. Các nội dung liên quan đến cấu trúc bộ nhớ cache hoặc các biến thể thuật toán là các khái niệm khoa học máy tính chuẩn được đề cập trong nguồn cung cấp; tôi không bổ sung kiến thức ngoại lai bên ngoài phạm vi nội dung văn bản này để đảm bảo tính khách quan theo yêu cầu của bạn.",
+      "chars": 1967,
+      "sentences": 15,
+      "avgSent": 26.5,
+      "jargon": 20,
+      "enumerated": true,
+      "glossed": 13
+    },
+    "accessibility": {
+      "text": "Chào bạn, tôi là ReadHead. Tôi sẽ giúp bạn hiểu đoạn văn về thuật toán Quicksort theo từng bước đơn giản:\n\n1. **Nguyên lý hoạt động:** Quicksort sử dụng phương pháp \"chia để trị\" [p-1]. Thuật toán chọn một điểm mốc gọi là \"pivot\" [p-1]. Sau đó, nó chia mảng thành hai nhóm: một nhóm nhỏ hơn pivot và một nhóm lớn hơn hoặc bằng pivot [p-1]. Cuối cùng, nó lặp lại việc này cho từng nhóm cho đến khi sắp xếp xong [p-1].\n\n2. **Độ phức tạp (Tốc độ):**\n   * **Trung bình:** Tốc độ của nó thường là O(n log n) vì mỗi lần chia đều giúp thu hẹp phạm vi tìm kiếm [p-1].\n   * **Trường hợp xấu nhất:** Tốc độ có thể giảm xuống O(n²) [p-1]. Điều này xảy ra khi pivot luôn là phần tử nhỏ nhất hoặc lớn nhất [p-1]. Ví dụ: khi bạn sắp xếp một mảng đã có thứ tự nhưng lại chọn phần tử đầu làm pivot [p-1].\n\n3. **Cải tiến và thực tế:** \n   * Hiệu năng thực tế phụ thuộc vào cách máy tính xử lý bộ đệm và chi phí tráo đổi vị trí các phần tử [p-1].\n   * Các phiên bản cải tiến như \"dual-pivot\" hay \"median-of-three\" được tạo ra để giảm bớt khả năng rơi vào trường hợp xấu nhất, nhưng không thể loại bỏ hoàn toàn nguy cơ này [p-1].\n\nNếu bạn cần giải thích thêm về thuật ngữ nào, hãy cho tôi biết nhé!",
+      "chars": 1179,
+      "sentences": 13,
+      "avgSent": 18.8,
+      "jargon": 14,
+      "enumerated": true,
+      "glossed": 2
+    },
+    "language_learner": {
+      "text": "Chào bạn, tôi là ReadHead. Dưới đây là giải thích đơn giản về thuật toán Quicksort dựa trên đoạn văn bạn cung cấp:\n\n**Quicksort là gì?**\nQuicksort là một cách sắp xếp các phần tử trong một danh sách (mảng) theo thứ tự từ bé đến lớn [p-1]. Thuật toán này sử dụng chiến lược \"chia để trị\" (chia nhỏ vấn đề lớn thành các phần nhỏ hơn để giải quyết) [p-1].\n\n**Cách hoạt động:**\n1. **Chọn Pivot:** Thuật toán chọn một phần tử làm \"chốt\" (pivot) [p-1].\n2. **Phân hoạch:** Nó so sánh các phần tử khác với chốt này. Những phần tử nhỏ hơn sẽ nằm một bên, phần tử lớn hơn hoặc bằng sẽ nằm bên kia [p-1].\n3. **Đệ quy (recursive):** Nó tiếp tục thực hiện lại các bước trên cho từng nhóm nhỏ cho đến khi toàn bộ danh sách được sắp xếp [p-1].\n\n**Về hiệu năng:**\n* **Trường hợp trung bình:** Thuật toán rất nhanh với độ phức tạp là *O(n log n)*, vì mỗi lần phân hoạch nó chia đôi không gian tìm kiếm [p-1].\n* **Trường hợp xấu nhất:** Nếu chọn chốt không tốt (ví dụ: luôn chọn phần tử nhỏ nhất hoặc lớn nhất làm chốt), tốc độ sẽ chậm đi đáng kể, trở thành *O(n²)* [p-1]. Điều này thường xảy ra khi mảng đã được sắp xếp sẵn [p-1].\n\n**Các lưu ý khác:**\n* Có những biến thể (như *dual-pivot* hay *median-of-three*) giúp hạn chế việc rơi vào trường hợp xấu nhất, nhưng không thể loại bỏ hoàn toàn [p-1].\n* Hiệu năng thực tế còn phụ thuộc vào cách bộ nhớ máy tính hoạt động (bộ đệm CPU) và chi phí hoán đổi vị trí các phần tử [p-1].\n\n*Chú thích từ ngữ:*\n*   **Đệ quy:** Tự gọi lại chính mình để giải quyết vấn đề nhỏ hơn.\n*   **Phân hoạch (partition):** Chia tách ra thành các phần riêng biệt.\n*   **Suy biến (degenerate):** Trở nên kém hiệu quả, mất đi tính chất tốt vốn có.\n\nNếu bạn cần giải thích thêm về phần nào, hãy cho tôi biết nhé!",
+      "chars": 1718,
+      "sentences": 17,
+      "avgSent": 20.5,
+      "jargon": 20,
+      "enumerated": true,
+      "glossed": 8
+    }
+  },
+  "matrix": [
+    {
+      "persona": "general",
+      "level": "simple",
+      "chars": 1280,
+      "sentences": 9,
+      "avgSent": 29.2,
+      "jargon": 17,
+      "enumerated": true,
+      "glossed": 4
+    },
+    {
+      "persona": "general",
+      "level": "standard",
+      "chars": 1555,
+      "sentences": 11,
+      "avgSent": 28.8,
+      "jargon": 20,
+      "enumerated": true,
+      "glossed": 7
+    },
+    {
+      "persona": "general",
+      "level": "expert",
+      "chars": 1916,
+      "sentences": 16,
+      "avgSent": 24.7,
+      "jargon": 27,
+      "enumerated": true,
+      "glossed": 9
+    },
+    {
+      "persona": "student",
+      "level": "simple",
+      "chars": 2335,
+      "sentences": 26,
+      "avgSent": 19.1,
+      "jargon": 25,
+      "enumerated": true,
+      "glossed": 11
+    },
+    {
+      "persona": "student",
+      "level": "standard",
+      "chars": 2518,
+      "sentences": 24,
+      "avgSent": 21.8,
+      "jargon": 26,
+      "enumerated": true,
+      "glossed": 14
+    },
+    {
+      "persona": "student",
+      "level": "expert",
+      "chars": 2382,
+      "sentences": 24,
+      "avgSent": 20.3,
+      "jargon": 25,
+      "enumerated": true,
+      "glossed": 11
+    },
+    {
+      "persona": "researcher",
+      "level": "simple",
+      "chars": 1689,
+      "sentences": 12,
+      "avgSent": 29,
+      "jargon": 23,
+      "enumerated": true,
+      "glossed": 8
+    },
+    {
+      "persona": "researcher",
+      "level": "standard",
+      "chars": 2042,
+      "sentences": 15,
+      "avgSent": 27.6,
+      "jargon": 27,
+      "enumerated": true,
+      "glossed": 13
+    },
+    {
+      "persona": "researcher",
+      "level": "expert",
+      "chars": 2236,
+      "sentences": 13,
+      "avgSent": 34.8,
+      "jargon": 26,
+      "enumerated": true,
+      "glossed": 19
+    },
+    {
+      "persona": "accessibility",
+      "level": "simple",
+      "chars": 1196,
+      "sentences": 12,
+      "avgSent": 20.8,
+      "jargon": 12,
+      "enumerated": true,
+      "glossed": 5
+    },
+    {
+      "persona": "accessibility",
+      "level": "standard",
+      "chars": 1193,
+      "sentences": 15,
+      "avgSent": 16.7,
+      "jargon": 21,
+      "enumerated": true,
+      "glossed": 4
+    },
+    {
+      "persona": "accessibility",
+      "level": "expert",
+      "chars": 1353,
+      "sentences": 16,
+      "avgSent": 17.3,
+      "jargon": 20,
+      "enumerated": true,
+      "glossed": 5
+    },
+    {
+      "persona": "language_learner",
+      "level": "simple",
+      "chars": 1367,
+      "sentences": 12,
+      "avgSent": 23.8,
+      "jargon": 12,
+      "enumerated": true,
+      "glossed": 8
+    },
+    {
+      "persona": "language_learner",
+      "level": "standard",
+      "chars": 1635,
+      "sentences": 13,
+      "avgSent": 26.2,
+      "jargon": 17,
+      "enumerated": true,
+      "glossed": 10
+    },
+    {
+      "persona": "language_learner",
+      "level": "expert",
+      "chars": 1624,
+      "sentences": 15,
+      "avgSent": 21.6,
+      "jargon": 22,
+      "enumerated": true,
+      "glossed": 10
+    }
+  ]
+}
