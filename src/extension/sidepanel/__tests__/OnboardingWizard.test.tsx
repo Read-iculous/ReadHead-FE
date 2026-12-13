@@ -93,8 +93,8 @@ function typeServer(server: string): void {
 }
 
 describe("nextStep transitions (pure)", () => {
-  it("walks auth → profile → recovery → done and clamps at done", () => {
-    expect(nextStep("auth")).toBe("profile");
+  it("walks auth → done (JWT handoff); dev-User-ID steps still walk when seeded", () => {
+    expect(nextStep("auth")).toBe("done");
     expect(nextStep("profile")).toBe("recovery");
     expect(nextStep("recovery")).toBe("done");
     expect(nextStep("done")).toBe("done");
@@ -145,9 +145,31 @@ describe("AuthStep — Web Portal token handoff (FE-37, Spec v2 §5/§2.6)", () 
     listeners.forEach((listener) =>
       listener({ type: "AUTH_HANDOFF_COMPLETED", user_id: "user-1" }),
     );
-    // "tiếp tục wizard" — straight to the profile step, state persisted.
-    await waitFor(() => expect(screen.getByLabelText("Tên hiển thị")).toBeTruthy());
-    expect((await readOnboardingState()).step).toBe("profile");
+    // "tiếp tục wizard" — the verified JWT handoff mirrors the user id into
+    // the identity store and SKIPS the dev-User-ID profile step (POST
+    // /profiles is unregistered in JWT mode) — straight to Done, persisted.
+    await waitFor(() => expect(screen.getByText(/Sẵn sàng đọc!/)).toBeTruthy());
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(useAuthStore.getState().identity?.userId).toBe("user-1");
+    expect((await readOnboardingState()).step).toBe("done");
+  });
+
+  it("heals a stale persisted dev-User-ID step once a JWT session exists", async () => {
+    // Regression (owner validation 2026-12-13): the wizard dead-ended on the
+    // profile step (POST /profiles → 404 in JWT mode) with tokens already
+    // stored — reopening must heal forward to Done, not re-offer the form.
+    localStorage.setItem(STORAGE_KEYS.extensionRefresh, JSON.stringify("persisted-refresh"));
+    apiMock.mockResolvedValueOnce({ access_token: "a", refresh_token: "r", expires_in: 900 });
+    apiMock.mockResolvedValueOnce(makeUser());
+    try {
+      render(<OnboardingWizard onComplete={() => undefined} />);
+      await waitFor(() => expect(screen.getByText(/Sẵn sàng đọc!/)).toBeTruthy());
+      expect(useAuthStore.getState().isAuthenticated).toBe(true);
+      expect(useAuthStore.getState().identity?.userId).toBe(makeUser().id);
+      expect((await readOnboardingState()).step).toBe("done");
+    } finally {
+      localStorage.removeItem(STORAGE_KEYS.extensionRefresh);
+    }
   });
 
   it("shows the connected resume state when a session already exists", async () => {
@@ -157,8 +179,11 @@ describe("AuthStep — Web Portal token handoff (FE-37, Spec v2 §5/§2.6)", () 
       render(<OnboardingWizard onComplete={() => undefined} />);
       await waitFor(() => expect(screen.getByText(/Đã kết nối/)).toBeTruthy());
       fireEvent.click(screen.getByRole("button", { name: /Tiếp tục/ }));
-      await waitFor(() => expect(screen.getByLabelText("Tên hiển thị")).toBeTruthy());
-      expect((await readOnboardingState()).step).toBe("profile");
+      // Resume path: no user_id rides on a stored session — the wizard
+      // re-resolves via refresh+verify; the bare apiMock (undefined) makes
+      // that resolve to "no identity", the wizard still lands on Done.
+      await waitFor(() => expect(screen.getByText(/Sẵn sàng đọc!/)).toBeTruthy());
+      expect((await readOnboardingState()).step).toBe("done");
     } finally {
       localStorage.removeItem("readhead_ext_refresh");
     }

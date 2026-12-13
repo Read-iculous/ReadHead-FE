@@ -33,8 +33,8 @@ import type { OnboardingDraft } from "@/shared/services/onboardingState";
  * typed into the extension; tokens never pass through any other origin.
  */
 export interface AuthStepProps {
-  /** Handoff verified — advance the wizard to the profile step. */
-  onHandoffComplete: () => void;
+  /** Handoff verified — advance the wizard (JWT: skips the dev-User-ID steps). */
+  onHandoffComplete: (userId: string | null) => void;
 }
 
 export function AuthStep({ onHandoffComplete }: AuthStepProps) {
@@ -56,14 +56,16 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
   }, []);
 
   // Live handoff: the background broadcasts once the tokens are stored AND
-  // verified — advance automatically ("tiếp tục wizard", §5).
+  // verified — advance automatically ("tiếp tục wizard", §5). The verified
+  // user id rides along for the identity mirror.
   useEffect(() => {
     if (!isExtension()) return undefined;
     return onExtensionMessage((message) => {
       if (message.type === "AUTH_HANDOFF_COMPLETED" && !advancedRef.current) {
         advancedRef.current = true;
         setConnected(true);
-        onHandoffComplete();
+        const payload = message as { user_id?: unknown };
+        onHandoffComplete(typeof payload.user_id === "string" ? payload.user_id : null);
       }
     });
   }, [onHandoffComplete]);
@@ -122,12 +124,12 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
       {connected ? (
         <button
           type="button"
-          onClick={onHandoffComplete}
+          onClick={() => onHandoffComplete(null)}
           data-rh-onboarding-auth-next=""
           className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
         >
           Tiếp tục
-          <ArrowRight size={14} aria-hidden />
+          <ArrowRight size={14} aria-hidden="true" />
         </button>
       ) : null}
     </section>
@@ -502,7 +504,7 @@ export function DoneStep({ fullName, onFinish }: DoneStepProps) {
 
       <ul className="mt-4 flex flex-col gap-2 text-left text-xs text-foreground">
         <li className="rounded-md border border-border px-3 py-2">
-          ✓ Hồ sơ đã tạo — khôi phục bất cứ lúc nào bằng mã khôi phục
+          ✓ Tài khoản Web Portal đã kết nối — đăng nhập lại ở bất kỳ máy nào để khôi phục
         </li>
         <li className="rounded-md border border-border px-3 py-2">
           ✓ Cài đặt mặc định đã áp dụng (Tiếng Việt, giọng đọc tiêu chuẩn)

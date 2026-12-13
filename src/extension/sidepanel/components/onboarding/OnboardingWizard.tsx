@@ -9,6 +9,12 @@
  *   2. recovery — Recovery ID display + save confirmation
  *   3. done     — summary + "Bắt đầu đọc" (writes `onboarding_completed`)
  *
+ * JWT handoff (owner decision 2026-12-13): a verified portal handoff means
+ * the account ALREADY exists — the identity is mirrored from the verified
+ * user id and steps 1–2 (dev-User-ID contract, `POST /profiles` is
+ * unregistered in JWT mode) are skipped: auth → done. Steps 1–2 stay
+ * reachable only via a persisted dev-mode state.
+ *
  * Contract (`development/shared-backend-and-onboarding.md`):
  *  - Every transition persists `{ step, onboarding_completed, draft }` to
  *    `chrome.storage.local` (MV3 worker termination safety) — reopening the
@@ -29,6 +35,7 @@ import {
   type OnboardingState,
   type OnboardingStep,
 } from "@/shared/services/onboardingState";
+import { hasSession, refreshAccessToken, verifySession } from "@/shared/services/extensionTokenStore";
 import {
   AuthStep,
   DoneStep,
@@ -50,7 +57,7 @@ export interface OnboardingWizardProps {
 
 /** Pure transition helper — exported for the reducer-style AC tests. */
 export function nextStep(step: OnboardingStep): OnboardingStep {
-  if (step === "auth") return "profile";
+  if (step === "auth") return "done"; // JWT handoff skips the dev-User-ID steps
   if (step === "profile") return "recovery";
   if (step === "recovery") return "done";
   return "done";
@@ -62,18 +69,6 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
   const user = useAuthStore((state) => state.user);
   const identity = useAuthStore((state) => state.identity);
 
-  // Resume: read the persisted state once on mount — the wizard reopens at
-  // the saved step with the draft (inputs + profile_id) intact.
-  useEffect(() => {
-    let cancelled = false;
-    void readOnboardingState().then((loaded) => {
-      if (!cancelled) setState(loaded);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const applyTransition = useCallback(
     async (patch: { step?: OnboardingStep; draft?: OnboardingDraft }) => {
       const next = await saveOnboardingState(patch);
@@ -83,11 +78,61 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
     [],
   );
 
+  /**
+   * FE-37 handoff verified (owner decision 2026-12-13): the JWT session
+   * lives in the extension token store (`api()` sends Bearer — ADR-01 dual
+   * delivery). Mirror the verified user id into the identity store so the
+   * auth gate (`isAuthenticated`) holds, then SKIP the dev-User-ID
+   * profile/recovery steps — `POST /profiles` is unregistered in JWT mode,
+   * so that step would dead-end the wizard (404, no skip hatch).
+   * Live path carries the payload's `user_id`; the resume path (panel was
+   * closed during handoff) re-resolves it via refresh + verify.
+   */
+  const handleHandoffComplete = useCallback(
+    async (userId: string | null) => {
+      let resolved = userId;
+      if (!resolved) {
+        try {
+          resolved = (await verifySession(await refreshAccessToken())).id;
+        } catch {
+          resolved = null; // no restorable session — surface falls back to connect state
+        }
+      }
+      if (resolved) {
+        await useAuthStore.getState().setIdentity({ userId: resolved });
+      }
+      await applyTransition({ step: "done" });
+      void useAuthStore.getState().refreshUser().catch(() => undefined);
+    },
+    [applyTransition],
+  );
+
   const handleConnected = useCallback(async () => {
     await applyTransition({ step: "recovery" });
     // Server truth for the recovery display (full_name) — degrade silently.
     void useAuthStore.getState().refreshUser().catch(() => undefined);
   }, [applyTransition]);
+
+  // Resume: read the persisted state once on mount — the wizard reopens at
+  // the saved step with the draft (inputs + profile_id) intact. A persisted
+  // dev-User-ID step (profile/recovery) with an existing JWT session heals
+  // forward — the wizard sat there when the handoff completed mid-flight.
+  useEffect(() => {
+    let cancelled = false;
+    void readOnboardingState().then(async (loaded) => {
+      if (cancelled) return;
+      setState(loaded);
+      if (
+        (loaded.step === "profile" || loaded.step === "recovery") &&
+        (await hasSession())
+      ) {
+        void handleHandoffComplete(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [applyTransition, handleHandoffComplete]);
 
   const handleFinish = useCallback(async () => {
     // The ONLY place `onboarding_completed: true` is ever written.
@@ -145,7 +190,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
 
         <div className="mt-6 rounded-lg border border-border bg-card p-5 shadow-sm">
           {state.step === "auth" ? (
-            <AuthStep onHandoffComplete={() => void applyTransition({ step: "profile" })} />
+            <AuthStep onHandoffComplete={(userId) => void handleHandoffComplete(userId)} />
           ) : state.step === "profile" ? (
             <ProfileStep
               draft={state.draft}
