@@ -28,7 +28,10 @@ const posts: ReadingHistoryRecord[] = [];
 let postImpl: (record: ReadingHistoryRecord) => Promise<void>;
 let online = true;
 let signedIn = true;
-let gate: { privacy: boolean; blocked: boolean } = { privacy: false, blocked: false };
+let gate: { privacy: boolean; blocked: boolean; dwellOff?: boolean } = {
+  privacy: false,
+  blocked: false,
+};
 
 function makeRecorder(): ReadingHistoryRecorder {
   return new ReadingHistoryRecorder({
@@ -36,7 +39,9 @@ function makeRecorder(): ReadingHistoryRecorder {
     isOnline: () => online,
     signedIn: async () => signedIn,
     loadRecordingGate: async (url) =>
-      url.includes("blocked.example") ? { privacy: gate.privacy, blocked: true } : gate,
+      url.includes("blocked.example")
+        ? { privacy: gate.privacy, blocked: true, dwellOff: gate.dwellOff }
+        : gate,
     sessionKv: {
       get: async <T,>(key: string) => (await mock.chrome.storage.session.get(key))[key] as T,
       set: async (key, value) => void (await mock.chrome.storage.session.set({ [key]: value })),
@@ -165,6 +170,37 @@ describe("privacy / blacklist skip", () => {
       tick({ url: "https://blocked.example/secret", seconds: 60, flush: true }),
     );
     expect(posts).toHaveLength(0);
+  });
+});
+
+describe("dwell toggle gate (F07-C3: reading-time tracking off)", () => {
+  it("records nothing while dwell_tracking_enabled=false, resumes on re-enable", async () => {
+    gate = { privacy: false, blocked: false, dwellOff: true };
+    const recorder = makeRecorder();
+    await recorder.handleTick(tick({ seconds: 30, flush: true }));
+    expect(posts).toHaveLength(0);
+    const queue = (await mock.chrome.storage.local.get(READHIST_QUEUE_KEY))[
+      READHIST_QUEUE_KEY
+    ];
+    expect(queue).toBeUndefined(); // idle drop — never queued
+    // Idle gate — NOT session-marked (khác Privacy): bật lại toggle làm
+    // CÙNG trang recordable trở lại (content-side pause tích lũy khi OFF).
+    gate = { privacy: false, blocked: false };
+    const second = makeRecorder();
+    await second.handleTick(tick({ seconds: 30, flush: true }));
+    expect(posts).toHaveLength(1);
+  });
+
+  it("keeps the dwell toggle independent of privacy semantics", async () => {
+    // dwell OFF + privacy ON: privacy mark wins (vẫn markPosted).
+    gate = { privacy: true, blocked: false, dwellOff: true };
+    const recorder = makeRecorder();
+    await recorder.handleTick(tick({ seconds: 30, flush: true }));
+    expect(posts).toHaveLength(0);
+    gate = { privacy: false, blocked: false, dwellOff: false };
+    const second = makeRecorder();
+    await second.handleTick(tick({ seconds: 30, flush: true }));
+    expect(posts).toHaveLength(0); // still marked by the privacy skip
   });
 });
 

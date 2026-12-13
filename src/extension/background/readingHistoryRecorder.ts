@@ -71,7 +71,11 @@ export interface ReadingHistoryDeps {
   /** FE-05 auth gate: no identity → no call, ever. */
   signedIn?: () => Promise<boolean>;
   /** Privacy Mode + blacklist for the RECORD's URL (fail-open). */
-  loadRecordingGate?: (url: string) => Promise<{ privacy: boolean; blocked: boolean }>;
+  loadRecordingGate?: (url: string) => Promise<{
+    privacy: boolean;
+    blocked: boolean;
+    dwellOff?: boolean;
+  }>;
   sessionKv?: RecorderKv;
   localKv?: RecorderKv;
 }
@@ -106,18 +110,24 @@ function chromeLocalKv(): RecorderKv {
   };
 }
 
-async function defaultGate(url: string): Promise<{ privacy: boolean; blocked: boolean }> {
+async function defaultGate(url: string): Promise<{
+  privacy: boolean;
+  blocked: boolean;
+  dwellOff?: boolean;
+}> {
   try {
     const settings = await getStorageAdapter().get<{
       privacy_mode_enabled?: boolean;
+      dwell_tracking_enabled?: boolean;
       blacklisted_domains?: string[];
     }>(STORAGE_KEYS.settings);
     return {
       privacy: settings?.privacy_mode_enabled === true,
       blocked: isBlacklistedUrl(url, settings?.blacklisted_domains ?? []),
+      dwellOff: settings?.dwell_tracking_enabled === false,
     };
   } catch {
-    return { privacy: false, blocked: false }; // fail open — BE re-skips (200)
+    return { privacy: false, blocked: false, dwellOff: false }; // fail open — BE re-skips (200)
   }
 }
 
@@ -128,6 +138,7 @@ export class ReadingHistoryRecorder {
   private readonly loadRecordingGate: (url: string) => Promise<{
     privacy: boolean;
     blocked: boolean;
+    dwellOff?: boolean;
   }>;
   private readonly sessionKv: RecorderKv;
   private readonly localKv: RecorderKv;
@@ -263,6 +274,11 @@ export class ReadingHistoryRecorder {
         await this.markPosted(record.page_url);
         return;
       }
+      // dwell_tracking_enabled=false: reading time is NOT recorded (F07-C3).
+      // Unlike privacy this is an idle gate — re-enabling the toggle makes
+      // the same page recordable again (content-side pauses accumulation,
+      // so no dwell measured during the OFF window leaks through here).
+      if (gate.dwellOff === true) return;
       if (!(await this.signedIn())) return; // idle — no stray 401s
       if (!this.isOnline()) return; // drop, never queue (ADR-07)
 

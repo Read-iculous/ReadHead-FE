@@ -304,7 +304,8 @@ function proactiveGate(): boolean {
     proactiveGateState.authed &&
     !!settings &&
     settings.proactive_assistance_enabled === true &&
-    settings.dwell_tracking_enabled !== false && // BE-35 default true
+    // F07-C3 (owner chốt): proactive ĐỘC LẬP dwell — dwell_tracking_enabled
+    // chỉ gate việc đo thời gian đọc (reading-history), không gate chip.
     settings.privacy_mode_enabled !== true && // zero telemetry → zero chip
     !isBlacklistedHost(
       location.hostname,
@@ -473,7 +474,12 @@ function wireParagraphObserver(): void {
 function startReadingHistoryProbe(): void {
   if (window.top !== window) return; // iframe frames never report
   const probe = new ReadingHistoryProbe({
-    active: extensionActive,
+    // dwell_tracking_enabled=false pauses MEASUREMENT itself (F07-C3: "không
+    // đo thời gian đọc") — per-tick re-check nên bật lại toggle resume sạch.
+    // Fail-open khi cache settings rỗng (BE-35 default true).
+    active: () =>
+      extensionActive() &&
+      proactiveGateState.settings?.dwell_tracking_enabled !== false,
     resolveTabId: async () => (await sendMessage<number | null>({ type: "GET_TAB_INFO" })) ?? -1,
   });
   probe.start();
