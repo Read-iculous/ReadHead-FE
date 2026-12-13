@@ -7,6 +7,7 @@
  * + a Clear-filters button whenever a filter is active.
  */
 import { useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
@@ -19,6 +20,7 @@ const PAGE_SIZE = 20;
 
 /** cached_summary row: clamped to two lines with an inline expand toggle (F07-C11, owner 2026-12-12). */
 function SummaryLine({ text }: { text: string }): ReactNode {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const isLong = text.length > 140;
   return (
@@ -31,7 +33,7 @@ function SummaryLine({ text }: { text: string }): ReactNode {
           onClick={() => setOpen(true)}
           data-rh-summary-expand
         >
-          Xem thêm
+          {t("web.history.expand")}
         </button>
       ) : null}
       {isLong && open ? (
@@ -41,7 +43,7 @@ function SummaryLine({ text }: { text: string }): ReactNode {
           onClick={() => setOpen(false)}
           data-rh-summary-collapse
         >
-          Thu gọn
+          {t("web.history.collapse")}
         </button>
       ) : null}
     </p>
@@ -49,6 +51,7 @@ function SummaryLine({ text }: { text: string }): ReactNode {
 }
 
 export function HistoryPanel(): ReactNode {
+  const { t } = useTranslation();
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [domain, setDomain] = useState("");
@@ -77,52 +80,52 @@ export function HistoryPanel(): ReactNode {
   const totalPages = query.data?.total_pages ?? 1;
 
   return (
-    <section aria-label="Lịch sử duyệt web" className="rounded-lg border border-border bg-card p-4" data-rh-history>
-      <h2 className="text-sm font-semibold text-foreground">Lịch sử duyệt web</h2>
+    <section aria-label={t("web.history.heading")} className="rounded-lg border border-border bg-card p-4" data-rh-history>
+      <h2 className="text-sm font-semibold text-foreground">{t("web.history.heading")}</h2>
 
-      <form onSubmit={onSubmit} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-5" aria-label="Bộ lọc lịch sử">
+      <form onSubmit={onSubmit} className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-5" aria-label={t("web.history.filtersAria")}>
         <input
-          aria-label="Tìm kiếm lịch sử"
-          placeholder="Tìm theo tiêu đề / URL"
+          aria-label={t("web.history.searchAria")}
+          placeholder={t("web.history.searchPlaceholder")}
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           className="rounded-md border border-input bg-background px-3 py-2 text-sm sm:col-span-2"
         />
         <input
-          aria-label="Domain"
-          placeholder="domain (ví dụ: vnexpress.net)"
+          aria-label={t("web.history.domainAria")}
+          placeholder={t("web.history.domainPlaceholder")}
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
           className="rounded-md border border-input bg-background px-3 py-2 text-sm"
         />
         <input
-          aria-label="Từ ngày"
+          aria-label={t("web.history.fromAria")}
           type="date"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
           className="rounded-md border border-input bg-background px-3 py-2 text-sm"
         />
         <input
-          aria-label="Đến ngày"
+          aria-label={t("web.history.toAria")}
           type="date"
           value={to}
           onChange={(e) => setTo(e.target.value)}
           className="rounded-md border border-input bg-background px-3 py-2 text-sm"
         />
         <Button type="submit" variant="secondary" className="sm:col-span-5">
-          Áp dụng bộ lọc
+          {t("web.history.applyFilters")}
         </Button>
       </form>
       {from && to && from > to ? (
         <p className="mt-2 text-sm text-destructive" role="alert">
-          Khoảng ngày không hợp lệ: "Từ" phải trước "Đến".
+          {t("web.history.invalidRange")}
         </p>
       ) : null}
 
       {query.isError ? (
         <div className="mt-4">
           <ErrorBanner
-            title="Không tải được lịch sử"
+            title={t("web.history.loadError")}
             description={toApiErrorView(query.error).detail}
             onDismiss={() => void query.refetch()}
           />
@@ -141,11 +144,11 @@ export function HistoryPanel(): ReactNode {
           </>
         ) : items.length === 0 ? (
           <EmptyState
-            title="Không có mục nào"
+            title={t("web.history.emptyTitle")}
             description={
               filtersActive
-                ? "Chưa có mục nào khớp bộ lọc."
-                : "Chưa có lịch sử đọc — hoặc dữ liệu chưa được ghi (Privacy Mode / domain bị chặn)."
+                ? t("web.history.emptyFiltered")
+                : t("web.history.emptyAll")
             }
             action={
               filtersActive ? (
@@ -160,7 +163,7 @@ export function HistoryPanel(): ReactNode {
                     setPage(1);
                   }}
                 >
-                  Xóa bộ lọc
+                  {t("web.history.clearFilters")}
                 </Button>
               ) : undefined
             }
@@ -184,7 +187,7 @@ export function HistoryPanel(): ReactNode {
                 </time>
               </div>
               <p className="mt-1 truncate text-xs text-muted-foreground">
-                {new URL(item.page_url).hostname} · {item.reading_time_seconds}s đọc
+                {new URL(item.page_url).hostname} · {t("web.history.readSeconds", { seconds: item.reading_time_seconds })}
               </p>
               {item.cached_summary ? <SummaryLine text={item.cached_summary} /> : null}
             </article>
@@ -192,22 +195,22 @@ export function HistoryPanel(): ReactNode {
         )}
       </div>
 
-      <nav aria-label="Phân trang lịch sử" className="mt-4 flex items-center justify-center gap-4 text-sm">
+      <nav aria-label={t("web.history.paginationAria")} className="mt-4 flex items-center justify-center gap-4 text-sm">
         <Button variant="outline" disabled={page <= 1 || query.isFetching} onClick={() => setPage((p) => Math.max(1, p - 1))}>
-          Trang trước
+          {t("web.history.prevPage")}
         </Button>
         <span className="text-muted-foreground">
-          Trang {page}/{Math.max(1, totalPages)}
+          {t("web.history.pageInfo", { page, total: Math.max(1, totalPages) })}
         </span>
         <Button
           variant="outline"
           disabled={page >= totalPages || query.isFetching}
           onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
         >
-          Trang sau
+          {t("web.history.nextPage")}
         </Button>
       </nav>
-      <p className="mt-2 text-center text-xs text-muted-foreground">Tối đa {PAGE_SIZE} mục mỗi trang.</p>
+      <p className="mt-2 text-center text-xs text-muted-foreground">{t("web.history.pageSizeNote", { count: PAGE_SIZE })}</p>
     </section>
   );
 }

@@ -21,7 +21,13 @@ const i18n = vi.hoisted(() => ({
   setInterfaceLanguage: vi.fn((value: string) => value),
 }));
 
-vi.mock("@/shared/i18n", () => i18n);
+// F17-C1: the page now translates through the real i18next instance, so keep
+// the actual module (resources + sync init) and only spy on the language
+// application entry point.
+vi.mock("@/shared/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/i18n")>();
+  return { ...actual, setInterfaceLanguage: i18n.setInterfaceLanguage };
+});
 
 const toastSpy = vi.hoisted(() => vi.fn());
 vi.mock("@/shared/components/ui/use-toast", () => ({ toast: toastSpy }));

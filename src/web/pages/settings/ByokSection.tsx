@@ -10,6 +10,7 @@
  * `400 NO_ACTIVE_API_KEY`).
  */
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
@@ -48,6 +49,7 @@ function providerLabel(provider: string): string {
 }
 
 export function ByokSection(): ReactNode {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const keysQuery = useQuery({ queryKey: ["web", "api-keys"], queryFn: fetchApiKeys });
 
@@ -78,7 +80,7 @@ export function ByokSection(): ReactNode {
     if (error instanceof ApiError && error.status === 429) {
       const seconds = error.retryAfter ?? 60;
       setCooldown(seconds);
-      setTestNote(`Quá nhiều lần thử xác thực — thử lại sau ${seconds}s.`);
+      setTestNote(t("web.settings.rateLimited", { seconds }));
       return true;
     }
     setTestNote(fallbackNote);
@@ -104,20 +106,20 @@ export function ByokSection(): ReactNode {
       setModel("");
       setFormError(null);
       invalidate();
-      toast({ title: "Đã lưu API key", description: "Key đã được xác thực và lưu vào vault." });
+      toast({ title: t("web.settings.keySaved"), description: t("web.settings.keySavedNote") });
     },
     onError: (error) => {
       // 400 KEY_VALIDATION_FAILED → inline, form values preserved; the OLD
       // key stays in the vault (atomic replace on the BE).
       if (error instanceof ApiError && error.status === 400 && error.code === "KEY_VALIDATION_FAILED") {
-        setFormError("Key không hợp lệ — nhà cung cấp từ chối xác thực. Giá trị cũ vẫn còn nguyên.");
+        setFormError(t("web.settings.keyInvalid"));
         return;
       }
       if (error instanceof ApiError && error.status === 502) {
-        setFormError("Nhà cung cấp tạm thời không truy cập được. Thử lại sau — key chưa bị đánh dấu sai.");
+        setFormError(t("web.settings.providerUnreachableSave"));
         return;
       }
-      setFormError(error instanceof ApiError ? error.message || error.code : "Không lưu được key.");
+      setFormError(error instanceof ApiError ? error.message || error.code : t("web.settings.keySaveFailed"));
     },
   });
 
@@ -130,14 +132,14 @@ export function ByokSection(): ReactNode {
         model: model.trim() || undefined,
       }),
     onSuccess: (result) => {
-      setTestNote(result.valid ? `Key hợp lệ: ${result.message}` : `Key chưa đạt: ${result.message}`);
+      setTestNote(result.valid ? t("web.settings.probeValid", { message: result.message }) : t("web.settings.probeInvalid", { message: result.message }));
     },
     onError: (error) => {
       if (applyRateLimit(error, "")) return;
       setTestNote(
         error instanceof ApiError && error.status === 502
-          ? "Nhà cung cấp tạm thời không truy cập được."
-          : "Không probe được key.",
+          ? t("web.settings.providerUnreachable")
+          : t("web.settings.probeFailed"),
       );
     },
   });
@@ -146,7 +148,7 @@ export function ByokSection(): ReactNode {
     mutationFn: (meta: ApiKeyMeta) => validateApiKey(meta.provider as Provider),
     onSuccess: () => {
       invalidate();
-      toast({ title: "Đã xác thực lại key" });
+      toast({ title: t("web.settings.keyRevalidated") });
     },
     onError: (error) => {
       if (applyRateLimit(error, "")) return;
@@ -155,13 +157,13 @@ export function ByokSection(): ReactNode {
         // user to replace the key (F03-C5).
         invalidate();
         toast({
-          title: "Key bị nhà cung cấp từ chối",
-          description: "Key không còn hợp lệ — xóa key này và thêm key mới trong vault.",
+          title: t("web.settings.keyRejectedTitle"),
+          description: t("web.settings.keyRejectedNote"),
           variant: "destructive",
         });
         return;
       }
-      toast({ title: "Không xác thực lại được key", variant: "destructive" });
+      toast({ title: t("web.settings.keyRevalidateFailed"), variant: "destructive" });
     },
   });
 
@@ -170,7 +172,7 @@ export function ByokSection(): ReactNode {
     onSuccess: () => {
       setConfirmDelete(null);
       invalidate();
-      toast({ title: "Đã xóa key", description: "Nếu đây là provider mặc định, default sẽ về \"None\"." });
+      toast({ title: t("web.settings.keyDeleted"), description: t("web.settings.keyDeletedNote") });
     },
     onError: (error) => {
       setConfirmDelete(null);
@@ -178,10 +180,10 @@ export function ByokSection(): ReactNode {
         // Machine B deleting a key already removed on machine A: refetch so
         // the stale row disappears, message stays gentle (F04-C3).
         invalidate();
-        toast({ title: "Key đã không còn trong vault." });
+        toast({ title: t("web.settings.keyAlreadyGone") });
         return;
       }
-      toast({ title: "Không xóa được key", variant: "destructive" });
+      toast({ title: t("web.settings.keyDeleteFailed"), variant: "destructive" });
     },
   });
 
@@ -190,18 +192,18 @@ export function ByokSection(): ReactNode {
     setFormError(null);
     setTestNote(null);
     if (!apiKey.trim()) {
-      setFormError("Nhập API key.");
+      setFormError(t("web.settings.enterKey"));
       return;
     }
     if (provider === "custom" && !baseUrl.trim()) {
-      setFormError("Provider custom bắt buộc có Base URL (endpoint OpenAI-compatible).");
+      setFormError(t("web.settings.customNeedsBaseUrl"));
       return;
     }
     if (provider === "custom" && !model.trim()) {
       // BE-33: the custom endpoint probe needs a model; without it the schema's
       // custom_requirements validator rejects the save with a generic 422 —
       // say so HERE instead (validation F02-C10).
-      setFormError("Provider custom bắt buộc có Model (dùng cho probe kết nối).");
+      setFormError(t("web.settings.customNeedsModel"));
       return;
     }
     // Overwrite confirm: a key for this provider already exists. The stored
@@ -220,7 +222,7 @@ export function ByokSection(): ReactNode {
 
   if (keysQuery.isLoading) {
     return (
-      <section className="space-y-3" aria-label="API keys">
+      <section className="space-y-3" aria-label={t("web.settings.apiKeysAria")}>
         <Skeleton className="h-6 w-52" />
         <Skeleton className="h-16 w-full" />
         <Skeleton className="h-40 w-full" />
@@ -231,17 +233,17 @@ export function ByokSection(): ReactNode {
   const keys = keysQuery.data ?? [];
 
   return (
-    <section className="space-y-4" aria-label="API keys" data-rh-byok>
+    <section className="space-y-4" aria-label={t("web.settings.apiKeysAria")} data-rh-byok>
       <div>
-        <h3 className="text-base font-semibold">API keys (BYOK)</h3>
+        <h3 className="text-base font-semibold">{t("web.settings.byokHeading")}</h3>
         <p className="text-xs text-muted-foreground">
-          Key được mã hóa trên backend, không bao giờ hiển thị lại đầy đủ.
+          {t("web.settings.byokNote")}
         </p>
       </div>
 
       {/* Saved keys */}
       {keys.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Chưa có key nào. Thêm key để bật các tính năng AI.</p>
+        <p className="text-sm text-muted-foreground">{t("web.settings.noKeys")}</p>
       ) : (
         <ul className="space-y-2">
           {keys.map((meta) => (
@@ -252,18 +254,18 @@ export function ByokSection(): ReactNode {
             >
               <span className="font-medium">{providerLabel(meta.provider)}</span>
               <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{meta.key_hint}</code>
-              {meta.is_active ? <Badge>Đang dùng</Badge> : null}
+              {meta.is_active ? <Badge>{t("web.settings.keyActive")}</Badge> : null}
               {meta.base_url ? <span className="text-xs text-muted-foreground">{meta.base_url}</span> : null}
               {isStaleKey(meta) ? (
                 <>
-                  <Badge variant="outline">Chưa xác thực gần đây</Badge>
+                  <Badge variant="outline">{t("web.settings.keyStale")}</Badge>
                   <Button
                     variant="outline"
                     size="sm"
                     disabled={revalidate.isPending || cooldown !== null}
                     onClick={() => revalidate.mutate(meta)}
                   >
-                    {cooldown !== null ? `Thử lại sau ${cooldown}s` : "Xác thực lại"}
+                    {cooldown !== null ? t("web.settings.retryIn", { seconds: cooldown }) : t("web.settings.revalidate")}
                   </Button>
                 </>
               ) : null}
@@ -273,7 +275,7 @@ export function ByokSection(): ReactNode {
                 className="ml-auto text-destructive"
                 onClick={() => setConfirmDelete(meta)}
               >
-                Xóa
+                {t("web.settings.delete")}
               </Button>
             </li>
           ))}
@@ -282,9 +284,9 @@ export function ByokSection(): ReactNode {
 
       {/* Add / replace key */}
       <form className="space-y-3 rounded-md border p-4" onSubmit={onSubmit} noValidate>
-        <h4 className="text-sm font-semibold">Thêm key</h4>
+        <h4 className="text-sm font-semibold">{t("web.settings.addKeyHeading")}</h4>
         <label className="block text-sm">
-          Nhà cung cấp
+          {t("web.settings.providerLabel")}
           <select
             className="mt-1 w-full rounded-md border bg-background p-2"
             value={provider}
@@ -298,7 +300,7 @@ export function ByokSection(): ReactNode {
           </select>
         </label>
         <label className="block text-sm">
-          API key
+          {t("web.settings.apiKeyLabel")}
           <input
             type="password"
             className="mt-1 w-full rounded-md border bg-background p-2"
@@ -309,7 +311,7 @@ export function ByokSection(): ReactNode {
         </label>
         {provider === "custom" ? (
           <label className="block text-sm">
-            Base URL (bắt buộc với custom)
+            {t("web.settings.baseUrlLabel")}
             <input
               type="url"
               placeholder="https://…/v1"
@@ -320,7 +322,7 @@ export function ByokSection(): ReactNode {
           </label>
         ) : null}
         <label className="block text-sm">
-          Model (tùy chọn)
+          {t("web.settings.modelLabel")}
           <input
             type="text"
             className="mt-1 w-full rounded-md border bg-background p-2"
@@ -330,7 +332,7 @@ export function ByokSection(): ReactNode {
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={makeActive} onChange={(e) => setMakeActive(e.target.checked)} />
-          Đặt làm key mặc định
+          {t("web.settings.makeDefault")}
         </label>
         {formError ? (
           <p className="text-sm text-destructive" role="alert">
@@ -340,7 +342,7 @@ export function ByokSection(): ReactNode {
         {testNote ? <p className="text-xs text-muted-foreground">{testNote}</p> : null}
         <div className="flex gap-2">
           <Button type="submit" disabled={save.isPending}>
-            {save.isPending ? "Đang xác thực…" : "Lưu key"}
+            {save.isPending ? t("web.settings.saving") : t("web.settings.saveKey")}
           </Button>
           <Button
             type="button"
@@ -349,10 +351,10 @@ export function ByokSection(): ReactNode {
             onClick={() => probe.mutate()}
           >
             {probe.isPending
-              ? "Đang kiểm tra…"
+              ? t("web.settings.testing")
               : cooldown !== null
-                ? `Thử lại sau ${cooldown}s`
-                : "Test Key"}
+                ? t("web.settings.retryIn", { seconds: cooldown })
+                : t("web.settings.testKey")}
           </Button>
         </div>
       </form>
@@ -361,14 +363,14 @@ export function ByokSection(): ReactNode {
       <Dialog open={confirmOverwrite !== null} onOpenChange={(open) => !open && setConfirmOverwrite(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Ghi đè key hiện có?</DialogTitle>
+            <DialogTitle>{t("web.settings.overwriteTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Đã có key cho nhà cung cấp này. Lưu key mới sẽ thay thế key cũ (atomic — giữ key cũ nếu xác thực thất bại).
+            {t("web.settings.overwriteBody")}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOverwrite(null)}>
-              Hủy
+              {t("web.settings.cancel")}
             </Button>
             <Button
               disabled={save.isPending}
@@ -381,7 +383,7 @@ export function ByokSection(): ReactNode {
                 proceed?.();
               }}
             >
-              Ghi đè
+              {t("web.settings.overwriteConfirm")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -391,19 +393,19 @@ export function ByokSection(): ReactNode {
       <Dialog open={confirmDelete !== null} onOpenChange={(open) => !open && setConfirmDelete(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Xóa key {confirmDelete ? providerLabel(confirmDelete.provider) : ""}?</DialogTitle>
+            <DialogTitle>{t("web.settings.deleteKeyTitle", { provider: confirmDelete ? providerLabel(confirmDelete.provider) : "" })}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
             {confirmDelete?.is_active
-              ? "Đây là provider mặc định — sau khi xóa, mặc định về \"None\" và các tính năng AI sẽ báo thiếu key cho đến khi thêm key mới."
-              : "Key sẽ bị xóa khỏi vault."}
+              ? t("web.settings.deleteActiveKeyBody")
+              : t("web.settings.deleteKeyBody")}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmDelete(null)}>
-              Hủy
+              {t("web.settings.cancel")}
             </Button>
             <Button variant="destructive" onClick={() => confirmDelete && remove.mutate(confirmDelete)}>
-              Xóa key
+              {t("web.settings.deleteKeyConfirm")}
             </Button>
           </DialogFooter>
         </DialogContent>

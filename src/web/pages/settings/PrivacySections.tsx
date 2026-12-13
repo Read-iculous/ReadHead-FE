@@ -10,11 +10,13 @@
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
 import { Switch } from "@/shared/components/ui/switch";
 import { toast } from "@/shared/components/ui/use-toast";
+import { translate } from "@/shared/i18n";
 import { clearAllHistory, deleteAllConversations } from "@/web/services/webPortalService";
 import type { Settings } from "@/shared/types/settings";
 
@@ -26,13 +28,15 @@ export interface SettingsWriter {
 const BLACKLIST_MAX_ITEMS = 100;
 const BLACKLIST_MAX_LEN = 255;
 
-/** `*.bank.com` wildcards allowed; no URL scheme, no `/`, no `:`. */
+/** `*.bank.com` wildcards allowed; no URL scheme, no `/`, no `:`.
+ * Module-scope validator → resolves through the shared i18n instance
+ * (`translate`, F17-C1); the current UI language applies at call time. */
 export function validateBlacklistEntry(raw: string): string | null {
   const value = raw.trim().toLowerCase();
-  if (!value) return "Nhập tên miền.";
-  if (value.length > BLACKLIST_MAX_LEN) return "Tối đa 255 ký tự.";
-  if (value.includes("/") || value.includes(":")) return "Chỉ nhập tên miền — không chứa URL, dấu \"/\" hoặc \":\".";
-  if (/\s/.test(value)) return "Tên miền không chứa khoảng trắng.";
+  if (!value) return translate("web.settings.blacklistErrEmpty");
+  if (value.length > BLACKLIST_MAX_LEN) return translate("web.settings.blacklistErrLen");
+  if (value.includes("/") || value.includes(":")) return translate("web.settings.blacklistErrUrl");
+  if (/\s/.test(value)) return translate("web.settings.blacklistErrWhitespace");
   return null;
 }
 
@@ -82,17 +86,18 @@ function SettingsRow({ title, hint, children }: { title: string; hint?: string; 
 // ---------------------------------------------------------------------------
 
 export function PrivacyModeSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
+  const { t } = useTranslation();
   const [confirmOff, setConfirmOff] = useState(false);
 
   return (
     <section className="rounded-md border p-4" aria-label="Privacy Mode" data-rh-privacy-mode>
       <h3 className="mb-1 text-base font-semibold">Privacy Mode</h3>
       <SettingsRow
-        title="Bật Privacy Mode"
-        hint="Chat/quiz mới không được lưu (ephemeral). Turn đang stream không bị ảnh hưởng."
+        title={t("web.settings.privacyModeRow")}
+        hint={t("web.settings.privacyModeHint")}
       >
         <Switch
-          aria-label="Bật Privacy Mode"
+          aria-label={t("web.settings.privacyModeAria")}
           checked={settings.privacy_mode_enabled}
           disabled={writer.pending}
           onCheckedChange={(next) => {
@@ -107,21 +112,21 @@ export function PrivacyModeSection({ settings, writer }: { settings: Settings; w
       </SettingsRow>
       {settings.privacy_mode_enabled ? (
         <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground" data-rh-privacy-banner>
-          Privacy Mode đang bật — dữ liệu đọc/chat mới trong phiên này không được ghi lại.
+          {t("web.settings.privacyModeBanner")}
         </p>
       ) : null}
 
       <Dialog open={confirmOff} onOpenChange={setConfirmOff}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Tắt Privacy Mode?</DialogTitle>
+            <DialogTitle>{t("web.settings.privacyOffTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Từ bây giờ, hội thoại và lịch sử đọc mới sẽ được lưu lại.
+            {t("web.settings.privacyOffBody")}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOff(false)}>
-              Giữ bật
+              {t("web.settings.privacyOffKeep")}
             </Button>
             <Button
               onClick={() => {
@@ -129,7 +134,7 @@ export function PrivacyModeSection({ settings, writer }: { settings: Settings; w
                 writer.patch({ privacy_mode_enabled: false }, "Privacy Mode");
               }}
             >
-              Tắt Privacy Mode
+              {t("web.settings.privacyOffConfirm")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -143,6 +148,7 @@ export function PrivacyModeSection({ settings, writer }: { settings: Settings; w
 // ---------------------------------------------------------------------------
 
 export function BlacklistSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
+  const { t } = useTranslation();
   const [entry, setEntry] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -150,7 +156,7 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
     event.preventDefault();
     const tokens = splitBlacklistInput(entry);
     if (tokens.length === 0) {
-      setError("Nhập tên miền.");
+      setError(translate("web.settings.blacklistErrEmpty"));
       return;
     }
     for (const token of tokens) {
@@ -168,13 +174,13 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
       if (values.includes(value)) continue;
       const conflict = findBlacklistConflict(settings.blacklisted_domains, value);
       if (conflict !== null) {
-        setError(`Tên miền đã có trong danh sách (${conflict}).`);
+        setError(translate("web.settings.blacklistErrConflict", { conflict }));
         return;
       }
       values.push(value);
     }
     if (settings.blacklisted_domains.length + values.length > BLACKLIST_MAX_ITEMS) {
-      setError("Danh sách tối đa 100 mục.");
+      setError(translate("web.settings.blacklistErrMax"));
       return;
     }
     setError(null);
@@ -190,22 +196,22 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
   }
 
   return (
-    <section className="rounded-md border p-4" aria-label="Domain blacklist" data-rh-blacklist>
-      <h3 className="mb-1 text-base font-semibold">Danh sách chặn tên miền</h3>
+    <section className="rounded-md border p-4" aria-label={t("web.settings.blacklistAria")} data-rh-blacklist>
+      <h3 className="mb-1 text-base font-semibold">{t("web.settings.blacklistHeading")}</h3>
       <p className="text-xs text-muted-foreground">
-        ReadHead không hoạt động trên các tên miền này. Hỗ trợ wildcard như <code>*.bank.com</code>. Tối đa 100 mục. Có thể dán nhiều tên miền cùng lúc (cách nhau bằng dấu phẩy, chấm phẩy hoặc khoảng trắng).
+        {t("web.settings.blacklistNote")}
       </p>
       <form className="mt-3 flex gap-2" onSubmit={addEntry}>
         <input
           type="text"
           className="w-full rounded-md border bg-background p-2 text-sm"
-          placeholder="example.com hoặc *.bank.com"
+          placeholder={t("web.settings.blacklistPlaceholder")}
           value={entry}
           onChange={(e) => setEntry(e.target.value)}
-          aria-label="Thêm tên miền vào danh sách chặn"
+          aria-label={t("web.settings.blacklistInputAria")}
         />
         <Button type="submit" variant="outline" disabled={writer.pending}>
-          Thêm
+          {t("web.settings.add")}
         </Button>
       </form>
       {error ? (
@@ -220,7 +226,7 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
               {domain}
               <button
                 type="button"
-                aria-label={`Xóa ${domain}`}
+                aria-label={t("web.settings.blacklistRemoveAria", { domain })}
                 className="text-muted-foreground hover:text-foreground"
                 onClick={() => removeEntry(domain)}
               >
@@ -230,7 +236,7 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
           ))}
         </ul>
       ) : (
-        <p className="mt-3 text-sm text-muted-foreground">Chưa chặn tên miền nào.</p>
+        <p className="mt-3 text-sm text-muted-foreground">{t("web.settings.blacklistEmptyList")}</p>
       )}
     </section>
   );
@@ -241,17 +247,18 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
 // ---------------------------------------------------------------------------
 
 export function DataProtectionSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
+  const { t } = useTranslation();
   const [confirm, setConfirm] = useState(false);
 
   return (
-    <section className="rounded-md border p-4" aria-label="Data protection">
-      <h3 className="mb-1 text-base font-semibold">Chế độ bảo vệ dữ liệu</h3>
+    <section className="rounded-md border p-4" aria-label={t("web.settings.dataProtectionAria")}>
+      <h3 className="mb-1 text-base font-semibold">{t("web.settings.dataProtectionHeading")}</h3>
       <SettingsRow
-        title="Data Protection Mode"
-        hint="Chặn mặc định mọi yêu cầu gửi nội dung trang ra AI cho đến khi bạn duyệt từng lần (preflight modal)."
+        title={t("web.settings.dataProtectionRow")}
+        hint={t("web.settings.dataProtectionHint")}
       >
         <Switch
-          aria-label="Data Protection Mode"
+          aria-label={t("web.settings.dataProtectionAria")}
           checked={settings.data_protection_mode}
           disabled={writer.pending}
           onCheckedChange={(next) => {
@@ -267,15 +274,14 @@ export function DataProtectionSection({ settings, writer }: { settings: Settings
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Bật chế độ bảo vệ dữ liệu?</DialogTitle>
+            <DialogTitle>{t("web.settings.dataProtectionTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Mỗi lần AI đọc nội dung trang sẽ hiện modal duyệt trước — bạn phải đồng ý từng lần gửi. Chế độ này chặn mặc
-            định và có thể tắt bất cứ lúc nào.
+            {t("web.settings.dataProtectionBody")}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(false)}>
-              Hủy
+              {t("web.settings.cancel")}
             </Button>
             <Button
               onClick={() => {
@@ -283,7 +289,7 @@ export function DataProtectionSection({ settings, writer }: { settings: Settings
                 writer.patch({ data_protection_mode: true }, "Data Protection");
               }}
             >
-              Bật
+              {t("web.settings.enable")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -311,32 +317,33 @@ export function RevokeConsentDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 }): ReactNode {
+  const { t } = useTranslation();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Xóa dữ liệu cá nhân hóa?</DialogTitle>
+          <DialogTitle>{t("web.settings.revokeTitle")}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          ReadHead không tự xóa — bạn chọn xóa dữ liệu liên quan từ các nguồn sau:
+          {t("web.settings.revokeBody")}
         </p>
         <ul className="list-disc space-y-1 pl-5 text-sm">
           <li>
             <Link to="/dashboard" className="text-primary underline">
-              Xóa toàn bộ lịch sử đọc
+              {t("web.settings.revokeDeleteHistory")}
             </Link>
           </li>
           <li>
             <Link to="/highlights" className="text-primary underline">
-              Xóa highlight đã lưu
+              {t("web.settings.revokeDeleteHighlights")}
             </Link>
           </li>
         </ul>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Để sau
+            {t("web.settings.later")}
           </Button>
-          <Button onClick={onConfirm}>Thu hồi consent</Button>
+          <Button onClick={onConfirm}>{t("web.settings.revokeConfirm")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -344,18 +351,18 @@ export function RevokeConsentDialog({
 }
 
 export function PersonalizationSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
+  const { t } = useTranslation();
   const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   return (
-    <section className="rounded-md border p-4" aria-label="Personalization consent">
-      <h3 className="mb-1 text-base font-semibold">Cá nhân hóa (Consent)</h3>
+    <section className="rounded-md border p-4" aria-label={t("web.settings.personalizationAria")}>
+      <h3 className="mb-1 text-base font-semibold">{t("web.settings.personalizationHeading")}</h3>
       <p className="text-xs text-muted-foreground">
-        Cho phép dùng hành vi đọc (không có nội dung trang) để điều chỉnh mức chi tiết/cách giải thích và gợi ý hỗ trợ
-        chủ động. Mặc định TẮT. Dữ liệu insight vẫn hiển thị khi tắt — gợi ý chủ động là phần cần consent.
+        {t("web.settings.personalizationNote")}
       </p>
-      <SettingsRow title="Cho phép cá nhân hóa">
+      <SettingsRow title={t("web.settings.personalizationRow")}>
         <Switch
-          aria-label="Cho phép cá nhân hóa"
+          aria-label={t("web.settings.personalizationRowAria")}
           checked={settings.personalization_consent}
           disabled={writer.pending}
           onCheckedChange={(next) => {
@@ -369,7 +376,7 @@ export function PersonalizationSection({ settings, writer }: { settings: Setting
       </SettingsRow>
       {settings.personalization_consent ? (
         <p className="text-xs text-muted-foreground">
-          Privacy Mode đang riêng biệt — nếu bật, dữ liệu đọc mới sẽ không được ghi dù consent còn hiệu lực.
+          {t("web.settings.personalizationPrivacyNote")}
         </p>
       ) : null}
 
@@ -390,6 +397,7 @@ export function PersonalizationSection({ settings, writer }: { settings: Setting
 // ---------------------------------------------------------------------------
 
 export function PrivacyCenterSection(): ReactNode {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [confirmHistory, setConfirmHistory] = useState(false);
   const [confirmConversations, setConfirmConversations] = useState(false);
@@ -398,10 +406,10 @@ export function PrivacyCenterSection(): ReactNode {
     mutationFn: clearAllHistory,
     onSuccess: () => {
       setConfirmHistory(false);
-      toast({ title: "Đã xóa toàn bộ lịch sử đọc", description: "URL hội thoại đã được ẩn danh, hội thoại không bị xóa." });
+      toast({ title: t("web.settings.wipeHistoryDone"), description: t("web.settings.wipeHistoryDoneNote") });
       void queryClient.invalidateQueries({ queryKey: ["web"] });
     },
-    onError: () => toast({ title: "Không xóa được lịch sử", variant: "destructive" }),
+    onError: () => toast({ title: t("web.settings.wipeHistoryFailed"), variant: "destructive" }),
   });
 
   const wipeConversations = useMutation({
@@ -409,69 +417,68 @@ export function PrivacyCenterSection(): ReactNode {
     onSuccess: (result) => {
       setConfirmConversations(false);
       toast({
-        title: `Đã xóa ${result.deleted_count} hội thoại`,
+        title: t("web.settings.wipeConversationsDone", { count: result.deleted_count }),
         description:
           result.skipped_streaming > 0
-            ? `${result.skipped_streaming} hội thoại vẫn đang stream nên chưa bị xóa.`
+            ? t("web.settings.wipeConversationsSkipped", { count: result.skipped_streaming })
             : undefined,
       });
       void queryClient.invalidateQueries({ queryKey: ["web"] });
     },
-    onError: () => toast({ title: "Không xóa được hội thoại", variant: "destructive" }),
+    onError: () => toast({ title: t("web.settings.wipeConversationsFailed"), variant: "destructive" }),
   });
 
   return (
-    <section className="rounded-md border p-4" aria-label="Privacy center" data-rh-privacy-center>
-      <h3 className="mb-1 text-base font-semibold">Trung tâm quyền riêng tư</h3>
+    <section className="rounded-md border p-4" aria-label={t("web.settings.privacyCenterAria")} data-rh-privacy-center>
+      <h3 className="mb-1 text-base font-semibold">{t("web.settings.privacyCenterHeading")}</h3>
       <p className="text-xs text-muted-foreground">
-        Mỗi hành động có phạm vi riêng — đọc kỹ trước khi xác nhận. Dữ liệu đã xóa có thể còn trong bản backup mã hóa
-        trong thời gian lưu trữ giới hạn.
+        {t("web.settings.privacyCenterNote")}
       </p>
       <ul className="mt-3 space-y-2 text-sm">
         <li className="flex items-center justify-between gap-3 rounded-md border p-3">
           <span>
-            Xóa toàn bộ lịch sử đọc
+            {t("web.settings.wipeHistoryRow")}
             <span className="block text-xs text-muted-foreground">
-              Đồng thời ẩn danh URL hội thoại — hội thoại không bị xóa.
+              {t("web.settings.wipeHistoryRowNote")}
             </span>
           </span>
           <Button variant="outline" size="sm" onClick={() => setConfirmHistory(true)}>
-            Xóa lịch sử
+            {t("web.settings.wipeHistoryButton")}
           </Button>
         </li>
         <li className="flex items-center justify-between gap-3 rounded-md border p-3">
           <span>
-            Xóa toàn bộ hội thoại
+            {t("web.settings.wipeConversationsRow")}
             <span className="block text-xs text-muted-foreground">
-              Xóa trên mọi thiết bị của bạn. Lịch sử đọc không bị ảnh hưởng.
+              {t("web.settings.wipeConversationsRowNote")}
             </span>
           </span>
           <Button variant="outline" size="sm" onClick={() => setConfirmConversations(true)}>
-            Xóa hội thoại
+            {t("web.settings.wipeConversationsButton")}
           </Button>
         </li>
         <li className="flex items-center justify-between gap-3 rounded-md border p-3">
           <span>
-            Xóa tài khoản
-            <span className="block text-xs text-muted-foreground">Xóa vĩnh viễn tài khoản và dữ liệu cá nhân.</span>
+            {t("web.settings.deleteAccountRow")}
+            <span className="block text-xs text-muted-foreground">{t("web.settings.deleteAccountRowNote")}</span>
           </span>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/account">Tới trang tài khoản</Link>
+            <Link to="/account">{t("web.settings.goToAccount")}</Link>
           </Button>
         </li>
         <li className="flex items-center justify-between gap-3 rounded-md border p-3">
           <span>
-            Xuất &amp; sao lưu dữ liệu
+            {t("web.settings.exportBackupRow")}
             <span className="block text-xs text-muted-foreground">
-              Tải bản xuất JSON (GDPR) và xuất ghi chú đã lưu từ Dashboard.
+              {t("web.settings.exportBackupRowNote")}
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-2">
             <Button variant="outline" size="sm" asChild>
-              <Link to="/dashboard">Xuất dữ liệu (JSON)</Link>
+              <Link to="/dashboard">{t("web.settings.gdprExportLink")}</Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
-              <Link to="/dashboard">Xuất ghi chú</Link>
+              <Link to="/dashboard">{t("web.settings.exportNotesLink")}</Link>
             </Button>
           </span>
         </li>
@@ -480,18 +487,17 @@ export function PrivacyCenterSection(): ReactNode {
       <Dialog open={confirmHistory} onOpenChange={setConfirmHistory}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Xóa toàn bộ lịch sử đọc?</DialogTitle>
+            <DialogTitle>{t("web.settings.wipeHistoryTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Hành động này không thể hoàn tác. URL của các hội thoại hiện có được ẩn danh; hội thoại không bị xóa. Dữ
-            liệu đã xóa có thể còn trong bản backup mã hóa trong thời gian lưu trữ giới hạn.
+            {t("web.settings.wipeHistoryBody")}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmHistory(false)}>
-              Hủy
+              {t("web.settings.cancel")}
             </Button>
             <Button variant="destructive" disabled={wipeHistory.isPending} onClick={() => wipeHistory.mutate()}>
-              Xóa lịch sử
+              {t("web.settings.wipeHistoryButton")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -500,22 +506,21 @@ export function PrivacyCenterSection(): ReactNode {
       <Dialog open={confirmConversations} onOpenChange={setConfirmConversations}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Xóa toàn bộ hội thoại?</DialogTitle>
+            <DialogTitle>{t("web.settings.wipeConversationsTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Thao tác này xóa vĩnh viễn tất cả hội thoại trên mọi thiết bị của bạn. Lịch sử đọc không bị ảnh hưởng. Dữ
-            liệu đã xóa có thể còn trong bản backup mã hóa trong thời gian lưu trữ giới hạn.
+            {t("web.settings.wipeConversationsBody")}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmConversations(false)}>
-              Hủy
+              {t("web.settings.cancel")}
             </Button>
             <Button
               variant="destructive"
               disabled={wipeConversations.isPending}
               onClick={() => wipeConversations.mutate()}
             >
-              Xóa hội thoại
+              {t("web.settings.wipeConversationsButton")}
             </Button>
           </DialogFooter>
         </DialogContent>

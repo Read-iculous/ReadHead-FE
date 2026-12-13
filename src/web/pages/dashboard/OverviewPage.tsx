@@ -11,6 +11,7 @@
  */
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Bar,
@@ -116,6 +117,7 @@ function MetricCard({
   error?: boolean;
   onRetry?: () => void;
 }): ReactNode {
+  const { t } = useTranslation();
   // F06-C6: each card owns its loading/error state — one failing source never
   // blanks the whole metrics area.
   return (
@@ -123,10 +125,10 @@ function MetricCard({
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
       {error ? (
         <div className="mt-1">
-          <p className="text-sm text-destructive">Không tải được số liệu.</p>
+          <p className="text-sm text-destructive">{t("web.dashboard.metricError")}</p>
           {onRetry ? (
             <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>
-              Thử lại
+              {t("web.dashboard.retry")}
             </Button>
           ) : null}
         </div>
@@ -164,6 +166,7 @@ function suppressInsights24h(): void {
 }
 
 export function OverviewPage(): ReactNode {
+  const { t } = useTranslation();
   // F06-C8 (owner 2026-12-12): the metric cards FOLLOW the date-range filter —
   // the stats endpoint takes `from`/`to` (UTC YYYY-MM-DD, §7.10) and every
   // stats-driven card re-queries when the range changes.
@@ -227,7 +230,7 @@ export function OverviewPage(): ReactNode {
       setConfirmClear(false);
       void stats.refetch();
       void insights.refetch();
-      toast({ variant: "success", title: "Đã xóa toàn bộ lịch sử đọc." });
+      toast({ variant: "success", title: t("web.dashboard.clearHistoryDone") });
     },
     onError: (error: unknown) => {
       toast({ variant: "destructive", title: toApiErrorView(error).detail });
@@ -237,7 +240,7 @@ export function OverviewPage(): ReactNode {
   async function onExport(): Promise<void> {
     try {
       await downloadGdprExport();
-      toast({ variant: "success", title: "Đã tải bản xuất dữ liệu (JSON)." });
+      toast({ variant: "success", title: t("web.dashboard.exportDone") });
     } catch (error) {
       const view = toApiErrorView(error);
       if (view.code === "RATE_LIMIT_EXCEEDED") {
@@ -248,7 +251,7 @@ export function OverviewPage(): ReactNode {
             return Math.max(0, n - 1);
           });
         }, 1000);
-        toast({ variant: "destructive", title: "Quá nhiều yêu cầu xuất dữ liệu — thử lại sau 60s." });
+        toast({ variant: "destructive", title: t("web.dashboard.exportRateLimited") });
         return;
       }
       toast({ variant: "destructive", title: view.detail });
@@ -312,31 +315,31 @@ export function OverviewPage(): ReactNode {
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Tổng quan hoạt động đọc và AI của bạn.</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("web.dashboard.subtitle")}</p>
         </div>
         <nav className="flex flex-wrap gap-3 text-sm">
           {/* FE-38: sub-page nav — the connect-extension card moved to the
               Help Center home page (§3). */}
           <Link to="/" className="text-primary underline" data-rh-home-link="">
-            Trang chủ
+            {t("web.dashboard.navHome")}
           </Link>
           <Link to="/conversations" className="text-primary underline">
-            Hội thoại
+            {t("web.dashboard.navConversations")}
           </Link>
           <Link to="/quiz" className="text-primary underline">
-            Quiz
+            {t("web.dashboard.navQuiz")}
           </Link>
           <Link to="/settings" className="text-primary underline">
-            Cài đặt
+            {t("web.dashboard.navSettings")}
           </Link>
           <Link to="/preferences" className="text-primary underline">
-            Hệ thống
+            {t("web.dashboard.navPreferences")}
           </Link>
           <Link to="/highlights" className="text-primary underline">
-            Highlights
+            {t("web.dashboard.navHighlights")}
           </Link>
           <Link to="/account" className="text-primary underline">
-            Tài khoản
+            {t("web.dashboard.navAccount")}
           </Link>
         </nav>
       </header>
@@ -344,7 +347,7 @@ export function OverviewPage(): ReactNode {
       {stats.isError ? (
         <div className="mt-6">
           <ErrorBanner
-            title="Không tải được số liệu"
+            title={t("web.dashboard.statsError")}
             description={toApiErrorView(stats.error).detail}
             onDismiss={() => void stats.refetch()}
           />
@@ -353,13 +356,13 @@ export function OverviewPage(): ReactNode {
 
       {/* F06-C8: the range filter drives the stats-sourced cards below. */}
       <form
-        aria-label="Kỳ thống kê"
+        aria-label={t("web.dashboard.rangeAria")}
         className="mt-6 flex flex-wrap items-center gap-2 text-sm"
         onSubmit={(event) => event.preventDefault()}
       >
-        <span className="text-muted-foreground">Kỳ thống kê:</span>
+        <span className="text-muted-foreground">{t("web.dashboard.rangeLabel")}</span>
         <input
-          aria-label="Thống kê từ ngày"
+          aria-label={t("web.dashboard.rangeFromAria")}
           type="date"
           value={rangeFrom}
           onChange={(e) => setRangeFrom(e.target.value)}
@@ -367,7 +370,7 @@ export function OverviewPage(): ReactNode {
         />
         <span className="text-muted-foreground">→</span>
         <input
-          aria-label="Thống kê đến ngày"
+          aria-label={t("web.dashboard.rangeToAria")}
           type="date"
           value={rangeTo}
           onChange={(e) => setRangeTo(e.target.value)}
@@ -382,17 +385,17 @@ export function OverviewPage(): ReactNode {
               setRangeTo("");
             }}
           >
-            Xóa kỳ
+            {t("web.dashboard.rangeClear")}
           </Button>
         )}
         {rangeInvalid ? (
           <span role="alert" className="text-destructive">
-            Khoảng ngày không hợp lệ: "Từ" phải trước "Đến".
+            {t("web.dashboard.rangeInvalid")}
           </span>
         ) : null}
       </form>
 
-      <section aria-label="Chỉ số tổng quan" className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section aria-label={t("web.dashboard.metricsAria")} className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
         {stats.isLoading || usage.isLoading || quiz.isLoading ? (
           <>
             <Skeleton className="h-24" />
@@ -402,26 +405,26 @@ export function OverviewPage(): ReactNode {
         ) : (
           <>
             <MetricCard
-              label="Bài đọc"
+              label={t("web.dashboard.metricArticles")}
               value={String(stats.data?.articles_count ?? 0)}
-              hint={rangeFrom || rangeTo ? "Trong kỳ đã chọn" : "7 ngày qua"}
+              hint={rangeFrom || rangeTo ? t("web.dashboard.hintSelectedRange") : t("web.dashboard.hint7days")}
               error={stats.isError}
               onRetry={() => void stats.refetch()}
             />
             <MetricCard
-              label="Tổng thời gian đọc"
+              label={t("web.dashboard.metricReadingTime")}
               value={formatDuration(stats.data?.total_reading_time_seconds ?? 0)}
               // F06-C1: the unfiltered window IS the last 7 UTC days (BE
               // requires both bounds) — the hint must say so, not claim
               // "Toàn bộ lịch sử".
-              hint={rangeFrom || rangeTo ? "Trong kỳ đã chọn" : "7 ngày qua"}
+              hint={rangeFrom || rangeTo ? t("web.dashboard.hintSelectedRange") : t("web.dashboard.hint7days")}
               error={stats.isError}
               onRetry={() => void stats.refetch()}
             />
             <MetricCard
-              label="Điểm Quiz trung bình"
+              label={t("web.dashboard.metricQuizScore")}
               value={`${Math.round(quiz.data?.overall.avg_score ?? 0)}%`}
-              hint={`${quiz.data?.overall.total_submitted ?? 0} lượt làm bài`}
+              hint={t("web.dashboard.quizAttempts", { count: quiz.data?.overall.total_submitted ?? 0 })}
               error={quiz.isError}
               onRetry={() => void quiz.refetch()}
             />
@@ -430,18 +433,20 @@ export function OverviewPage(): ReactNode {
       </section>
 
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ AI usage">
+        <div className="rounded-lg border border-border bg-card p-4" aria-label={t("web.dashboard.usageChartAria")}>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-foreground">AI usage — tokens theo {usagePeriod === "day" ? "ngày" : "tháng"}</h2>
+            <h2 className="text-sm font-semibold text-foreground">
+              {t("web.dashboard.usageTitle", { unit: usagePeriod === "day" ? t("web.dashboard.unitDay") : t("web.dashboard.unitMonth") })}
+            </h2>
             {/* F08-C1: day/month toggle — spec §4.2. */}
-            <div className="flex gap-1" role="group" aria-label="Chu kỳ biểu đồ AI usage" data-rh-usage-toggle>
+            <div className="flex gap-1" role="group" aria-label={t("web.dashboard.usageToggleAria")} data-rh-usage-toggle>
               <Button
                 type="button"
                 size="sm"
                 variant={usagePeriod === "day" ? "secondary" : "ghost"}
                 onClick={() => setUsagePeriod("day")}
               >
-                Ngày
+                {t("web.dashboard.unitDay")}
               </Button>
               <Button
                 type="button"
@@ -449,7 +454,7 @@ export function OverviewPage(): ReactNode {
                 variant={usagePeriod === "month" ? "secondary" : "ghost"}
                 onClick={() => setUsagePeriod("month")}
               >
-                Tháng
+                {t("web.dashboard.unitMonth")}
               </Button>
             </div>
           </div>
@@ -457,7 +462,7 @@ export function OverviewPage(): ReactNode {
             <Skeleton className="mt-3 h-40" />
           ) : usageChart.length === 0 ? (
             <p className="mt-6 text-sm text-muted-foreground" data-rh-usage-empty>
-              Chưa có dữ liệu sử dụng AI (No usage data).
+              {t("web.dashboard.usageEmpty")}
             </p>
           ) : (
             <>
@@ -486,12 +491,12 @@ export function OverviewPage(): ReactNode {
           )}
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-4" aria-label="Biểu đồ quiz">
-          <h2 className="text-sm font-semibold text-foreground">Quiz — điểm trung bình theo ngày</h2>
+        <div className="rounded-lg border border-border bg-card p-4" aria-label={t("web.dashboard.quizChartAria")}>
+          <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.quizChartTitle")}</h2>
           {quiz.isLoading ? (
             <Skeleton className="mt-3 h-40" />
           ) : quizChart.length === 0 ? (
-            <p className="mt-6 text-sm text-muted-foreground">Chưa có quiz nào được chấm điểm.</p>
+            <p className="mt-6 text-sm text-muted-foreground">{t("web.dashboard.quizEmpty")}</p>
           ) : (
             <div className="mt-3 h-40">
               <ResponsiveContainer width="100%" height="100%">
@@ -510,11 +515,11 @@ export function OverviewPage(): ReactNode {
 
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-card p-4">
-          <h2 className="text-sm font-semibold text-foreground">Top domains</h2>
+          <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.topDomainsTitle")}</h2>
           {stats.isLoading ? (
             <Skeleton className="mt-3 h-32" />
           ) : topDomains.length === 0 ? (
-            <EmptyState title="Chưa có dữ liệu domain" description="Lịch sử đọc sẽ hiển thị ở đây." />
+            <EmptyState title={t("web.dashboard.topDomainsEmpty")} description={t("web.dashboard.topDomainsEmptyHint")} />
           ) : (
             <ul className="mt-3 space-y-2">
               {topDomains.map((domain) => (
@@ -522,7 +527,7 @@ export function OverviewPage(): ReactNode {
                   <div className="flex items-center justify-between">
                     <span className="truncate text-foreground">{domain.domain}</span>
                     <span className="ml-3 shrink-0 text-muted-foreground">
-                      {domain.visits} lượt · {formatDuration(domain.reading_time_seconds)}
+                      {t("web.dashboard.domainVisits", { visits: domain.visits })} · {formatDuration(domain.reading_time_seconds)}
                     </span>
                   </div>
                   {/* F06-C1: share bar — width proportional to the top domain. */}
@@ -539,11 +544,11 @@ export function OverviewPage(): ReactNode {
         </div>
 
         <div className="rounded-lg border border-border bg-card p-4">
-          <h2 className="text-sm font-semibold text-foreground">Tài liệu gần đây</h2>
+          <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.recentDocsTitle")}</h2>
           {stats.isLoading ? (
             <Skeleton className="mt-3 h-32" />
           ) : recent.length === 0 ? (
-            <EmptyState title="Chưa có tài liệu nào" description="Hãy bắt đầu đọc với extension ReadHead." />
+            <EmptyState title={t("web.dashboard.recentDocsEmpty")} description={t("web.dashboard.recentDocsEmptyHint")} />
           ) : (
             <ul className="mt-3 space-y-2">
               {recent.map((doc) => (
@@ -562,27 +567,26 @@ export function OverviewPage(): ReactNode {
       {!insightsDismissed ? (
         <section className="mt-8 rounded-lg border border-border bg-card p-4" data-rh-insights>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-foreground">Domain Insights</h2>
+            <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.insightsTitle")}</h2>
             {/* F09-C6: Dismiss → suppress 24h (local). */}
             <Button type="button" variant="ghost" size="sm" onClick={dismissInsights} data-rh-insights-dismiss>
-              Ẩn trong 24 giờ
+              {t("web.dashboard.insightsDismiss")}
             </Button>
           </div>
           {/* F09: Privacy Mode note — the card still renders, new data simply
               isn't recorded while Privacy Mode is on. */}
           {mySettings.data?.privacy_mode_enabled ? (
             <p className="mt-2 text-xs text-muted-foreground" data-rh-insights-privacy-note>
-              Chế độ Riêng tư đang bật — dữ liệu mới không được ghi lại. (New data is not being
-              recorded while Privacy Mode is on)
+              {t("web.dashboard.insightsPrivacyNote")}
             </p>
           ) : null}
           {/* F09-C4: viewing insights does NOT require personalization consent —
               note links to the Privacy Center for the setting. */}
           {mySettings.data && !mySettings.data.personalization_consent ? (
             <p className="mt-2 text-xs text-muted-foreground" data-rh-insights-consent-note>
-              Việc xem insight không cần đồng ý cá nhân hóa — quản lý trong{" "}
+              {t("web.dashboard.insightsConsentNote")}{" "}
               <Link to="/settings" className="underline">
-                Trung tâm Quyền riêng tư
+                {t("web.dashboard.privacyCenter")}
               </Link>
               .
             </p>
@@ -591,12 +595,12 @@ export function OverviewPage(): ReactNode {
             <Skeleton className="mt-3 h-32" />
           ) : insightRows.length === 0 ? (
             insightCandidates.length === 0 ? (
-              <EmptyState title="Chưa có insight nào" description="Insight xuất hiện sau khi bạn đọc và làm quiz đủ nhiều." />
+              <EmptyState title={t("web.dashboard.insightsEmpty")} description={t("web.dashboard.insightsEmptyHint")} />
             ) : (
               // F09-C3: every BE row was filtered out (insufficient data).
               <EmptyState
-                title="Chưa đủ dữ liệu"
-                description="Chưa có domain nào đủ dữ liệu để tạo gợi ý (Not enough data yet)."
+                title={t("web.dashboard.insightsInsufficient")}
+                description={t("web.dashboard.insightsInsufficientHint")}
               />
             )
           ) : (
@@ -604,12 +608,12 @@ export function OverviewPage(): ReactNode {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2 pr-4">Domain</th>
-                    <th className="py-2 pr-4">Độ khó</th>
-                    <th className="py-2 pr-4">Điểm quiz TB</th>
-                    <th className="py-2 pr-4">Xu hướng</th>
-                    <th className="py-2 pr-4">Tần suất nhờ AI</th>
-                    <th className="py-2">Mẫu</th>
+                    <th className="py-2 pr-4">{t("web.dashboard.colDomain")}</th>
+                    <th className="py-2 pr-4">{t("web.dashboard.colDifficulty")}</th>
+                    <th className="py-2 pr-4">{t("web.dashboard.colQuizAvg")}</th>
+                    <th className="py-2 pr-4">{t("web.dashboard.colTrend")}</th>
+                    <th className="py-2 pr-4">{t("web.dashboard.colAssistRate")}</th>
+                    <th className="py-2">{t("web.dashboard.colSamples")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -618,7 +622,7 @@ export function OverviewPage(): ReactNode {
                       <td className="py-2 pr-4 font-medium text-foreground">{row.domain}</td>
                       {/* F09-C1: difficulty label from the BE rule engine. */}
                       <td className="py-2 pr-4" data-rh-insight-difficulty={row.difficulty_signal}>
-                        {row.difficulty_signal === "high" ? "Rất khó" : row.difficulty_signal === "medium" ? "Khó" : "Hơi khó"}
+                        {row.difficulty_signal === "high" ? t("web.dashboard.difficultyHigh") : row.difficulty_signal === "medium" ? t("web.dashboard.difficultyMedium") : t("web.dashboard.difficultySlightlyHard")}
                       </td>
                       {/* F09-C8: one decimal place for fractional ratios. */}
                       <td className="py-2 pr-4">
@@ -638,8 +642,7 @@ export function OverviewPage(): ReactNode {
               </table>
               {/* F09-C2: mandatory disclaimer (FR-PRV-06 heuristic semantics). */}
               <p className="mt-3 text-xs text-muted-foreground" data-rh-insights-disclaimer>
-                Gợi ý dựa trên hành vi đọc và có thể không chính xác. (Suggestions are based on
-                reading behavior and may be inaccurate)
+                {t("web.dashboard.insightsDisclaimerNote")}
               </p>
             </div>
           )}
@@ -652,36 +655,36 @@ export function OverviewPage(): ReactNode {
         <HistoryPanel />
       </div>
 
-      <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label="Dữ liệu và quyền riêng tư">
-        <h2 className="text-sm font-semibold text-foreground">Dữ liệu của bạn</h2>
+      <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label={t("web.dashboard.dataPrivacyAria")}>
+        <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.yourDataTitle")}</h2>
 
         {/* F10: Export notes — MD/PDF/JSON, assembled client-side from
             highlights + conversations + history (spec §4.2). Partial failure
             NEVER writes a file silently: the notice names the failed source
             and offers Retry. Large exports run in a web worker; the page
             stays interactive while the download is prepared. */}
-        <div className="mt-3" aria-label="Xuất ghi chú" data-rh-export-notes>
+        <div className="mt-3" aria-label={t("web.dashboard.exportNotesAria")} data-rh-export-notes>
           <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="outline"
               disabled={exportPending}
               onClick={() => void runExport("md")}
             >
-              Xuất ghi chú (MD)
+              {t("web.dashboard.exportNotesMd")}
             </Button>
             <Button
               variant="outline"
               disabled={exportPending}
               onClick={() => void runExport("pdf")}
             >
-              Xuất ghi chú (PDF — in)
+              {t("web.dashboard.exportNotesPdf")}
             </Button>
             <Button
               variant="outline"
               disabled={exportPending}
               onClick={() => void runExport("json")}
             >
-              Xuất ghi chú (JSON)
+              {t("web.dashboard.exportNotesJson")}
             </Button>
             {exportPending ? (
               <Button
@@ -689,7 +692,7 @@ export function OverviewPage(): ReactNode {
                 onClick={() => exportRunRef.current?.abort.abort()}
                 data-rh-export-cancel
               >
-                Hủy
+                {t("web.dashboard.cancel")}
               </Button>
             ) : null}
           </div>
@@ -700,9 +703,9 @@ export function OverviewPage(): ReactNode {
               data-rh-export-failure
             >
               <p>
-                Không lấy được dữ liệu từ nguồn:{" "}
-                <strong>{exportFailure.failures.map((f) => f.source).join(", ")}</strong> — tệp KHÔNG được
-                lưu để tránh thiếu dữ liệu. Hãy thử lại.
+                {t("web.dashboard.exportFailurePrefix")}{" "}
+                <strong>{exportFailure.failures.map((f) => f.source).join(", ")}</strong>
+                {t("web.dashboard.exportFailureSuffix")}
               </p>
               <Button
                 variant="outline"
@@ -710,13 +713,12 @@ export function OverviewPage(): ReactNode {
                 className="mt-2"
                 onClick={() => void runExport(exportFailure.format)}
               >
-                Thử lại
+                {t("web.dashboard.retry")}
               </Button>
             </div>
           ) : null}
           <p className="mt-2 text-xs text-muted-foreground">
-            Ghi chú gộp từ highlights + hội thoại + lịch sử đọc. Bản xuất lớn chạy nền (web
-            worker + Blob URL) — trang vẫn dùng được trong lúc chờ.
+            {t("web.dashboard.exportNotesFootnote")}
           </p>
         </div>
 
@@ -724,13 +726,12 @@ export function OverviewPage(): ReactNode {
           {/* F11-C3: Privacy Mode notice on the GDPR bundle (spec §4.2). */}
           {mySettings.data?.privacy_mode_enabled ? (
             <p className="mb-2 text-xs text-muted-foreground" data-rh-gdpr-privacy-note>
-              Bản xuất của bạn có thể chứa rất ít hoặc không có dữ liệu vì Chế độ Riêng tư đang
-              bật. (Your export contains little or no data while Privacy Mode is on)
+              {t("web.dashboard.gdprPrivacyNote")}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-3">
             <Button variant="outline" disabled={exportCountdown > 0} onClick={() => void onExport()} data-rh-gdpr-export>
-              {exportCountdown > 0 ? `Xuất dữ liệu (${exportCountdown}s)` : "Xuất dữ liệu (JSON)"}
+              {exportCountdown > 0 ? t("web.dashboard.gdprExportCountdown", { seconds: exportCountdown }) : t("web.dashboard.gdprExport")}
             </Button>
             {confirmClear ? (
               <>
@@ -739,23 +740,22 @@ export function OverviewPage(): ReactNode {
                   disabled={clearHistory.isPending}
                   onClick={() => clearHistory.mutate()}
                 >
-                  Xác nhận xóa toàn bộ lịch sử
+                  {t("web.dashboard.confirmClearHistory")}
                 </Button>
                 <Button variant="ghost" onClick={() => setConfirmClear(false)}>
-                  Hủy
+                  {t("web.dashboard.cancel")}
                 </Button>
               </>
             ) : (
               <Button variant="ghost" onClick={() => setConfirmClear(true)}>
-                Xóa toàn bộ lịch sử đọc
+                {t("web.dashboard.clearHistoryButton")}
               </Button>
             )}
           </div>
           {/* F11-C7: scope message — the bundle is the user's ENTIRE data,
               worded consistently with the Privacy Center copy. */}
           <p className="mt-2 text-xs text-muted-foreground">
-            Tải TOÀN BỘ dữ liệu của bạn (hồ sơ, cài đặt, hội thoại, lịch sử đọc, highlights,
-            quiz) dưới dạng JSON theo GDPR — giới hạn 5 lần/phút. Xóa lịch sử là vĩnh viễn.
+            {t("web.dashboard.gdprScopeNote")}
           </p>
         </div>
       </section>

@@ -14,6 +14,7 @@
  *    always sent as the FULL merged object.
  */
 import { useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
@@ -35,26 +36,6 @@ import {
   type SettingsWriter,
 } from "./PrivacySections";
 
-const PERSONAS: Array<{ value: Settings["persona"]; label: string; hint: string }> = [
-  { value: "general", label: "Chung", hint: "Cân bằng cho mọi loại nội dung" },
-  { value: "student", label: "Học sinh / sinh viên", hint: "Giải thích theo hướng học tập" },
-  { value: "researcher", label: "Nghiên cứu", hint: "Chính xác, giàu ngữ cảnh kỹ thuật" },
-  { value: "accessibility", label: "Trợ năng", hint: "Câu ngắn, từ vựng đơn giản" },
-  { value: "language_learner", label: "Học ngoại ngữ", hint: "Hỗ trợ dịch và giải nghĩa từ" },
-];
-
-const EXPLANATION_LEVELS: Array<{ value: Settings["explanation_level"]; label: string }> = [
-  { value: "simple", label: "Đơn giản (ELI5)" },
-  { value: "standard", label: "Chuẩn" },
-  { value: "expert", label: "Chuyên sâu" },
-];
-
-const SENSITIVITIES: Array<{ value: Settings["proactive_sensitivity"]; label: string }> = [
-  { value: "low", label: "Thấp (45s)" },
-  { value: "medium", label: "Trung bình (25s)" },
-  { value: "high", label: "Cao (15s)" },
-];
-
 /**
  * Shared write plumbing: every group patches through here so the 409
  * SETTINGS_VERSION_CONFLICT resolve dialog is consistent across the page.
@@ -64,6 +45,7 @@ function useSettingsWriter(): SettingsWriter & {
   clearConflict: () => void;
   retryConflict: () => void;
 } {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [conflict, setConflict] = useState<string | null>(null);
   // The last intended change, kept so the 409 dialog can re-apply it on the
@@ -72,7 +54,7 @@ function useSettingsWriter(): SettingsWriter & {
   const mutation = useMutation({
     mutationFn: async (vars: { patch: Partial<Settings>; label?: string }) => {
       const current = queryClient.getQueryData<Settings>(["web", "settings"]);
-      if (!current) throw new ApiError(401, { code: "UNAUTHORIZED", detail: "Phiên hết hạn." });
+      if (!current) throw new ApiError(401, { code: "UNAUTHORIZED", detail: t("web.settings.sessionExpired") });
       lastIntent.current = vars;
       return patchMySettings({ ...vars.patch, version: current.version } as SettingsPatch);
     },
@@ -86,17 +68,17 @@ function useSettingsWriter(): SettingsWriter & {
         // Refetch the server truth first; the dialog then either adopts it or
         // re-applies the same fields on the fresh version.
         void queryClient.invalidateQueries({ queryKey: ["web", "settings"] });
-        setConflict(vars.label ?? "thay đổi này");
+        setConflict(vars.label ?? t("web.settings.thisChange"));
         return;
       }
-      toast({ title: "Không lưu được cài đặt", variant: "destructive" });
+      toast({ title: t("web.settings.saveFailed"), variant: "destructive" });
     },
   });
   const retry = useMutation({
     mutationFn: async () => {
       const current = queryClient.getQueryData<Settings>(["web", "settings"]);
       const intent = lastIntent.current;
-      if (!current || !intent) throw new ApiError(409, { code: "SETTINGS_VERSION_CONFLICT", detail: "Cài đặt đã đổi." });
+      if (!current || !intent) throw new ApiError(409, { code: "SETTINGS_VERSION_CONFLICT", detail: t("web.settings.conflictDetail") });
       return patchMySettings({ ...intent.patch, version: current.version } as SettingsPatch);
     },
     onSuccess: (settings) => {
@@ -104,7 +86,7 @@ function useSettingsWriter(): SettingsWriter & {
       lastIntent.current = null;
       setConflict(null);
     },
-    onError: () => toast({ title: "Vẫn không lưu được — hãy thử lại sau", variant: "destructive" }),
+    onError: () => toast({ title: t("web.settings.retryFailed"), variant: "destructive" }),
   });
 
   return {
@@ -141,9 +123,32 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
 }
 
 export function SettingsPage(): ReactNode {
+  const { t } = useTranslation();
   const settingsQuery = useQuery({ queryKey: ["web", "settings"], queryFn: fetchMySettings });
   const writer = useSettingsWriter();
   const [confirmGaze, setConfirmGaze] = useState(false);
+
+  // Option lists resolve through i18n at render time (F17-C1) — the module
+  // scope has no active language context.
+  const PERSONAS: Array<{ value: Settings["persona"]; label: string; hint: string }> = [
+    { value: "general", label: t("web.settings.personaGeneral"), hint: t("web.settings.personaGeneralHint") },
+    { value: "student", label: t("web.settings.personaStudent"), hint: t("web.settings.personaStudentHint") },
+    { value: "researcher", label: t("web.settings.personaResearcher"), hint: t("web.settings.personaResearcherHint") },
+    { value: "accessibility", label: t("web.settings.personaAccessibility"), hint: t("web.settings.personaAccessibilityHint") },
+    { value: "language_learner", label: t("web.settings.personaLanguageLearner"), hint: t("web.settings.personaLanguageLearnerHint") },
+  ];
+
+  const EXPLANATION_LEVELS: Array<{ value: Settings["explanation_level"]; label: string }> = [
+    { value: "simple", label: t("web.settings.levelSimple") },
+    { value: "standard", label: t("web.settings.levelStandard") },
+    { value: "expert", label: t("web.settings.levelExpert") },
+  ];
+
+  const SENSITIVITIES: Array<{ value: Settings["proactive_sensitivity"]; label: string }> = [
+    { value: "low", label: t("web.settings.sensitivityLow") },
+    { value: "medium", label: t("web.settings.sensitivityMedium") },
+    { value: "high", label: t("web.settings.sensitivityHigh") },
+  ];
 
   // Hydration gate — skeleton until the settings resolve (never flash defaults).
   if (settingsQuery.isLoading) {
@@ -161,8 +166,8 @@ export function SettingsPage(): ReactNode {
     return (
       <div className="mx-auto max-w-3xl p-6">
         <ErrorBanner
-          title="Không tải được cài đặt"
-          description="Kiểm tra kết nối rồi thử lại."
+          title={t("web.settings.loadError")}
+          description={t("web.settings.loadErrorHint")}
           onDismiss={() => void settingsQuery.refetch()}
         />
       </div>
@@ -175,40 +180,40 @@ export function SettingsPage(): ReactNode {
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6" data-rh-settings>
       <header>
-        <h1 className="text-2xl font-bold">Cài đặt người dùng</h1>
+        <h1 className="text-2xl font-bold">{t("web.settings.pageHeading")}</h1>
         <p className="text-sm text-muted-foreground">
-          Cài đặt đồng bộ qua tài khoản ReadHead tới mọi thiết bị đang chạy extension.
+          {t("web.settings.pageSubtitle")}
         </p>
       </header>
 
       <ByokSection />
 
-      <Section title="Kiểu trình bày extension">
-        <Row title="Bề mặt chat mặc định" hint="Bong bóng chat nổi trên trang, hoặc Side Panel của Chrome.">
+      <Section title={t("web.settings.presentationSection")}>
+        <Row title={t("web.settings.chatSurface")} hint={t("web.settings.chatSurfaceHint")}>
           <select
-            aria-label="Kiểu trình bày"
+            aria-label={t("web.settings.presentationAria")}
             className="w-44 rounded-md border bg-background p-2 text-sm"
             value={settings.presentation_mode ?? "bubble"}
             disabled={writer.pending}
-            onChange={(e) => writer.patch({ presentation_mode: e.target.value as Settings["presentation_mode"] }, "Kiểu trình bày")}
+            onChange={(e) => writer.patch({ presentation_mode: e.target.value as Settings["presentation_mode"] }, t("web.settings.presentationAria"))}
           >
-            <option value="bubble">Bong bóng chat</option>
-            <option value="side_panel">Side panel</option>
+            <option value="bubble">{t("web.settings.surfaceBubble")}</option>
+            <option value="side_panel">{t("web.settings.surfaceSidePanel")}</option>
           </select>
         </Row>
       </Section>
 
-      <Section title="AI & hỗ trợ">
+      <Section title={t("web.settings.aiSection")}>
         <Row
-          title="Hồ sơ hỗ trợ (Persona)"
-          hint={`${PERSONAS.find((p) => p.value === settings.persona)?.hint ?? ""} — áp dụng cho các yêu cầu AI tiếp theo (BE điều phối prompt từ settings đã sync), không áp dụng hồi tố.`}
+          title={t("web.settings.personaRow")}
+          hint={`${PERSONAS.find((p) => p.value === settings.persona)?.hint ?? ""} — ${t("web.settings.personaForwardNote")}`}
         >
           <select
-            aria-label="Persona"
+            aria-label={t("web.settings.personaAria")}
             className="w-44 rounded-md border bg-background p-2 text-sm"
             value={settings.persona}
             disabled={writer.pending}
-            onChange={(e) => writer.patch({ persona: e.target.value as Settings["persona"] }, "Persona")}
+            onChange={(e) => writer.patch({ persona: e.target.value as Settings["persona"] }, t("web.settings.personaAria"))}
           >
             {PERSONAS.map((p) => (
               <option key={p.value} value={p.value}>
@@ -217,14 +222,14 @@ export function SettingsPage(): ReactNode {
             ))}
           </select>
         </Row>
-        <Row title="Mức giải thích" hint="Độc lập với persona — chọn độ sâu của câu trả lời.">
+        <Row title={t("web.settings.explanationRow")} hint={t("web.settings.explanationHint")}>
           <select
-            aria-label="Mức giải thích"
+            aria-label={t("web.settings.explanationAria")}
             className="w-44 rounded-md border bg-background p-2 text-sm"
             value={settings.explanation_level}
             disabled={writer.pending}
             onChange={(e) =>
-              writer.patch({ explanation_level: e.target.value as Settings["explanation_level"] }, "Mức giải thích")
+              writer.patch({ explanation_level: e.target.value as Settings["explanation_level"] }, t("web.settings.explanationAria"))
             }
           >
             {EXPLANATION_LEVELS.map((l) => (
@@ -234,9 +239,9 @@ export function SettingsPage(): ReactNode {
             ))}
           </select>
         </Row>
-        <Row title="Tự tạo quiz khi đọc" hint="Tự động tạo quiz theo nội dung + thời gian đọc (mặc định TẮT).">
+        <Row title={t("web.settings.autoQuizRow")} hint={t("web.settings.autoQuizHint")}>
           <Switch
-            aria-label="Tự tạo quiz khi đọc"
+            aria-label={t("web.settings.autoQuizAria")}
             checked={settings.auto_quiz_enabled}
             disabled={writer.pending}
             onCheckedChange={(next) => writer.patch({ auto_quiz_enabled: next }, "Auto quiz")}
@@ -244,35 +249,35 @@ export function SettingsPage(): ReactNode {
         </Row>
       </Section>
 
-      <Section title="Hỗ trợ chủ động & theo dõi đọc">
-        <Row title="Theo dõi thời gian đọc (dwell)" hint="Đo thời gian đọc thực tế để tính thống kê và gợi ý.">
+      <Section title={t("web.settings.proactiveSection")}>
+        <Row title={t("web.settings.dwellRow")} hint={t("web.settings.dwellHint")}>
           <Switch
-            aria-label="Theo dõi thời gian đọc"
+            aria-label={t("web.settings.dwellAria")}
             checked={settings.dwell_tracking_enabled}
             disabled={writer.pending}
             onCheckedChange={(next) => writer.patch({ dwell_tracking_enabled: next }, "Dwell")}
           />
         </Row>
-        <Row title="Gợi ý chủ động" hint="ReadHead chủ động đề xuất hành động khi phát hiện khó hiểu.">
+        <Row title={t("web.settings.proactiveRow")} hint={t("web.settings.proactiveHint")}>
           <Switch
-            aria-label="Gợi ý chủ động"
+            aria-label={t("web.settings.proactiveAria")}
             checked={settings.proactive_assistance_enabled}
             disabled={writer.pending}
             onCheckedChange={(next) =>
-              writer.patch({ proactive_assistance_enabled: next }, "Gợi ý chủ động")
+              writer.patch({ proactive_assistance_enabled: next }, t("web.settings.proactiveAria"))
             }
           />
         </Row>
-        <Row title="Độ nhạy gợi ý" hint="Ngưỡng thời gian đọc trước khi gợi ý.">
+        <Row title={t("web.settings.sensitivityRow")} hint={t("web.settings.sensitivityHint")}>
           <select
-            aria-label="Độ nhạy gợi ý"
+            aria-label={t("web.settings.sensitivityAria")}
             className="w-44 rounded-md border bg-background p-2 text-sm"
             value={settings.proactive_sensitivity}
             disabled={writer.pending}
             onChange={(e) =>
               writer.patch(
                 { proactive_sensitivity: e.target.value as Settings["proactive_sensitivity"] },
-                "Độ nhạy gợi ý",
+                t("web.settings.sensitivityAria"),
               )
             }
           >
@@ -284,11 +289,11 @@ export function SettingsPage(): ReactNode {
           </select>
         </Row>
         <Row
-          title="Gaze tracking (webcam)"
-          hint="Chạy hoàn toàn local — không lưu ảnh, tắt được mọi lúc. Bật lần đầu cần đồng ý sử dụng camera."
+          title={t("web.settings.gazeRow")}
+          hint={t("web.settings.gazeHint")}
         >
           <Switch
-            aria-label="Gaze tracking (webcam)"
+            aria-label={t("web.settings.gazeAria")}
             checked={settings.gaze_assist_enabled}
             disabled={writer.pending}
             onCheckedChange={(next) => {
@@ -303,15 +308,13 @@ export function SettingsPage(): ReactNode {
         </Row>
       </Section>
 
-      <Section title="Re-render trang (thử nghiệm)">
+      <Section title={t("web.settings.rerenderSection")}>
         <p className="text-xs text-muted-foreground">
-          Kết xuất lại trang để dễ đọc hơn (font + giãn dòng + tương phản). Tính năng thử nghiệm — spike kỹ thuật
-          FE-40 đã đạt GO (ADR-20); Reader overlay đang chờ xây dựng. Các tùy chọn dưới đây dùng cơ chế re-render
-          hiện tại (ADR-10).
+          {t("web.settings.rerenderNote")}
         </p>
-        <Row title="Font OpenDyslexic">
+        <Row title={t("web.settings.opendyslexicRow")}>
           <Switch
-            aria-label="Font OpenDyslexic"
+            aria-label={t("web.settings.opendyslexicAria")}
             checked={profile.dyslexia_font}
             disabled={writer.pending}
             onCheckedChange={(next) =>
@@ -319,9 +322,9 @@ export function SettingsPage(): ReactNode {
             }
           />
         </Row>
-        <Row title="Bionic reading">
+        <Row title={t("web.settings.bionicRow")}>
           <Switch
-            aria-label="Bionic reading"
+            aria-label={t("web.settings.bionicAria")}
             checked={profile.bionic_reading}
             disabled={writer.pending}
             onCheckedChange={(next) =>
@@ -329,20 +332,20 @@ export function SettingsPage(): ReactNode {
             }
           />
         </Row>
-        <Row title="Tương phản cao">
+        <Row title={t("web.settings.highContrastRow")}>
           <Switch
-            aria-label="Tương phản cao"
+            aria-label={t("web.settings.highContrastAria")}
             checked={profile.high_contrast}
             disabled={writer.pending}
             onCheckedChange={(next) =>
-              writer.patch({ accessibility_profile: { ...profile, high_contrast: next } }, "Tương phản")
+              writer.patch({ accessibility_profile: { ...profile, high_contrast: next } }, t("web.settings.highContrastAria"))
             }
           />
         </Row>
-        <Row title="Cỡ chữ (+/-)" hint="Điều chỉnh từ -8 đến +24 px so với mặc định.">
+        <Row title={t("web.settings.fontSizeRow")} hint={t("web.settings.fontSizeHint")}>
           <input
             type="number"
-            aria-label="Điều chỉnh cỡ chữ"
+            aria-label={t("web.settings.fontSizeAria")}
             className="w-24 rounded-md border bg-background p-2 text-sm"
             min={-8}
             max={24}
@@ -351,20 +354,20 @@ export function SettingsPage(): ReactNode {
             onChange={(e) => {
               const next = Number(e.target.value);
               if (!Number.isInteger(next) || next < -8 || next > 24) return;
-              writer.patch({ accessibility_profile: { ...profile, font_size_delta: next } }, "Cỡ chữ");
+              writer.patch({ accessibility_profile: { ...profile, font_size_delta: next } }, t("web.settings.fontSizeAria"));
             }}
           />
         </Row>
-        <Row title="Giãn dòng" hint="Hệ số giãn dòng 1–3.">
+        <Row title={t("web.settings.lineSpacingRow")} hint={t("web.settings.lineSpacingHint")}>
           <select
-            aria-label="Giãn dòng"
+            aria-label={t("web.settings.lineSpacingAria")}
             className="w-24 rounded-md border bg-background p-2 text-sm"
             value={profile.line_spacing}
             disabled={writer.pending}
             onChange={(e) =>
               writer.patch(
                 { accessibility_profile: { ...profile, line_spacing: Number(e.target.value) } },
-                "Giãn dòng",
+                t("web.settings.lineSpacingAria"),
               )
             }
           >
@@ -390,17 +393,16 @@ export function SettingsPage(): ReactNode {
       <Dialog open={writer.conflict !== null} onOpenChange={(open) => !open && writer.clearConflict()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Cài đặt đã đổi từ thiết bị khác</DialogTitle>
+            <DialogTitle>{t("web.settings.conflictTitle")}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Bản ghi cài đặt trên server mới hơn bản bạn đang xem (đang cập nhật: {writer.conflict}). Bạn muốn dùng bản
-            mới nhất từ server, hay áp dụng lại thay đổi vừa chọn?
+            {t("web.settings.conflictBody", { change: writer.conflict })}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={writer.clearConflict}>
-              Dùng bản trên server
+              {t("web.settings.conflictUseServer")}
             </Button>
-            <Button onClick={() => writer.retryConflict()}>Áp dụng lại thay đổi</Button>
+            <Button onClick={() => writer.retryConflict()}>{t("web.settings.conflictReapply")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -409,16 +411,16 @@ export function SettingsPage(): ReactNode {
       <Dialog open={confirmGaze} onOpenChange={setConfirmGaze}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Bật gaze tracking?</DialogTitle>
+            <DialogTitle>{t("web.settings.gazeConsentTitle")}</DialogTitle>
           </DialogHeader>
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-            <li>Xử lý hoàn toàn local trên máy bạn — không lưu ảnh, không upload video.</li>
-            <li>Cần cấp quyền camera; có hướng dẫn calibration 13 điểm sau khi bật.</li>
-            <li>Tắt được mọi lúc từ chính trang này.</li>
+            <li>{t("web.settings.gazeConsentLocal")}</li>
+            <li>{t("web.settings.gazeConsentCamera")}</li>
+            <li>{t("web.settings.gazeConsentToggle")}</li>
           </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmGaze(false)}>
-              Để sau
+              {t("web.settings.later")}
             </Button>
             <Button
               onClick={() => {
@@ -426,7 +428,7 @@ export function SettingsPage(): ReactNode {
                 writer.patch({ gaze_assist_enabled: true }, "Gaze");
               }}
             >
-              Đồng ý & bật
+              {t("web.settings.gazeConsentAgree")}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -9,6 +9,7 @@
  *    translation language, which is separate).
  */
 import { useEffect, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
@@ -28,6 +29,7 @@ const LANGUAGES: Array<{ value: UiLanguage; label: string }> = [
 ];
 
 export function PreferencesPage(): ReactNode {
+  const { t } = useTranslation();
   const { theme, setTheme } = useTheme();
   const settingsQuery = useQuery({ queryKey: ["web", "settings"], queryFn: fetchMySettings });
   const queryClient = useQueryClient();
@@ -55,10 +57,10 @@ export function PreferencesPage(): ReactNode {
     onError: (mutationError) => {
       if (mutationError instanceof ApiError && mutationError.status === 409) {
         void queryClient.invalidateQueries({ queryKey: ["web", "settings"] });
-        setError("Cài đặt đã đổi trên thiết bị khác — tải lại rồi chọn lại giao diện.");
+        setError(t("web.preferences.conflictTheme"));
         return;
       }
-      setError("Không đổi được giao diện.");
+      setError(t("web.preferences.errorTheme"));
     },
   });
 
@@ -75,7 +77,7 @@ export function PreferencesPage(): ReactNode {
   const languageMutation = useMutation({
     mutationFn: async (next: UiLanguage) => {
       const current = queryClient.getQueryData<Settings>(["web", "settings"]);
-      if (!current) throw new ApiError(401, { code: "UNAUTHORIZED", detail: "Phiên hết hạn." });
+      if (!current) throw new ApiError(401, { code: "UNAUTHORIZED", detail: t("web.preferences.sessionExpired") });
       return patchMySettings({ ui_language: next, version: current.version } as SettingsPatch);
     },
     onSuccess: async (settings) => {
@@ -90,15 +92,15 @@ export function PreferencesPage(): ReactNode {
       } catch {
         /* cache best-effort */
       }
-      toast({ title: "Đã đổi ngôn ngữ giao diện" });
+      toast({ title: t("web.preferences.toastLanguageChanged") });
     },
     onError: (mutationError) => {
       if (mutationError instanceof ApiError && mutationError.status === 409) {
         void queryClient.invalidateQueries({ queryKey: ["web", "settings"] });
-        setError("Cài đặt đã đổi trên thiết bị khác — tải lại rồi chọn lại ngôn ngữ.");
+        setError(t("web.preferences.conflictLanguage"));
         return;
       }
-      setError("Không đổi được ngôn ngữ.");
+      setError(t("web.preferences.errorLanguage"));
     },
   });
 
@@ -115,12 +117,12 @@ export function PreferencesPage(): ReactNode {
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-6" data-rh-preferences>
       <header>
-        <h1 className="text-2xl font-bold">Cài đặt hệ thống</h1>
-        <p className="text-sm text-muted-foreground">Áp dụng tức thời cho toàn bộ web portal.</p>
+        <h1 className="text-2xl font-bold">{t("web.preferences.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("web.preferences.subtitle")}</p>
       </header>
 
       <section className="rounded-md border p-4" aria-label="Theme">
-        <h3 className="mb-1 text-base font-semibold">Giao diện</h3>
+        <h3 className="mb-1 text-base font-semibold">{t("web.preferences.themeTitle")}</h3>
         <div className="flex gap-2">
           {(["light", "dark"] as RhTheme[]).map((option) => (
             <Button
@@ -132,17 +134,15 @@ export function PreferencesPage(): ReactNode {
               themeMutation.mutate(option); // BE-37 account sync
             }}
             >
-              {option === "light" ? "Sáng" : "Tối"}
+              {option === "light" ? t("web.preferences.themeLight") : t("web.preferences.themeDark")}
             </Button>
           ))}
         </div>
       </section>
 
       <section className="rounded-md border p-4" aria-label="UI language" data-rh-ui-language>
-        <h3 className="mb-1 text-base font-semibold">Ngôn ngữ giao diện</h3>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Đổi ngay lập tức, không cần tải lại. Khác với ngôn ngữ dịch nội dung (cài đặt riêng).
-        </p>
+        <h3 className="mb-1 text-base font-semibold">{t("web.preferences.languageTitle")}</h3>
+        <p className="mb-3 text-xs text-muted-foreground">{t("web.preferences.languageNote")}</p>
         <div className="flex flex-wrap gap-2">
           {LANGUAGES.map((lang) => (
             <Button
