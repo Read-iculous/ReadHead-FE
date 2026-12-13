@@ -1,6 +1,7 @@
 import { AppProvider } from "@/shared/components/AppProvider";
 import { BrowserRouter } from "react-router-dom";
 import { onSessionEnded } from "@/shared/services/apiClient";
+import { installSessionWatch } from "./auth/sessionWatch";
 import { useWebAuthStore } from "./auth/useWebAuthStore";
 import "@/shared/styles/globals.css";
 import {
@@ -20,6 +21,10 @@ onSessionEnded(() => {
     // private mode — the sign-out still happens, only the notice is lost
   }
 });
+
+// F02-C6 + F03-C4 (validation 10): an idle tab re-syncs its session when it
+// becomes visible again; a bootFailed screen retries by itself on reconnect.
+installSessionWatch();
 
 // FE-31: declare the surface + global handlers before first paint.
 setActiveTelemetrySurface("web");

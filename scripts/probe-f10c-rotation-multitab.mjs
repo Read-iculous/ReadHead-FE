@@ -111,6 +111,21 @@ async function waitForDash(page) {
 async function uiLogout(page) {
   // PortalNav (nút Đăng xuất) chỉ render ở /, /dashboard, /quiz, /conversations.
   await page.goto(`${PORTAL}/dashboard`);
+  // Boot có thể dính 429 (bucket /auth 20/phút khi probe chạy các section nặng
+  // liên tiếp) → bootFailed không có PortalNav: bấm Thử lại như waitForDash.
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    if (page.url().includes("/login")) return; // chưa đăng nhập — không cần logout
+    const btn = page.getByRole("button", { name: "Đăng xuất" });
+    if (await btn.isVisible().catch(() => false)) break;
+    const retry = page.getByRole("button", { name: "Thử lại" });
+    if (await retry.isVisible().catch(() => false)) {
+      console.log(`   (uiLogout: bootFailed — bấm Thử lại, nhịp ${attempt})`);
+      await retry.click().catch(() => {});
+      await page.waitForTimeout(20000);
+    } else {
+      await page.waitForTimeout(1500);
+    }
+  }
   await page.getByRole("button", { name: "Đăng xuất" }).click();
   await page.waitForURL(/\/login/, { timeout: 15000 });
 }
@@ -250,6 +265,7 @@ try {
     await p1.bringToFront();
     await p1.waitForTimeout(800);
     await p1.getByRole("link", { name: "Dashboard" }).first().click();
+    await p1.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {}); // đợi redirect kịp diễn ra trước khi decisive sample
     const end = await decisive(p1);
     await p1.goto(`${PORTAL}/highlights`);
     await p1.waitForTimeout(1500);
@@ -270,6 +286,9 @@ try {
 
   /* ---------- F07-C6: luân phiên A↔B 5 vòng ---------- */
   {
+    // Bucket /auth 20/phút vừa bị các section trên khai thác mạnh — chờ 1 cửa
+    // sổ rate-limit để các vòng đo timing không bị 429 làm nhiễu.
+    await new Promise((r) => setTimeout(r, 66000));
     const p = await ctx.newPage();
     wire(p);
     const accounts = [A, B, A, B, A];

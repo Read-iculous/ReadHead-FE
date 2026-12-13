@@ -10,14 +10,16 @@
  * trusts nothing else).
  */
 import { create } from "zustand";
-import { ApiError, purgeInflightRequests } from "@/shared/services/apiClient";
+import { ApiError, isSessionEndedError, purgeInflightRequests } from "@/shared/services/apiClient";
 import {
+  clearInMemorySession,
   fetchCurrentUser,
   hasRefreshToken,
   loginTokens,
   logout as tokenLogout,
   purgeTokens,
   refreshAccessToken,
+  SessionChangedError,
   setTokens,
 } from "./tokenStore";
 import type { User } from "@/shared/types/auth";
@@ -39,6 +41,8 @@ interface WebAuthState {
   demoteToUser: () => void;
   /** Suspended / session ended anywhere: purge + /login (§6). */
   forceSignOut: () => void;
+  /** F07-C3: another tab replaced the browser session with a different account. */
+  sessionChanged: () => void;
 }
 
 export const useWebAuthStore = create<WebAuthState>((set, get) => ({
@@ -58,6 +62,14 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
       const user = await fetchCurrentUser(access);
       set({ status: "authed", user });
     } catch (error) {
+      // F07-C3 (validation 10): the shared refresh token now belongs to a
+      // DIFFERENT session (another tab logged into another account) — do NOT
+      // adopt it and do NOT purge it (that would kill the other tab's live
+      // session). Drop this tab's memory view + flag the notice on /login.
+      if (error instanceof SessionChangedError) {
+        get().sessionChanged();
+        return;
+      }
       // F03-C6 (validation 06): a reload issued WHILE the boot refresh is in
       // flight aborts the fetch (ERR_ABORTED) — that is NOT a dead session.
       // Purging here would destroy a valid refresh token and silently drop
@@ -98,13 +110,36 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
     set({ status: "anon", user: null });
   },
 
+  /**
+   * F02-C6 (validation 10): invoked on visibilitychange — an idle tab re-syncs
+   * its session the moment the user actually LOOKS at it, so a suspended or
+   * revoked account cleans itself up with zero background polling. Also
+   * self-heals an access token that expired while the tab was hidden (BE
+   * returns TOKEN_EXPIRED, which is NOT a session-end code): one silent
+   * refresh then retry. A transient refresh failure (429 / offline) never
+   * signs out (F03: no abrupt logouts); only a definitive 400/401 does.
+   */
   async refreshUser() {
     if (get().status !== "authed") return;
     try {
       const user = await fetchCurrentUser();
       set({ user });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) get().forceSignOut();
+      if (!(error instanceof ApiError) || error.status !== 401) return;
+      if (isSessionEndedError(error)) return; // hook already force-signed-out (main.tsx)
+      try {
+        const access = await refreshAccessToken();
+        set({ user: await fetchCurrentUser(access) });
+      } catch (refreshError) {
+        if (refreshError instanceof SessionChangedError) get().sessionChanged();
+        else if (
+          refreshError instanceof ApiError &&
+          (refreshError.status === 400 || refreshError.status === 401)
+        ) {
+          get().forceSignOut();
+        }
+        // transient (429 / 503 / offline): keep the session — a later tick retries
+      }
     }
   },
 
@@ -121,6 +156,23 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
     // already does it through sessionPurgeService.purgeLocalSessionData.
     purgeInflightRequests();
     purgeTokens();
+    set({ status: "anon", user: null });
+  },
+
+  /**
+   * F07-C3 (validation 10): the shared refresh token was replaced by ANOTHER
+   * tab logging into a different account. This tab must NOT silently adopt
+   * that identity: drop only its own memory + sid binding (the stored refresh
+   * token belongs to the new session — purging it would kill the other tab),
+   * flag the one-shot "session changed" notice on /login, land as anon.
+   */
+  sessionChanged() {
+    clearInMemorySession();
+    try {
+      sessionStorage.setItem("readhead_web_session_changed", "1");
+    } catch {
+      // private mode — the sign-out still happens, only the notice is lost
+    }
     set({ status: "anon", user: null });
   },
 }));

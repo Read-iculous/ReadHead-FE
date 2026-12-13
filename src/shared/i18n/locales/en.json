@@ -284,7 +284,8 @@
         "samePassword": "The new password matches the current one.",
         "adminDeleteForbidden": "Admin accounts cannot delete their own account. Ask another admin to do it."
       },
-      "sessionRevoked": "Your session has ended (the password was just changed or the session was revoked). Please sign in again."
+      "sessionRevoked": "Your session has ended (the password was just changed or the session was revoked). Please sign in again.",
+      "sessionChanged": "The session on this device was switched to a different account from another tab. Please sign in again."
     },
     "dashboard": {
       "title": "Dashboard",

@@ -89,6 +89,25 @@ export function LoginPage(): ReactNode {
     }
   }, [sessionRevoked]);
 
+  // F07-C3 (validation 10): another tab replaced the browser's stored session
+  // with a different account — this tab refused the silent takeover (the
+  // tokenStore sid guard) and flags this notice the same one-shot way.
+  const [sessionChanged] = useState(() => {
+    try {
+      return sessionStorage.getItem("readhead_web_session_changed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    if (!sessionChanged) return;
+    try {
+      sessionStorage.removeItem("readhead_web_session_changed");
+    } catch {
+      // private mode — the notice still shows for this visit
+    }
+  }, [sessionChanged]);
+
   useEffect(() => {
     if (!rateLimited) return;
     const timer = window.setInterval(() => {
@@ -153,6 +172,16 @@ export function LoginPage(): ReactNode {
           className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground"
         >
           {t("web.auth.sessionRevoked")}
+        </p>
+      ) : null}
+
+      {sessionChanged ? (
+        <p
+          role="alert"
+          data-rh-session-changed
+          className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-foreground"
+        >
+          {t("web.auth.sessionChanged")}
         </p>
       ) : null}
 

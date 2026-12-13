@@ -284,7 +284,8 @@
         "samePassword": "Mật khẩu mới trùng với mật khẩu hiện tại.",
         "adminDeleteForbidden": "Tài khoản quản trị viên không thể tự xóa. Hãy nhờ một admin khác thực hiện."
       },
-      "sessionRevoked": "Phiên đăng nhập đã hết hiệu lực (mật khẩu vừa được đổi hoặc phiên bị thu hồi). Vui lòng đăng nhập lại."
+      "sessionRevoked": "Phiên đăng nhập đã hết hiệu lực (mật khẩu vừa được đổi hoặc phiên bị thu hồi). Vui lòng đăng nhập lại.",
+      "sessionChanged": "Phiên trên thiết bị này đã được chuyển sang tài khoản khác ở một tab khác. Vui lòng đăng nhập lại."
     },
     "dashboard": {
       "title": "Trang chủ",

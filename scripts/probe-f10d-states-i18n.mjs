@@ -1,7 +1,8 @@
 /**
  * Validation probe — File 10 (D): admin suspension, idle suspend, unmapped error, banner i18n, throttle.
  * F02-C3  — admin bị suspend giữa phiên (máy khác) → thao tác trong /admin → notice + về /login + trạng thái admin dọn sạch.
- * F02-C6  — tab portal mở YÊN, account bị suspend → quan sát 90s: có tự dọn phiên không (polling nền)?
+ * F02-C6  — tab portal mở YÊN, account bị suspend → KHÔNG polling nền (owner chốt
+ *           12/2026); tab HIỆN lại (visibilitychange) → TỰ dọn phiên, không cần click.
  * F08-C2  — API trả lỗi chưa map (500 QA_WEIRD_CODE) → ErrorBanner chung, không crash, không retry vô hạn, phục hồi được.
  * F08-C7  — banner session-revoked đang hiện → bấm EN/VI trên /login → banner đổi ngôn ngữ TỨC THÌ.
  * F01-C9  — throttle mạng (Slow-3G-like) → splash + skeleton → nội dung, không crash.
@@ -270,20 +271,25 @@ try {
         break;
       }
     }
-    const stillDash = !p.url().includes("/login");
-    const noticeVisible = await p.locator("[data-rh-session-revoked]").isVisible().catch(() => false);
     check(
-      "F02-C6 tab YÊN 90s sau suspend → app TỰ dọn phiên về /login (polling nền)",
-      autoCleaned,
-      autoCleaned ? "tự redirect" : `KHÔNG tự dọn — tab vẫn ở ${p.url()} (notice=${noticeVisible}). Portal không có polling nền: phiên chỉ dọn khi tương tác (xem F02-C2)`,
+      "F02-C6 tab YÊN (không ai nhìn) → KHÔNG polling nền — thiết kế owner-chốt 12/2026 (zero tải nền)",
+      !autoCleaned,
+      autoCleaned ? "bất ngờ: portal có polling nền?" : "phiên giữ nguyên khi tab ẩn — dọn tại thời điểm user nhìn màn hình",
     );
-    if (stillDash) {
-      // chứng minh tương tác sau đó vẫn dọn đúng (không chồng toast)
-      await p.reload();
-      await p.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
-      const notice = await p.locator("[data-rh-session-revoked]").isVisible().catch(() => false);
-      check("F02-C6 (hiện trạng) tương tác kế tiếp → dọn phiên + notice 1 lần, không chồng chất", p.url().includes("/login") && notice, `url=${p.url()}, notice=${notice}`);
-    }
+    // Tab HIỆN lại (user nhìn màn hình) → visibilitychange watcher tự dọn, không cần click.
+    await p.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await p.waitForURL(/\/login/, { timeout: 20000 }).catch(() => {});
+    const notice = await p.locator("[data-rh-session-revoked]").isVisible().catch(() => false);
+    check(
+      "F02-C6 tab HIỆN lại sau suspend → TỰ dọn phiên về /login + notice 1 lần (không cần click, không chồng chất)",
+      p.url().includes("/login") && notice,
+      `url=${p.url()}, notice=${notice}`,
+    );
     await p.close();
   }
 
