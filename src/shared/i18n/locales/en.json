@@ -20,7 +20,8 @@
       "selectionTruncated": "Selection truncated to 10 KB",
       "dismiss": "Dismiss",
       "quiz": "Quiz",
-      "quizTooShort": "Need at least {{minWords}} words to create a quiz"
+      "quizTooShort": "Need at least {{minWords}} words to create a quiz",
+      "summarizeSelection": "Summarize selection"
     },
     "toast": {
       "streamingLabel": "Answering…",
@@ -31,7 +32,10 @@
       "sensitiveBlocked": "Sensitive content detected — the request was blocked.",
       "scanUnavailable": "Security scan is temporarily unavailable — nothing was sent.",
       "extractionUnavailable": "Could not extract this page’s content.",
-      "interrupted": "Connection interrupted — the part already received was saved."
+      "interrupted": "Connection interrupted — the part already received was saved.",
+      "switchedSidePanel": "Switched to the Side Panel",
+      "switchedBubble": "Switched to the bubble — the Side Panel stays open; close it anytime.",
+      "quizGenerateFailed": "Could not generate the quiz — check your connection and try again."
     },
     "highlight": {
       "privacyModeTag": "Privacy Mode",

@@ -20,7 +20,8 @@
       "selectionTruncated": "Vùng chọn được cắt còn 10 KB",
       "dismiss": "Bỏ qua",
       "quiz": "Quiz",
-      "quizTooShort": "Cần tối thiểu {{minWords}} từ để tạo quiz"
+      "quizTooShort": "Cần tối thiểu {{minWords}} từ để tạo quiz",
+      "summarizeSelection": "Tóm tắt đoạn chọn"
     },
     "toast": {
       "streamingLabel": "Đang trả lời…",
@@ -31,7 +32,10 @@
       "sensitiveBlocked": "Phát hiện nội dung nhạy cảm — yêu cầu đã bị chặn.",
       "scanUnavailable": "Kiểm tra bảo mật tạm thời không khả dụng — yêu cầu chưa được gửi.",
       "extractionUnavailable": "Không trích xuất được nội dung trang này.",
-      "interrupted": "Kết nối bị gián đoạn — phần đã nhận vẫn được lưu."
+      "interrupted": "Kết nối bị gián đoạn — phần đã nhận vẫn được lưu.",
+      "switchedSidePanel": "Đã chuyển sang Side Panel",
+      "switchedBubble": "Đã chuyển sang bubble — Side Panel vẫn mở, bạn có thể đóng nó.",
+      "quizGenerateFailed": "Không tạo được quiz — kiểm tra kết nối rồi thử lại."
     },
     "highlight": {
       "privacyModeTag": "Chế độ riêng tư",

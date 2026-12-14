@@ -3,7 +3,7 @@
  * selector and the clear-conversation button. Per ADR-15 the panel may show
  * a "streaming in background tab" badge here later (FE-12 owns streams).
  */
-import { BookOpenCheck, Globe, History, RotateCcw, Square } from "lucide-react";
+import { BookOpenCheck, Globe, History, MessageSquareText, PanelRight, RotateCcw, Square } from "lucide-react";
 import type { TabView } from "@/extension/sidepanel/tabIsolation";
 import { ModelSelector } from "./ModelSelector";
 
@@ -32,12 +32,30 @@ export function HeaderBar(props: {
   onQuizToggle?: () => void;
   /** FE-27: opens the conversation history drawer (explicit bind entry). */
   onHistoryToggle?: () => void;
+  /**
+   * FE-34 (owner 15/12): switch the chat presentation surface — bubble ↔
+   * side panel are two alternative modes, switchable from either header.
+   */
+  onPresentationToggle?: () => void;
+  /** Which surface THIS instance is ("side_panel" → the button switches to bubble). */
+  presentationMode?: "bubble" | "side_panel";
   /** A stream is running in a NON-active tab (ADR-15 badge). */
   streamingInBackground?: boolean;
   /** Explicit Stop for the ACTIVE tab's stream (the only client abort). */
   onStop?: () => void;
 }) {
-  const { view, online, authed, onClear, onQuizToggle, onHistoryToggle, streamingInBackground, onStop } = props;
+  const {
+    view,
+    online,
+    authed,
+    onClear,
+    onQuizToggle,
+    onHistoryToggle,
+    onPresentationToggle,
+    presentationMode = "side_panel",
+    streamingInBackground,
+    onStop,
+  } = props;
   const status: ConnectionStatus = !online ? "offline" : authed ? "connected" : "signed-out";
 
   return (
@@ -111,7 +129,17 @@ export function HeaderBar(props: {
         {connectionLabel(status)}
       </span>
 
-      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+      <div
+        style={{
+          marginLeft: "auto",
+          display: "flex",
+          alignItems: "center",
+          flexWrap: "wrap",
+          rowGap: 6,
+          justifyContent: "flex-end",
+          gap: 8,
+        }}
+      >
         {streamingInBackground && (
           <span
             data-rh-badge="background-stream"
@@ -142,6 +170,38 @@ export function HeaderBar(props: {
           </span>
         )}
         <ModelSelector />
+        {onPresentationToggle && (
+          <button
+            type="button"
+            aria-label={
+              presentationMode === "bubble" ? "Mở trong Side Panel" : "Chuyển sang bubble"
+            }
+            title={
+              presentationMode === "bubble"
+                ? "Mở trong Side Panel — hai chế độ thay thế cho nhau"
+                : "Chuyển sang bubble trên trang"
+            }
+            data-rh-presentation-toggle=""
+            onClick={onPresentationToggle}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 6,
+              borderRadius: 8,
+              border: "1px solid hsl(var(--rh-border))",
+              backgroundColor: "transparent",
+              color: "hsl(var(--rh-foreground))",
+              cursor: "pointer",
+            }}
+          >
+            {presentationMode === "bubble" ? (
+              <PanelRight size={14} aria-hidden />
+            ) : (
+              <MessageSquareText size={14} aria-hidden />
+            )}
+          </button>
+        )}
         {onHistoryToggle && (
           <button
             type="button"

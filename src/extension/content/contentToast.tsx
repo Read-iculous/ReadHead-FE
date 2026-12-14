@@ -10,10 +10,13 @@ import { StrictMode } from "react";
 import { CheckCircle2, Info, XCircle } from "lucide-react";
 
 export type ToastKind = "success" | "error" | "info";
+/** FE-34 (owner 15/12): mode switches announce from a top slide-down card. */
+export type ToastPosition = "bottom" | "top";
 
 interface ToastProps {
   message: string;
   kind: ToastKind;
+  position: ToastPosition;
 }
 
 const KIND_STYLE: Record<ToastKind, { color: string; Icon: typeof Info }> = {
@@ -22,7 +25,7 @@ const KIND_STYLE: Record<ToastKind, { color: string; Icon: typeof Info }> = {
   info: { color: "#1d4ed8", Icon: Info },
 };
 
-function Toast({ message, kind }: ToastProps) {
+function Toast({ message, kind, position }: ToastProps) {
   const { color, Icon } = KIND_STYLE[kind];
   return (
     <div
@@ -31,8 +34,12 @@ function Toast({ message, kind }: ToastProps) {
       style={{
         position: "fixed",
         left: "50%",
-        bottom: "28px",
+        ...(position === "top" ? { top: "16px" } : { bottom: "28px" }),
         transform: "translateX(-50%)",
+        // Owner 15/12: the top card SLIDES DOWN (keyframes re-center with
+        // translateX(-50%)); the bottom toast keeps its original no-animation
+        // behavior (rh-chip-in lacks the centering translate).
+        animation: position === "top" ? "rh-toast-top 240ms ease-out" : undefined,
         display: "flex",
         alignItems: "center",
         gap: "8px",
@@ -56,7 +63,7 @@ function Toast({ message, kind }: ToastProps) {
 }
 
 export interface ContentToastController {
-  show: (message: string, kind?: ToastKind) => void;
+  show: (message: string, kind?: ToastKind, position?: ToastPosition) => void;
   hide: () => void;
 }
 
@@ -67,11 +74,11 @@ export function mountContentToast(shadow: ShadowRoot): ContentToastController {
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   return {
-    show(message, kind = "info") {
+    show(message, kind = "info", position = "bottom") {
       clearTimeout(timer);
       root.render(
         <StrictMode>
-          <Toast message={message} kind={kind} />
+          <Toast message={message} kind={kind} position={position} />
         </StrictMode>,
       );
       timer = setTimeout(() => root.render(null), 3500);
