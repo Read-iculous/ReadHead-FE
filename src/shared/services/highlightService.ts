@@ -15,6 +15,7 @@
  */
 import { ApiError, api } from "./apiClient";
 import { enqueue } from "./outboxQueue";
+import type { SyncMutation } from "@/shared/types/sync";
 import type {
   HighlightColor,
   HighlightCreateRequest,
@@ -25,6 +26,36 @@ import {
   HighlightLimitError,
   HighlightOfflineError,
 } from "@/shared/types/highlights";
+
+/**
+ * F02-C8 outbox relay (2026-12-15): the outbox IndexedDB (`readhead_sync`)
+ * is ORIGIN-partitioned — a content script (http(s) origin) and the panel
+ * sync-leader (chrome-extension://) hold SEPARATE databases, so a direct
+ * enqueue from the content script is invisible to the single-writer leader
+ * (ADR-16) FOREVER. Content scripts relay the mutation through the service
+ * worker (extension origin, `SYNC_ENQUEUE`); the panel/popup and the web
+ * portal (own engine) enqueue directly.
+ */
+function isContentScriptContext(): boolean {
+  return (
+    typeof chrome !== "undefined" &&
+    Boolean(chrome.runtime?.id) &&
+    typeof window !== "undefined" &&
+    /^https?:$/.test(window.location.protocol)
+  );
+}
+
+async function queueMutation(mutation: SyncMutation): Promise<void> {
+  if (isContentScriptContext()) {
+    const res = (await chrome.runtime.sendMessage({
+      type: "SYNC_ENQUEUE",
+      mutation,
+    })) as { ok?: boolean; error?: string } | undefined;
+    if (!res?.ok) throw new Error(res?.error ?? "SYNC_ENQUEUE rejected");
+    return;
+  }
+  await enqueue(mutation);
+}
 
 interface PageData<T> {
   items: T[];
@@ -94,7 +125,7 @@ export async function updateHighlight(
   baseVersion: number,
 ): Promise<HighlightItem | null> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    await enqueue({
+    await queueMutation({
       entity_type: "highlight",
       action: "update",
       entity_id: id,
@@ -111,7 +142,7 @@ export async function updateHighlight(
   } catch (error) {
     // Offline race (the online flag may lag): fall back to the outbox.
     if (!(error instanceof ApiError)) {
-      await enqueue({
+      await queueMutation({
         entity_type: "highlight",
         action: "update",
         entity_id: id,
@@ -127,7 +158,7 @@ export async function updateHighlight(
 /** DELETE /reading/highlights/{id} — offline deletes queue as sync tombstones. */
 export async function deleteHighlight(id: string, baseVersion: number): Promise<boolean> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    await enqueue({
+    await queueMutation({
       entity_type: "highlight",
       action: "delete",
       entity_id: id,
@@ -141,7 +172,7 @@ export async function deleteHighlight(id: string, baseVersion: number): Promise<
     return true;
   } catch (error) {
     if (!(error instanceof ApiError)) {
-      await enqueue({
+      await queueMutation({
         entity_type: "highlight",
         action: "delete",
         entity_id: id,

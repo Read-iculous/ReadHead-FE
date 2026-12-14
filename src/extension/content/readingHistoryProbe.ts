@@ -22,6 +22,7 @@
  */
 import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { INACTIVITY_PAUSE_MS } from "./DwellTracker";
+import { sendMessage } from "@/extension/background/messageBus";
 
 /** Heartbeat granularity: one bus message per 5s of new dwell. */
 export const HEARTBEAT_INTERVAL_S = 5;
@@ -93,13 +94,12 @@ export class ReadingHistoryProbe {
     this.send =
       options.send ??
       ((message) => {
-        // Fire-and-forget: the worker may be asleep or the context torn
-        // down mid-send — a lost reading record is an accepted loss.
-        try {
-          void chrome.runtime.sendMessage(message).catch(() => undefined);
-        } catch {
-          /* extension context invalidated — drop */
-        }
+        // Fire-and-forget — but on the GUARDED bus (F03-C1, §10.1): this 1s
+        // tick is the old generation's heartbeat, so when an extension
+        // reload/update kills the context, THIS call is what discovers it
+        // and mounts the "reload this page" banner. A lost reading record
+        // remains an accepted loss; the banner is not.
+        void sendMessage(message).catch(() => undefined);
       });
   }
 

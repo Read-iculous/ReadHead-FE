@@ -16,6 +16,14 @@
 
 export interface SpaInterceptorOptions {
   onUrlChange: (url: string) => void;
+  /**
+   * Fired SYNCHRONOUSLY the moment ANY navigation signal arrives — before
+   * the 250ms debounce. Consumers invalidate URL-keyed caches here so an
+   * `EXTRACT_PAGE_CONTENT` arriving inside the debounce window (the panel
+   * re-keys off `tabs.onUpdated`, which beats the debounce) can never be
+   * served the PREVIOUS page's article (real-stack F02, 2026-12-15).
+   */
+  onNavigationDetected?: () => void;
   debounceMs?: number;
   doc?: Document;
   win?: Window;
@@ -34,6 +42,7 @@ export interface SpaInterceptorOptions {
 export function installSpaInterceptor(options: SpaInterceptorOptions): () => void {
   const {
     onUrlChange,
+    onNavigationDetected,
     debounceMs = 250,
     doc = document,
     win = window,
@@ -47,6 +56,7 @@ export function installSpaInterceptor(options: SpaInterceptorOptions): () => voi
   const originalReplace = history.replaceState.bind(history);
 
   const schedule = (): void => {
+    onNavigationDetected?.();
     clearTimeout(timer);
     timer = setTimeout(() => {
       const url = win.location.href;

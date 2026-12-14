@@ -85,7 +85,12 @@ import {
 } from "@/shared/services/presentationMode";
 import type { PresentationMode } from "@/shared/types/settings";
 import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
-import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
+import {
+  registerMessageBus,
+  sendMessage,
+  setContextInvalidatedHandler,
+} from "@/extension/background/messageBus";
+import { mountExtensionUpdateBanner } from "./updateBanner";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
 import {
   createAdapterIdentityStore,
@@ -836,6 +841,11 @@ async function init(): Promise<void> {
   // blacklisted (the handshake itself is inert on every other origin).
   initPortalHandshake();
 
+  // F03-C1 (§10.1, owner 2026-12-15): a context killed by an extension
+  // reload/update mounts the "reload this page" banner on its next guarded
+  // chrome.runtime call — the surface never fails silently into the void.
+  setContextInvalidatedHandler(mountExtensionUpdateBanner);
+
   // FE-30: adopt the cached `ui_language` and follow live changes so the
   // bubble/chips re-render in the active language — no page reload, no
   // host-document mutation (the watcher only flips the i18next instance).
@@ -993,6 +1003,13 @@ function bootSurfaces(): void {
   // extension CSP. The worker injects the patch via chrome.scripting.
   installSpaInterceptor({
     requestMainWorldPatch: () => void sendMessage({ type: "INJECT_SPA_PATCH" }).catch(() => undefined),
+    // Real-stack F02 (2026-12-15): the panel re-keys off `tabs.onUpdated`
+    // (fires BEFORE this 250ms debounce) and immediately requests an
+    // extraction — invalidate the cache SYNCHRONOUSLY here so that request
+    // can never be answered with the previous page's article.
+    onNavigationDetected: () => {
+      cachedExtraction = null;
+    },
     onUrlChange: (url) => {
       menu?.dismiss();
       cachedExtraction = null;

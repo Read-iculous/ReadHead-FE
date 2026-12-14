@@ -30,6 +30,14 @@ export default defineManifest({
   default_locale: "vi",
   version: "0.1.0",
   minimum_chrome_version: "116",
+  /**
+   * Fixed extension ID (real-stack F02 validation, 2026-12-15): the ID is
+   * derived from this public key instead of the load path, so E2E probes
+   * (persistent-context relaunch simulation of an extension update) and
+   * `externally_connectable` handoffs see a STABLE id across reinstalls.
+   * Public by design — it is not a secret and signs nothing.
+   */
+  key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnPv5vyhFAND2MIBxbWpHpGXMwpCSLp+i45A2aCfqSk/wNRujpNgkId8OV0WqRYlk6XpYaoHvgbi0rkgyI7pzY4gqtWHwNwyk4tk9b6RQxpvkcmBRat3+49JX/RUdUiAaGlEVZ4engagl0j9N4Z16IBI7moG+9Yb4kcDEd0WxNDlRsIXw+qFTp8HM05els2PMl6V0yAapG9wYMwASAUxHpQhdZbvR8kwSKktVjnqsImLq34lsaSq9LP4V6fmZNHJV6/bn+T0tw7mNCrifnsvn1ZjBvE9ZRFA5SPOv9qYKCIaHVMrnYQ0l9uOGAal9MXeIkOrx5H1j0w527S8eKT+5QwIDAQAB",
   permissions: [
     "activeTab",
     "tabs",

@@ -6,6 +6,14 @@
  * Stateless worker discipline: the active tab id lives in
  * `chrome.storage.session` (dies with the browser session), never in a
  * module variable that an MV3 30-second termination would wipe.
+ *
+ * Active-tab seeding (real-stack F02 validation, 2026-12-15): a tab that is
+ * ALREADY active never fires `tabs.onActivated` — after a worker restart, or
+ * once the tracked tab closes, `rh.activeTabId` would stay null and the
+ * `onUpdated` guard below would drop EVERY URL broadcast for it (the panel
+ * stopped re-keying on SPA navigation). The tracker therefore seeds the id
+ * at boot, self-heals null on an `onUpdated` whose tab is its window's
+ * active tab, and promotes the next active tab when the tracked one closes.
  */
 import { sendMessage } from "./messageBus";
 import type { TabContextInfo } from "@/shared/types/messages";
@@ -38,29 +46,63 @@ async function tabContextInfo(tabId: number): Promise<TabContextInfo | null> {
   }
 }
 
+/** Seed the tracker at boot (see module doc — null tracker drops broadcasts). */
+export async function seedActiveTab(): Promise<void> {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (tab?.id !== undefined) await persistActiveTabId(tab.id);
+  } catch {
+    // No focused window yet (early boot) — the first onActivated seeds it.
+  }
+}
+
+async function broadcastIfTracked(tabId: number): Promise<void> {
+  const context = await tabContextInfo(tabId);
+  if (context) await sendMessage({ type: "TAB_CONTEXT_SWITCHED", context });
+}
+
 /** Register the tracker's listeners exactly once per worker boot. */
 export function registerTabTracker(): void {
+  void seedActiveTab();
+
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     void (async () => {
       await persistActiveTabId(tabId);
-      const context = await tabContextInfo(tabId);
-      if (context) await sendMessage({ type: "TAB_CONTEXT_SWITCHED", context });
+      await broadcastIfTracked(tabId);
     })();
   });
 
-  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     // Only URL/title transitions matter (status:"loading" spam is ignored).
     if (changeInfo.url === undefined && changeInfo.title === undefined) return;
     void (async () => {
-      if ((await readActiveTabId()) !== tabId) return;
-      const context = await tabContextInfo(tabId);
-      if (context) await sendMessage({ type: "TAB_CONTEXT_SWITCHED", context });
+      const activeId = await readActiveTabId();
+      if (activeId === null) {
+        // Self-heal (module doc): adopt the updated tab when it is its
+        // window's active tab — no onActivated ever fired for it.
+        if (!tab?.active) return;
+        await persistActiveTabId(tabId);
+      } else if (activeId !== tabId) {
+        return;
+      }
+      await broadcastIfTracked(tabId);
     })();
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {
     void (async () => {
-      if ((await readActiveTabId()) === tabId) await persistActiveTabId(null);
+      if ((await readActiveTabId()) !== tabId) return;
+      // The tracked tab closed — promote the next active tab (if any)
+      // instead of dropping tracking; null only when no window remains.
+      let next: number | null;
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        next = tab?.id ?? null;
+      } catch {
+        next = null;
+      }
+      await persistActiveTabId(next);
+      if (next !== null) await broadcastIfTracked(next);
     })();
   });
 }

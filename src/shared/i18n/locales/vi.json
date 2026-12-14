@@ -37,6 +37,11 @@
       "switchedBubble": "Đã chuyển sang bubble — Side Panel vẫn mở, bạn có thể đóng nó.",
       "quizGenerateFailed": "Không tạo được quiz — kiểm tra kết nối rồi thử lại."
     },
+    "updateBanner": {
+      "text": "ReadHead đã được cập nhật — hãy tải lại trang này.",
+      "reload": "Tải lại trang",
+      "dismiss": "Đóng"
+    },
     "highlight": {
       "privacyModeTag": "Chế độ riêng tư",
       "noLongerOnPage": "Đánh dấu không còn trên trang",

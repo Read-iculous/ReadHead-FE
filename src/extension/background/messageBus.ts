@@ -26,6 +26,29 @@ export function isContextInvalidated(error: unknown): boolean {
   );
 }
 
+/**
+ * F03-C1 (owner decision 2026-12-15): when a content script discovers its
+ * extension context died (reload/update), it mounts the "Extension was
+ * updated — reload this page" banner (§10.1) instead of failing silently.
+ * The handler is registered per surface — the content script registers the
+ * banner mount; panel/popup never do (their documents die with the
+ * extension, there is nothing to notify). Notification is best-effort and
+ * can never throw into the caller's catch path.
+ */
+let contextInvalidatedHandler: (() => void) | null = null;
+
+export function setContextInvalidatedHandler(handler: (() => void) | null): void {
+  contextInvalidatedHandler = handler;
+}
+
+function notifyContextInvalidated(): void {
+  try {
+    contextInvalidatedHandler?.();
+  } catch {
+    // The banner is best-effort — never mask the original error.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Guarded send helpers (used by every surface, not just the worker)
 // ---------------------------------------------------------------------------
@@ -34,7 +57,10 @@ export async function sendMessage<T = void>(message: ExtensionMessage): Promise<
   try {
     return (await chrome.runtime.sendMessage(message)) as T;
   } catch (error) {
-    if (isContextInvalidated(error)) throw new ExtensionContextInvalidatedError(error);
+    if (isContextInvalidated(error)) {
+      notifyContextInvalidated();
+      throw new ExtensionContextInvalidatedError(error);
+    }
     throw error;
   }
 }
@@ -43,7 +69,10 @@ export async function sendToTab<T = void>(tabId: number, message: ExtensionMessa
   try {
     return (await chrome.tabs.sendMessage(tabId, message)) as T;
   } catch (error) {
-    if (isContextInvalidated(error)) throw new ExtensionContextInvalidatedError(error);
+    if (isContextInvalidated(error)) {
+      notifyContextInvalidated();
+      throw new ExtensionContextInvalidatedError(error);
+    }
     throw error;
   }
 }

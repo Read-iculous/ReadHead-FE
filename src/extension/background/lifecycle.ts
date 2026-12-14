@@ -12,6 +12,7 @@ import { sendToTab } from "./messageBus";
 import type { MessageHandlers } from "./messageBus";
 import { handleReadingDwellTick } from "./readingHistoryRecorder";
 import { proxyApi } from "./apiProxy";
+import { enqueue as outboxEnqueue } from "@/shared/services/outboxQueue";
 import { spaMainWorldPatch } from "@/extension/content/spaMainWorldPatch";
 
 /** Schemes a content script can never be injected into. */
@@ -176,6 +177,29 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
     },
     /** Content scripts cannot read their own tab id — echo sender.tab.id. */
     GET_TAB_INFO: async (_message, sender) => sender.tab?.id ?? null,
+    /**
+     * F02-C8 outbox relay (2026-12-15): the outbox IndexedDB is
+     * ORIGIN-partitioned — content-script (http(s)) enqueues would land in a
+     * database the panel sync-leader (extension origin) can never read.
+     * The worker relays the mutation into the extension-origin outbox
+     * (ADR-16 discipline intact: the worker only WRITES the queue; the
+     * leader still owns every flush). Top-frame http(s) senders only.
+     */
+    SYNC_ENQUEUE: async (message, sender) => {
+      if (
+        sender.id !== chrome.runtime.id ||
+        sender.frameId !== 0 ||
+        !/^https?:\/\//.test(sender.url ?? "")
+      ) {
+        return { ok: false, error: "SYNC_ENQUEUE foreign sender" };
+      }
+      try {
+        const item = await outboxEnqueue(message.mutation);
+        return { ok: true, id: item.id };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
     /**
      * Bug #9 (real-stack E2E 2026-12-10): the SPA interceptor needs the
      * PAGE's history patched, but content scripts are isolated-world (their

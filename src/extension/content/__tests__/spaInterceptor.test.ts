@@ -91,4 +91,25 @@ describe("spaInterceptor (FE-08)", () => {
     vi.advanceTimersByTime(300);
     expect(urlChanges).toEqual([window.location.origin + "/main-world-nav"]);
   });
+
+  it("fires onNavigationDetected SYNCHRONOUSLY — before the debounce (F02 cache race)", () => {
+    // Real-stack F02 (2026-12-15): the panel re-keys off tabs.onUpdated and
+    // asks for an extraction INSIDE the 250ms window; the consumer must be
+    // able to invalidate its cache at DETECTION time, not at fire time.
+    uninstall();
+    const detected: number[] = [];
+    uninstall = installSpaInterceptor({
+      onUrlChange: (url) => urlChanges.push(url),
+      onNavigationDetected: () => detected.push(Date.now()),
+      debounceMs: 250,
+    });
+
+    window.history.pushState({}, "", "/race");
+    expect(detected).toHaveLength(1); // synchronous — debounce still pending
+    expect(urlChanges).toEqual([]); // debounce has not fired yet
+
+    vi.advanceTimersByTime(250);
+    expect(detected).toHaveLength(1); // not re-fired by the debounce itself
+    expect(urlChanges).toEqual([window.location.origin + "/race"]);
+  });
 });
