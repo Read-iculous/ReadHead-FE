@@ -215,31 +215,18 @@ describe("history toggle", () => {
   };
 
   /**
-   * Owner decision 14/12 (supersedes the FE-13 page-only default): the list
-   * opens on "Tất cả" so quizzes taken on OTHER pages stay reviewable.
+   * Owner ruling 14/12 (FINAL): the panel/bubble history list is
+   * PAGE-SCOPED ONLY — quizzes from other pages never leak in; the
+   * account-wide history lives in the web portal.
    */
-  it("defaults to the account-wide scope — other pages' quizzes are listed", async () => {
+  it("lists ONLY the current page's quizzes (client-side scoping)", async () => {
     apiMock.mockResolvedValue(HISTORY_PAGE);
     mount();
     fireEvent.click(screen.getByRole("button", { name: /Xem lịch sử/ }));
     await flush();
 
     const rows = document.querySelectorAll("[data-rh-quiz-history-row]");
-    expect(rows).toHaveLength(2);
-    expect(screen.getByText("Other page")).toBeTruthy();
-    expect(screen.getByText("Article A")).toBeTruthy();
-  });
-
-  it("'Trang này' restores the client-side page filter", async () => {
-    apiMock.mockResolvedValue(HISTORY_PAGE);
-    mount();
-    fireEvent.click(screen.getByRole("button", { name: /Xem lịch sử/ }));
-    await flush();
-    fireEvent.click(screen.getByRole("button", { name: "Trang này" }));
-    await flush();
-
-    const rows = document.querySelectorAll("[data-rh-quiz-history-row]");
-    expect(rows).toHaveLength(1); // FE-13 scoping kept only THIS page
+    expect(rows).toHaveLength(1); // client-side scoping kept only THIS page
     expect(rows[0].textContent).toContain("1/2");
     expect(screen.queryByText("Other page")).toBeNull();
   });
