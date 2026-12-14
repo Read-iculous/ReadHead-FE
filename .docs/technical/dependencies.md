@@ -1,5 +1,8 @@
 # Dependencies — ReadHead-FE
 
+> [!WARNING]
+> **Pins superseded by the FE-01 scaffold rebuild (2026-12-07)**: the rebuilt `package.json` on `feat/fe01-scaffold` is now the source of truth for what is actually installed — latest-stable verified combo: Vite 8.4.1, `@crxjs/vite-plugin` 3.0.0, TypeScript 5.9.3 (TS 7 blocked by typescript-eslint peer `<6.1`), ESLint 10.16.0, React 18.3.1 (per AGENTS.md stack), react-router-dom 7.18, @tanstack/react-query 5.108. The tables below describe the *previous* build's pin policy and are kept for the porting tasks (FE-02+) to add remaining dependencies from.
+
 > **Version authority**: this file is the single source of truth for version pins. Where `technical/tech-stack.md` or any task mentions a different range, **this file wins** (aligned 2026-12-05; previously `tech-stack.md` drifted on axios/TypeScript/Vite pins).
 
 ## Production Dependencies (`dependencies`)

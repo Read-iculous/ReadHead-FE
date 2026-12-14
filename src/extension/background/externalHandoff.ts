@@ -1,0 +1,117 @@
+/**
+ * FE-37 external token handoff receiver (Spec v2 §2.6).
+ *
+ * The Web Portal (declared via manifest `externally_connectable`) sends
+ * `{ type: 'READHEAD_TOKEN_HANDOFF', access_token, refresh_token, expires_in }`
+ * through `chrome.runtime.sendMessage(EXTENSION_ID, …)` right after a
+ * successful sign-in. The worker validates the SENDER ORIGIN, applies the
+ * handoff (`extensionTokenStore`: access in-memory, refresh into
+ * `chrome.storage.local`), verifies the session with `GET /users/me`, and
+ * broadcasts `AUTH_HANDOFF_COMPLETED` so the onboarding Auth step continues.
+ *
+ * Security contract:
+ *  - Messages from any origin OTHER than the portal are IGNORED SILENTLY —
+ *    no response, no state change, no log (Spec v2 scenario).
+ *  - Only this exact message type is accepted; unknown types are dropped.
+ *  - Token values are never logged; the response carries only the verified
+ *    user id / a plain error string.
+ */
+import { ApiError } from "@/shared/services/apiClient";
+import {
+  applyHandoff,
+  type TokenHandoffPayload,
+} from "@/shared/services/extensionTokenStore";
+import { WEB_PORTAL_URL } from "@/shared/services/config";
+
+/** Origin the manifest `externally_connectable.matches` entry declares. */
+export const PORTAL_ORIGIN = WEB_PORTAL_URL.replace(/\/$/, "");
+
+export type ExternalHandoffResponse =
+  | { ok: true; user_id: string }
+  | { ok: false; error: string };
+
+/** Parse the origin of `sender.url` (fall back to `sender.origin`). */
+export function senderOrigin(sender: chrome.runtime.MessageSender): string | null {
+  const raw = sender.url ?? sender.origin;
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** True only when the message came from the Web Portal origin. */
+export function isTrustedPortalSender(sender: chrome.runtime.MessageSender): boolean {
+  return senderOrigin(sender) === PORTAL_ORIGIN;
+}
+
+/** Narrow an unknown external message to the handoff payload shape. */
+export function isTokenHandoffMessage(message: unknown): message is TokenHandoffPayload {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "READHEAD_TOKEN_HANDOFF"
+  );
+}
+
+/**
+ * Broadcast `AUTH_HANDOFF_COMPLETED` to the other extension contexts.
+ * `Promise.resolve` wrapping keeps this safe against both the promise-based
+ * Chrome API and callback-style test harnesses; delivery failure (no
+ * surface open) is never an error — the state is persisted.
+ */
+export function broadcastHandoffComplete(userId: string): void {
+  try {
+    void Promise.resolve(
+      chrome.runtime.sendMessage({ type: "AUTH_HANDOFF_COMPLETED", user_id: userId }),
+    ).catch(() => undefined);
+  } catch {
+    // no surfaces to notify — the wizard resumes from persisted state
+  }
+}
+
+/**
+ * Pure handler — exported for unit tests (wrong origin / wrong type are
+ * decided BEFORE any state mutation). Returns `null` when the message must
+ * be ignored silently (no sendResponse at all).
+ */
+export async function handleExternalHandoff(
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+): Promise<ExternalHandoffResponse | null> {
+  if (!isTrustedPortalSender(sender) || !isTokenHandoffMessage(message)) {
+    return null;
+  }
+  try {
+    const user = await applyHandoff(message);
+    // Broadcast to every extension surface (Side Panel wizard listens);
+    // runtime messages never loop back into this worker's own listeners.
+    broadcastHandoffComplete(user.id);
+    return { ok: true, user_id: user.id };
+  } catch (error) {
+    return {
+      ok: false,
+      error:
+        error instanceof ApiError
+          ? `VERIFY_FAILED_${error.status}`
+          : "HANDOFF_FAILED",
+    };
+  }
+}
+
+/** Register the `onMessageExternal` listener (called once at worker boot). */
+export function registerExternalHandoff(): void {
+  chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+    // Wrong origin / wrong type → silent ignore: close the channel
+    // immediately (no response) so the portal's promise settles at once.
+    if (!isTrustedPortalSender(sender) || !isTokenHandoffMessage(message)) {
+      return false;
+    }
+    void handleExternalHandoff(message, sender).then((response) => {
+      if (response) sendResponse(response);
+    });
+    // Keep the channel open for the async verify round-trip.
+    return true;
+  });
+}

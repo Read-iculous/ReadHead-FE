@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ReadHead — Web Portal</title>
+    <script>
+      /* F16-C3 (validation file 07): bind the persisted theme/contrast BEFORE
+         first paint. ThemeProvider only applies after React mounts, which
+         flashed the light default for dark-theme users. Keys/copy must stay in
+         sync with src/shared/theme (tokens.ts + ThemeProvider.tsx). */
+      try {
+        if (localStorage.getItem("rh.theme") === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+        if (localStorage.getItem("rh.contrast") === "high") {
+          document.documentElement.setAttribute("data-contrast", "high");
+        }
+      } catch {
+        /* storage unavailable (private mode) — default light tokens apply */
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/web/main.tsx"></script>
+  </body>
+</html>

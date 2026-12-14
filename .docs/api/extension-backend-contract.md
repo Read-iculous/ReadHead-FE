@@ -1,6 +1,6 @@
 # Contract backend cho browser extension ReadHead
 
-> **Luồng hiện tại (2026-12-05): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 48 API hoạt động. Tài liệu 57 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
+> **Luồng hiện tại (2026-12-07): extension và backend local dùng `X-User-ID` mặc định, không login/Bearer/refresh.** Khi flag `DEV_USER_ID_AUTH_ENABLED=true`, backend không fallback JWT và không đăng ký `/auth/*`; có 49 API hoạt động. Tài liệu 58 API và các mô tả JWT/OAuth bên dưới bao gồm contract legacy, chỉ bật lại khi flag false + restart. User ID phải tồn tại/active; mode này chỉ dùng ở development. Xem [quickstart](../development/extension-quickstart.md).
 
 
 Ngày đối chiếu: **2026-12-05**. Backend: **`450a457`**; frontend trước lần cập nhật tài liệu này: **`aa10420`**. Phạm vi: Chrome/Chromium extension Manifest V3 theo kiến trúc hiện có của dự án. Chưa cam kết tương thích Firefox hoặc trình duyệt không có Side Panel tương ứng.
@@ -77,7 +77,7 @@ Tất cả path bên dưới đã bỏ prefix `/api/v1` cho ngắn. `?` trong t�
 ```ts
 type UUID = string;
 type ISODateTime = string;
-type Provider = "openai" | "gemini" | "claude";
+type Provider = "openai" | "gemini" | "claude" | "custom"; // "custom" (BE-34): OpenAI-compatible endpoint tự khai báo qua base_url
 type TargetLanguage = "vi" | "en" | "ja" | "zh" | "ko" | "fr" | "de" | "es";
 interface TokenPair {
   access_token: string;
@@ -115,7 +115,8 @@ interface User {
 | Method/path | Request | Success |
 |---|---|---|
 | `GET /api-keys` | — | `data: ApiKeyMeta[]` |
-| `POST /api-keys` | `{provider, api_key, set_active?: boolean}`; mặc định true | 201, `data: ApiKeyMeta`; key 8–4096 ký tự |
+| `POST /api-keys` | `{provider, api_key, base_url?, model?, set_active?: boolean}`; mặc định true. **BE-34:** `base_url` bắt buộc khi `provider: "custom"`, chỉ hợp lệ cho custom; `model` là model probe tùy chọn | 201, `data: ApiKeyMeta` (custom có thêm `base_url`); key 8–4096 ký tự |
+| `POST /api-keys/test` | `{provider, api_key, base_url?, model?}` (**Live since BE-34**) | `data: {valid, message}`; probe provider/model **không lưu gì** — dùng cho nút "Test Key" |
 | `POST /api-keys/{provider}/validate` | Không body | `data: {valid: true, message: string}`; kiểm tra key **đã lưu** |
 | `DELETE /api-keys/{provider}` | — | 204; xóa provider mặc định đặt `default_provider = null`, tăng settings version |
 | `GET /users/me/settings` | — | `data: Settings` |
@@ -124,6 +125,7 @@ interface User {
 ```ts
 interface ApiKeyMeta {
   id: UUID; provider: Provider; key_hint: string; is_active: boolean;
+  base_url?: string;           // chỉ có khi provider = "custom" (BE-34)
   last_validated_at: ISODateTime | null;
   created_at: ISODateTime; updated_at: ISODateTime;
 }
@@ -147,6 +149,9 @@ interface Settings {
   data_protection_mode: boolean;
   privacy_mode_enabled: boolean;
   personalization_consent: boolean;
+  persona: "general" | "student" | "researcher" | "accessibility" | "language_learner"; // BE-35, default "general"
+  dwell_tracking_enabled: boolean;  // BE-35, default true
+  gaze_assist_enabled: boolean;     // BE-35, default false — placeholder cho gaze-adaptive (chưa implement client)
   blacklisted_domains: string[];
   version: number;
   updated_at: ISODateTime;
@@ -158,15 +163,7 @@ type SettingsPatch = { version: number } & Partial<Omit<Settings, "id" | "versio
 
 Không gửi `id`/`updated_at` trong PATCH. Các field được gửi không chấp nhận null. `version >= 1` bắt buộc; stale version trả `409 SETTINGS_VERSION_CONFLICT` với `server_record`, `client_version`. Refetch rồi để người dùng xác nhận thay đổi, không ghi đè tự động. Nếu chỉ đổi provider, backend chọn model mặc định của provider mới. Accessibility object có defaults trong schema: gửi **đầy đủ profile sau khi merge với state hiện tại** để tránh reset các field bị bỏ về default. Blacklist tối đa 100 hostname/pattern, mỗi mục tối đa 255 ký tự, không URL, không `/` hoặc `:`.
 
-Model picker lấy snapshot từ [factory backend](../../../ReadHead-BE/app/core/ai/factory.py), **không có `GET /models`**:
-
-| Provider | Default trong source | Model được whitelist cho request khai báo model |
-|---|---|---|
-| `openai` | `gpt-4o-mini` | `gpt-4o-mini`, `gpt-4o` |
-| `gemini` | `gemini-1.5-flash` | `gemini-1.5-flash`, `gemini-1.5-pro`, `gemini-3.1-flash-lite-preview`, `gemini-3.5-flash-lite` |
-| `claude` | `claude-3-5-sonnet-latest` | `claude-3-5-sonnet-latest`, `claude-3-5-sonnet`, `claude-3-haiku` |
-
-Đây là whitelist trong commit backend, **không xác nhận model còn khả dụng upstream**. Explicit `model` ngoài whitelist trả `400 UNSUPPORTED_MODEL`; settings pair sai trả `400 INVALID_PROVIDER_MODEL_PAIR`; model bị upstream từ chối trả `502 UPSTREAM_AI_ERROR`. Lưu key không bảo đảm có quyền dùng model đã chọn. Nhiều provider có thể đồng thời có key active; `set_active` không phải chọn provider mặc định.
+Model picker **không có `GET /models`** và **không còn whitelist model (BE-34)**: BE chấp nhận bất kỳ chuỗi model nào (1–100 ký tự) cho `model` khai báo trong request, dispatch thẳng upstream. Model lạ/không khả dụng sẽ bị upstream từ chối và trả về `502 UPSTREAM_AI_ERROR` (không còn `400 UNSUPPORTED_MODEL`). Provider `custom` không có model mặc định: switch `default_provider` sang `"custom"` trong PATCH mà không gửi `default_model` trả `422 VALIDATION_ERROR` trên field `default_model`. Nhiều provider có thể đồng thời có key active; `set_active` không phải chọn provider mặc định.
 
 ## 6. Request AI, tab binding và SSE
 
@@ -184,7 +181,7 @@ interface AIStreamRequest {
   user_prompt?: string;      // mặc định "", <=2000 byte UTF-8
   target_language?: TargetLanguage | null;
   provider?: Provider | null;
-  model?: string | null;     // khi có: 1..100 ký tự và thuộc whitelist
+  model?: string | null;     // khi có: 1..100 ký tự; không còn whitelist (BE-34) — model lạ trả 502 UPSTREAM_AI_ERROR
   bypass_protection?: boolean; // mặc định false
   ephemeral_history?: Array<{role: "user" | "assistant"; content: string}>;
 }
@@ -359,7 +356,7 @@ Sync chỉ chứa conversations/highlights/settings; messages, reading history, 
 | 403 `EMAIL_NOT_VERIFIED` | Verify-pending + resend; không coi là token expired |
 | 400 `NO_ACTIVE_API_KEY`, `KEY_VALIDATION_FAILED` | Mở BYOK; lỗi key mới không xóa key cũ đã lưu |
 | SSE `UPSTREAM_KEY_INVALID` | Giữ partial, báo key bị từ chối, mở Options; không auto-delete key |
-| 400 `UNSUPPORTED_MODEL`, `INVALID_PROVIDER_MODEL_PAIR`, `UNSUPPORTED_PROVIDER`, `UNSUPPORTED_LANGUAGE` | Lỗi chọn cấu hình; không gửi lại payload y hệt |
+| 400 `INVALID_PROVIDER_MODEL_PAIR` (chỉ custom thiếu `base_url`), `422 VALIDATION_ERROR` (custom thiếu `default_model` khi switch provider), `UNSUPPORTED_PROVIDER`, `UNSUPPORTED_LANGUAGE` | Lỗi chọn cấu hình; không gửi lại payload y hệt |
 | 400 `SENSITIVE_DATA_DETECTED`, `DOMAIN_BLOCKED_BY_PRIVACY` | Modal policy theo §7; không auto-send |
 | 400 `TAB_CONTEXT_MISMATCH`, 409 `CONVERSATION_BUSY` | Bind rõ ràng hoặc tạo context mới; không chuyển stream sang tab hiện tại |
 | 409 `SETTINGS_VERSION_CONFLICT`, `SYNC_CONFLICT` | Giữ thay đổi local, refetch và giải quyết conflict |
@@ -397,7 +394,7 @@ Các checkbox là tiêu chí triển khai sắp tới, **chưa đánh dấu đã
 
 Khi backend đổi: cập nhật commit/date, request/response/error/limit liên quan, inventory route, contract matrix và SSE doc trong cùng thay đổi. Nếu source khác yêu cầu mong muốn, ghi rõ hành vi hiện tại và gap; không tự bổ sung API chưa có. Phụ lục là inventory tĩnh lấy từ AST router, không thay thế OpenAPI runtime. Chưa export OpenAPI live trong môi trường khảo sát này vì thiếu dependency backend/storage.
 
-## 15. Inventory toàn bộ 57 HTTP operations
+## 15. Inventory toàn bộ 58 HTTP operations
 
 Mọi path bên dưới có prefix `/api/v1`. `Public` không cần Bearer; `Optional` chỉ resend verification; `User` cần active user/session; `Admin` thêm role admin. Status success đọc từ router; health và history record có status động như chú thích. Các API admin không phải phạm vi UI extension đầu tiên.
 
@@ -426,6 +423,7 @@ Mọi path bên dưới có prefix `/api/v1`. `Public` không cần Bearer; `Opt
 | `PATCH` | `/users/me/settings` | User | `UserSettingUpdateRequest` | 200 | `Envelope[UserSettingResponse]` |
 | `GET` | `/api-keys` | User | `—` | 200 | `Envelope[list[ApiKeyResponse]]` |
 | `POST` | `/api-keys` | User | `ApiKeyCreateRequest` | 201 | `Envelope[ApiKeyResponse]` |
+| `POST` | `/api-keys/test` | User | `ApiKeyTestRequest` | 200 | `Envelope[probe JSON]` (**Live since BE-34**) |
 | `DELETE` | `/api-keys/{provider}` | User | `—` | 204 | `empty` |
 | `POST` | `/api-keys/{provider}/validate` | User | `—` | 200 | `service JSON` |
 | `POST` | `/ai/check-sensitive` | User | `SensitiveCheckRequest` | 200 | `service JSON` |
@@ -463,4 +461,4 @@ Mọi path bên dưới có prefix `/api/v1`. `Public` không cần Bearer; `Opt
 
 ## Named profile onboarding (2026-12-05)
 
-Public `POST /api/v1/profiles` is active only in development User-ID mode (48 active operations; legacy JWT mode still 57). Request `{full_name, profile_id?}`: trimmed name 1–150, no NUL, optional UUID v4 for idempotent setup. Returns `201 Envelope<User>`. Creates role user + settings atomically, without password/AuthSession/email dispatch; internal reserved email is unverified. Names do not identify an existing user. Same active profile ID/name can be retried; conflicting IDs return `409 PROFILE_ID_CONFLICT`. Creation is auth-bucket IP-limited (default 20/min), regardless of supplied X-User-ID. See [shared backend](../development/shared-backend-and-onboarding.md).
+Public `POST /api/v1/profiles` is active only in development User-ID mode (49 active operations; legacy JWT mode still 58). Request `{full_name, profile_id?}`: trimmed name 1–150, no NUL, optional UUID v4 for idempotent setup. Returns `201 Envelope<User>`. Creates role user + settings atomically, without password/AuthSession/email dispatch; internal reserved email is unverified. Names do not identify an existing user. Same active profile ID/name can be retried; conflicting IDs return `409 PROFILE_ID_CONFLICT`. Creation is auth-bucket IP-limited (default 20/min), regardless of supplied X-User-ID. See [shared backend](../development/shared-backend-and-onboarding.md).

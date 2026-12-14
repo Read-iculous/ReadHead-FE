@@ -1,0 +1,1071 @@
+/**
+ * ReadHead content script entry (FE-07 + FE-08 + FE-09 + FE-19).
+ *
+ * Declared in the manifest for http(s) pages with `all_frames` + `document_idle`.
+ * FE-07 stack:
+ *  - closed Shadow DOM overlay (`<readhead-overlay-root>`, shadowRoot.ts)
+ *  - SelectionWatcher (capture phase, editable/double-click/micro filters)
+ *  - Floating action bubble (FE-33: Explain/Summarize/Translate stream an
+ *    in-page TOAST; "Hỏi AI" stages the selection as the page draft and
+ *    opens the chat surface (FE-34 mode-aware); the Highlight chip is
+ *    handled in-page by HighlightManager — FE-19)
+ *  - FE-34 chat surface: bubble mode = launcher + iframe hosting the
+ *    SidePanelApp stack inside this closed shadow; side_panel mode =
+ *    chrome.sidePanel. Live mode switch (settings) without reload.
+ *  - Hotkeys Alt+R / Ctrl+Shift+E (yield to host bindings), Escape dismiss
+ * FE-08 stack:
+ *  - DOMExtractor (readability + density fallback, 150-char protected gate)
+ *  - SPA interceptor (History hooks + title observer, 250ms debounce):
+ *    URL changes dismiss the bubble, notify the worker (TAB_URL_CHANGED)
+ *    and re-extract + broadcast PAGE_CONTENT_EXTRACTED automatically
+ *  - answers EXTRACT_PAGE_CONTENT requests from the Side Panel
+ *  - cross-origin/sandboxed frames skip auto-extraction (guidance path)
+ * FE-09 stack:
+ *  - AccessibilityRenderer: OpenDyslexic + bionic + line-height presets,
+ *    driven by the LOCAL-FIRST `readhead_accessibility` prefs store —
+ *    `chrome.storage.onChanged` applies toggles instantly in every open
+ *    tab with zero BE dependency; self-heal cleans orphans at boot; SPA
+ *    navigation reverts + re-applies after a 300ms DOM settle.
+ */
+import { extractArticle, isCrossOriginFrame, type ExtractionOutcome } from "./DOMExtractor";
+import {
+  AccessibilityRenderer,
+  isBlacklistedHost,
+  isCanvasOrIframeFirst,
+} from "./AccessibilityRenderer";
+import {
+  getAccessibilityPrefs,
+  isProfileInert,
+  profilesEqual,
+  subscribeAccessibilityPrefs,
+} from "@shared/services/accessibilityPrefs";
+import type { AccessibilityProfile, Settings } from "@/shared/types/settings";
+import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
+import { api } from "@/shared/services/apiClient";
+import { currentIdentity } from "@/shared/services/identity";
+import {
+  initTelemetryPrivacyGate,
+  installGlobalErrorTelemetry,
+  setActiveTelemetrySurface,
+} from "@/shared/services/errorTelemetry";
+import type {
+  ProactiveSuggestRequest,
+  ProactiveSuggestResponse,
+} from "@/shared/types/proactive";
+import { DwellTracker, dwellThresholdFor, type DwellPersistence, type DwellTick } from "./DwellTracker";
+import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
+import { installSpaInterceptor } from "./spaInterceptor";
+import { initPortalHandshake } from "./portalHandshake";
+import { scrollToCitation } from "./citationScroll";
+import { mountQuizCompletionPrompt } from "./quizCompletionPrompt";
+import { countWords } from "@/shared/types/quiz";
+import { mountAutoQuizGenerator } from "./autoQuizGenerator";
+import { recordQuizTurn } from "@/shared/services/chatTurnRecorder";
+import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
+import { attachOverlay } from "./shadowRoot";
+import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
+import { mountContentToast } from "./contentToast";
+import {
+  createQuickActionRunner,
+} from "./quickActionRunner";
+import { mountQuickActionToast } from "./QuickActionToast";
+import { mountQuizToast, type QuizToastController } from "./QuizToast";
+import {
+  restoreChatBubbleSurface,
+  type ChatBubbleController,
+} from "./ChatBubbleSurface";
+import {
+  chatSurfaceUrl,
+  readPresentationMode,
+  subscribePresentationMode,
+} from "@/shared/services/presentationMode";
+import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
+import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
+import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
+import {
+  createAdapterIdentityStore,
+  setIdentityStore,
+} from "@/shared/services/identity";
+import { writeDraft } from "@/shared/services/draftRecoveryService";
+import {
+  hydrateI18nLanguage,
+  translate,
+  watchUiLanguageStorage,
+} from "@/shared/i18n";
+import { ReadingHistoryProbe } from "./readingHistoryProbe";
+import type { ExtractedArticle } from "./DOMExtractor";
+import type { ReadHeadAction } from "@/shared/types/messages";
+
+import shadowStyles from "@shared/styles/shadow-dom.css?inline";
+
+/** Compiled Shadow-DOM CSS (tokens + Tailwind utilities used by in-page UI). */
+export const SHADOW_DOM_STYLES: string = shadowStyles;
+
+let menu: FloatingMenuController | null = null;
+/** FE-19: in-page highlight engine + popover + re-hydration observer. */
+let highlightFeature: HighlightFeatureHandle | null = null;
+/** Live selection Range captured when the bubble opens (chip click consumes it). */
+let pendingHighlightRange: Range | null = null;
+let cachedTabId: number | null = null;
+/** Last good extraction — re-broadcast on EXTRACT_PAGE_CONTENT requests. */
+let cachedExtraction: ExtractionOutcome | null = null;
+/** FE-13: bottom-of-article quiz completion prompt (one per article). */
+let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
+/** FE-36: dwell-triggered auto quiz generation (one per article per session). */
+let autoQuiz: ReturnType<typeof mountAutoQuizGenerator> | null = null;
+/**
+ * FE-15/FE-41 device-local master switch. OFF detaches EVERY in-page
+ * surface (typography reverts, chips/menus/prompt hide, tracker stops) and
+ * gates all new in-page activity — the host page returns to pristine state
+ * in < 200ms. ON re-attaches without a reload.
+ */
+let masterEnabled = true;
+/**
+ * FE-16 domain privacy gate — THIS FRAME's origin (top page or iframe) is
+ * blacklisted. Per-frame by construction: every content-script frame checks
+ * its own `location.hostname`, so a blacklisted iframe origin gets zero
+ * bubbles/chips even on an allowed top-level page (spec edge case).
+ */
+let domainBlocked = false;
+/** Booted surfaces? (boot is deferred for blacklisted frames — zero DOM). */
+let surfacesBooted = false;
+
+/** Effective extension activity for this frame (both gates ANDed). */
+function extensionActive(): boolean {
+  return masterEnabled && !domainBlocked;
+}
+
+/** Apply the combined master+domain state to every live surface. */
+function applyActiveState(): void {
+  if (extensionActive()) {
+    // FE-41 re-attach — every step is isolated: one failing surface must
+    // never block the others (the bubble re-mount used to be the LAST
+    // statement, so a throw above it silently skipped the revive).
+    try {
+      void syncAccessibility(true);
+    } catch (error) {
+      console.debug("[ReadHead] typography re-attach failed", error);
+    }
+    try {
+      ensureDwellTracker();
+    } catch (error) {
+      console.debug("[ReadHead] dwell tracker re-attach failed", error);
+    }
+    try {
+      highlightFeature?.reactivate(); // FE-19: re-apply marks + resume observer
+    } catch (error) {
+      console.debug("[ReadHead] highlight re-attach failed", error);
+    }
+    // FE-34 re-attach: also revive a CLOSED-but-non-null controller — after
+    // a master OFF→ON cycle a stale pointer must never suppress the mount.
+    if (surfacesBooted && (!chatBubble || !chatBubble.isMounted())) void mountChatBubble();
+    return;
+  }
+  // OFF / blocked — in-page teardown, synchronous, no BE dependency.
+  renderer.revert();
+  renderedProfile = null;
+  chip?.hide();
+  menu?.dismiss();
+  chatBubble?.close(); // FE-34: the bubble is an in-page surface too
+  chatBubble = null;
+  tracker?.stop();
+  tracker = null;
+  quizPrompt?.resetForNavigation(location.href);
+  highlightFeature?.teardownVisuals(); // FE-19: pristine host DOM (marks unwrapped)
+}
+
+/**
+ * F01-C10 (owner decision 2026-12-14): the blacklist is privacy
+ * infrastructure — when the settings cache is MISSING (never synced,
+ * storage error) the gate cannot know whether this domain is protected
+ * → fail CLOSED (surfaces stay down until a settings sync arrives). An
+ * EMPTY list from a synced cache is a known allow-all state, not absence.
+ */
+async function readBlacklistPatterns(): Promise<string[] | null> {
+  try {
+    const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
+      STORAGE_KEYS.settings,
+    );
+    if (!cached) return null; // never synced → fail closed
+    return cached.blacklisted_domains ?? [];
+  } catch {
+    return null; // storage error → fail closed
+  }
+}
+
+/**
+ * FE-16 domain gate: resolve this frame's blocked state from the cached
+ * settings, subscribe for live changes. Returns whether the frame starts
+ * BLOCKED (→ the caller skips surface boot entirely: zero DOM injection).
+ */
+async function startDomainGate(): Promise<boolean> {
+  const patterns = await readBlacklistPatterns();
+  // F01-C10: null cache → fail closed (blocked until settings sync).
+  domainBlocked = patterns === null || isBlacklistedHost(location.hostname, patterns);
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
+      void reevaluateDomainGate();
+    });
+  }
+  return domainBlocked;
+}
+
+/** Live blacklist edits: boot surfaces on unblock, tear down on block. */
+async function reevaluateDomainGate(): Promise<void> {
+  const patterns = await readBlacklistPatterns();
+  const next = patterns === null || isBlacklistedHost(location.hostname, patterns);
+  if (next === domainBlocked) return;
+  domainBlocked = next;
+  if (domainBlocked) {
+    applyActiveState(); // tear down live surfaces, host page pristine
+    return;
+  }
+  if (!surfacesBooted) {
+    bootSurfaces(); // was inert at boot — inject now (domain unblocked)
+  } else {
+    applyActiveState(); // re-attach without reload
+  }
+}
+
+/** Boot-time read + live subscription (popup toggles apply instantly). */
+function startMasterGate(): void {
+  void getMasterEnabled().then((value) => {
+    // BUG (owner validation 2026-12-13): the resolved value was never
+    // assigned, so a page loaded while OFF ran applyActiveState() with the
+    // default `true` — the ACTIVE branch mounted every surface while the
+    // switch said OFF (spec: pristine page), and the redundant call raced
+    // bootSurfaces' in-flight bubble mount (orphaned controllers).
+    masterEnabled = value;
+    if (!value) applyActiveState();
+  });
+  subscribeMasterEnabled((enabled) => {
+    masterEnabled = enabled;
+    if (enabled && !surfacesBooted && !domainBlocked) {
+      // The frame booted inert (deferred boot) — turning ON revives the
+      // full stack WITHOUT a reload (mirrors reevaluateDomainGate).
+      bootSurfaces();
+      return;
+    }
+    applyActiveState();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// FE-09: accessibility rendering (local-first, storage-event driven)
+// ---------------------------------------------------------------------------
+
+const renderer = new AccessibilityRenderer();
+/** Currently rendered profile — the change-detection baseline. */
+let renderedProfile: AccessibilityProfile | null = null;
+/** SPA settle timer for revert → re-apply cycles. */
+let a11ySettleTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Domain gate: blacklisted hosts (from the cached BE settings, FE-05) and
+ * canvas/iframe-first pages get ZERO typography mutation.
+ */
+async function isTypographyGated(): Promise<boolean> {
+  if (isCanvasOrIframeFirst(document)) return true;
+  try {
+    const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
+      STORAGE_KEYS.settings,
+    );
+    const patterns = cached?.blacklisted_domains ?? [];
+    if (patterns.length === 0) return false;
+    return isBlacklistedHost(location.hostname, patterns);
+  } catch {
+    return false; // fail open — the profile itself still applies
+  }
+}
+
+/** Apply the current local profile, honoring the gates. Idempotent. */
+async function syncAccessibility(force = false): Promise<void> {
+  const profile = await getAccessibilityPrefs();
+  if (!force && renderedProfile !== null && profilesEqual(profile, renderedProfile)) return;
+  renderedProfile = profile;
+
+  if (isProfileInert(profile) || (await isTypographyGated())) {
+    renderer.revert();
+    return;
+  }
+  renderer.apply(profile);
+}
+
+function startAccessibility(): void {
+  // Self-heal FIRST: clean any orphaned data-rh-* state from a previous
+  // extension generation before applying fresh typography (§10.2).
+  renderer.selfHeal();
+
+  subscribeAccessibilityPrefs(() => void syncAccessibility(true));
+  void syncAccessibility(true);
+}
+
+// ---------------------------------------------------------------------------
+// FE-10: dwell tracking + proactive hint chip (local-first, silent-fail)
+// ---------------------------------------------------------------------------
+
+let chip: ProactiveChipController | null = null;
+let tracker: DwellTracker | null = null;
+/** Live gate inputs — kept in sync via storage events + auth checks. */
+const proactiveGateState = {
+  online: true,
+  authed: false,
+  settings: null as Settings | null,
+};
+
+const PROACTIVE_STATE_KEY = "readhead_proactive_state";
+
+/** chrome.storage.session persistence (cleared with the browser session). */
+const proactivePersistence: DwellPersistence | null =
+  typeof chrome !== "undefined" && chrome.storage?.session
+    ? {
+        get: async () => {
+          const record = await chrome.storage.session.get(PROACTIVE_STATE_KEY);
+          return (record[PROACTIVE_STATE_KEY] as DwellTrackerStateFromStorage | undefined) ?? null;
+        },
+        set: async (state) => {
+          await chrome.storage.session.set({ [PROACTIVE_STATE_KEY]: state });
+        },
+      }
+    : null;
+type DwellTrackerStateFromStorage = Parameters<
+  NonNullable<DwellPersistence["set"]>
+>[0];
+
+/** Master gate — auth + settings toggles + privacy + blacklist + online. */
+function proactiveGate(): boolean {
+  const settings = proactiveGateState.settings;
+  return (
+    masterEnabled && // FE-41: extension off → zero proactive surfaces
+    !domainBlocked && // FE-16: blacklisted frame → zero proactive surfaces
+    proactiveGateState.online &&
+    proactiveGateState.authed &&
+    !!settings &&
+    settings.proactive_assistance_enabled === true &&
+    // F07-C3 (owner chốt): proactive ĐỘC LẬP dwell — dwell_tracking_enabled
+    // chỉ gate việc đo thời gian đọc (reading-history), không gate chip.
+    settings.privacy_mode_enabled !== true && // zero telemetry → zero chip
+    !isBlacklistedHost(
+      location.hostname,
+      settings.blacklisted_domains ?? [],
+    )
+  );
+}
+
+async function refreshProactiveGate(): Promise<void> {
+  proactiveGateState.online = navigator.onLine;
+  try {
+    proactiveGateState.authed = (await currentIdentity()) !== null;
+  } catch {
+    proactiveGateState.authed = false;
+  }
+  try {
+    proactiveGateState.settings = await getStorageAdapter().get<Settings>(
+      STORAGE_KEYS.settings,
+    );
+  } catch {
+    proactiveGateState.settings = null;
+  }
+
+  // Toggle-off / logout / blacklist AC: visible chips vanish immediately.
+  if (!proactiveGate()) {
+    chip?.dismiss();
+    return;
+  }
+  // Settings landed/changed → apply the current dwell threshold (45/25/15).
+  ensureDwellTracker();
+}
+
+/** POST /ai/proactive-suggest — every failure path is SILENT (FE-10 AC). */
+async function handleProactiveHint(tick: DwellTick): Promise<void> {
+  if (!proactiveGate()) return; // re-check at fire time
+  try {
+    const response = await api<ProactiveSuggestResponse>("/ai/proactive-suggest", {
+      method: "POST",
+      json: {
+        // F11-C9: fragment is not page identity — BE dedupe keys on page_url.
+        page_url: pageIdentityKey(location.href),
+        // Contract: 1–20,000 chars, dwell integer 0–3600s, no paragraph_hash.
+        paragraph_text: tick.paragraph.slice(0, 20_000),
+        dwell_time_seconds: Math.min(3600, Math.max(0, Math.round(tick.dwellSeconds))),
+      } satisfies ProactiveSuggestRequest,
+    });
+    // BE 300s dedup cache hit = plain "no suggestion" — never an error.
+    if (!response.has_suggestion || !response.hint) return;
+    chip?.show({
+      hint: response.hint,
+      paragraph: tick.paragraph,
+      insight: response.insight ?? null,
+    });
+  } catch (error) {
+    console.warn("[ReadHead] proactive-suggest failed (silenced)", error);
+  }
+}
+
+/** Insight dismissal → one fire-and-forget POST; errors ignored silently. */
+function dismissInsightOnBackend(): void {
+  void api("/ai/proactive/dismiss", {
+    method: "POST",
+    // F11-C9: dismiss dedupe must match the suggest payload's page identity.
+    json: { page_url: pageIdentityKey(location.href) },
+  }).catch(() => undefined);
+}
+
+function startDwellTracking(): void {
+  const { shadow } = attachOverlay();
+
+  chip = mountProactiveHintChip({
+    shadow,
+    onSimplify: (paragraph) => {
+      void dispatchAction("simplify", paragraph.slice(0, 20_000));
+      chip?.hide(); // action consumed the chip — no cooldown
+    },
+    onDismiss: () => tracker?.noteDismissed(),
+    onDismissInsight: dismissInsightOnBackend,
+  });
+
+  ensureDwellTracker();
+
+  // Toggle sources: settings cache + auth identity + connectivity.
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (changes[STORAGE_KEYS.settings] || changes["readhead_auth"]) {
+        void refreshProactiveGate();
+      }
+    });
+  }
+  window.addEventListener("online", () => void refreshProactiveGate());
+  window.addEventListener("offline", () => void refreshProactiveGate());
+  void refreshProactiveGate();
+}
+
+/**
+ * (Re)create the dwell tracker + paragraph observer. Idempotent — the FE-41
+ * master switch calls this when the extension is turned back ON after a
+ * tracker.stop(); the chip itself stays mounted (hidden) the whole time.
+ */
+function ensureDwellTracker(): void {
+  // BE-35 sensitivity wiring: 45/25/15s per proactive_sensitivity. The live
+  // tracker is recreated whenever the cached settings change the threshold —
+  // a plain `if (tracker) return` would pin the boot-time 45s forever. The
+  // active paragraph is CARRIED OVER: a fresh instance would otherwise sit
+  // paragraph-less until the IntersectionObserver fires again (never, on a
+  // static page).
+  const wanted = dwellThresholdFor(
+    proactiveGateState.settings?.proactive_sensitivity,
+  );
+  if (tracker && dwellThreshold === wanted) return;
+  const carried = tracker?.snapshot ?? null;
+  tracker?.stop();
+  dwellThreshold = wanted;
+  tracker = new DwellTracker({
+    sensitivity: proactiveGateState.settings?.proactive_sensitivity,
+    persistence: proactivePersistence,
+    gate: proactiveGate,
+    onHint: (tick) => void handleProactiveHint(tick),
+  });
+  if (carried) tracker.setActiveParagraph(carried.text, carried.element);
+  // F11-C9: persisted dwell state keys on page identity, not the fragment.
+  tracker.start(pageIdentityKey(location.href));
+  wireParagraphObserver();
+}
+
+/** Threshold (seconds) the live tracker was created with. */
+let dwellThreshold = 0;
+/** The active-paragraph resolver registers once per frame. */
+let paragraphObserverWired = false;
+
+/** Active-paragraph resolver: highest visible ratio among prose paragraphs. */
+function wireParagraphObserver(): void {
+  if (paragraphObserverWired || typeof IntersectionObserver === "undefined") {
+    return;
+  }
+  paragraphObserverWired = true;
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>("article p, main p"),
+  );
+  const observer = new IntersectionObserver(
+    (entries) => {
+      let best: { ratio: number; element: HTMLElement; text: string } | null = null;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        if (best && entry.intersectionRatio <= best.ratio) continue;
+        const element = entry.target as HTMLElement;
+        best = {
+          ratio: entry.intersectionRatio,
+          element,
+          text: element.textContent ?? "",
+        };
+      }
+      if (best) tracker?.setActiveParagraph(best.text, best.element);
+    },
+    { threshold: [0.25, 0.5, 0.75] },
+  );
+  for (const paragraph of candidates) observer.observe(paragraph);
+}
+
+/**
+ * FE-29: reading-history dwell probe — measures visible dwell locally and
+ * forwards deltas to the background worker (the ONLY network actor). Top
+ * frames only; the FE-41 master + FE-16 domain gates are re-checked every
+ * tick, so toggles pause accumulation without any teardown. Runs once per
+ * boot — the gate pattern keeps it consistent with the backup build.
+ */
+function startReadingHistoryProbe(): void {
+  if (window.top !== window) return; // iframe frames never report
+  const probe = new ReadingHistoryProbe({
+    // dwell_tracking_enabled=false pauses MEASUREMENT itself (F07-C3: "không
+    // đo thời gian đọc") — per-tick re-check nên bật lại toggle resume sạch.
+    // Fail-open khi cache settings rỗng (BE-35 default true).
+    active: () =>
+      extensionActive() &&
+      proactiveGateState.settings?.dwell_tracking_enabled !== false,
+    resolveTabId: async () => (await sendMessage<number | null>({ type: "GET_TAB_INFO" })) ?? -1,
+  });
+  probe.start();
+}
+
+/**
+ * FE-13: bottom-of-article quiz completion prompt. Gated on the cached
+ * extraction (≥ 300 words); clicking asks the worker to open the Side Panel
+ * and show the quiz card. Top frames only — iframe frames never prompt.
+ */
+function startQuizPrompt(): void {
+  if (window.top !== window.self) return; // iframes don't host the overlay
+  const { shadow } = attachOverlay();
+  quizPrompt = mountQuizCompletionPrompt({
+    host: shadow,
+    isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
+    // F11-C9: one-shot bookkeeping keys on page identity, not the fragment.
+    getUrl: () => pageIdentityKey(location.href),
+    getWordCount: () => {
+      const outcome = cachedExtraction;
+      return outcome?.ok ? countWords(outcome.article.textContent) : 0;
+    },
+    onRequestQuiz: () => {
+      if (!extensionActive()) return; // FE-41/FE-16: no OPEN_QUIZ_PANEL
+      void (async () => {
+        const tabId = await resolveTabId();
+        await sendMessage({ type: "OPEN_QUIZ_PANEL", tabId: tabId ?? -1 });
+      })().catch((error) => console.warn("[ReadHead] quiz prompt dispatch failed", error));
+    },
+  });
+  // Evaluate once after the initial extraction lands (async).
+  setTimeout(() => quizPrompt?.evaluate(), 1500);
+}
+
+/**
+ * FE-36: dwell-triggered AUTO quiz generation. Reuses the FE-13 long-article
+ * signal (cached extraction) + FE-10 dwell + scroll-to-end progress; the
+ * `auto_quiz_enabled` setting (default OFF) gates EVERY evaluation. Top
+ * frames only. Evaluations are throttled (scroll fires continuously).
+ */
+function startAutoQuizGenerator(quizToast: QuizToastController): void {
+  if (window.top !== window.self) return; // iframes never auto-generate
+  autoQuiz = mountAutoQuizGenerator({
+    isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
+    // F11-C9: the per-session dedupe key + BE quiz page_url are page identity.
+    getUrl: () => pageIdentityKey(location.href),
+    getTitle: () => document.title || null,
+    getWordCount: () => {
+      const outcome = cachedExtraction;
+      return outcome?.ok ? countWords(outcome.article.textContent) : 0;
+    },
+    getPageText: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
+    getScrollProgress: computeScrollProgress,
+    getDwellSeconds: () => tracker?.currentDwellSeconds ?? 0,
+    onGenerated: ({ quizId, questions }) => {
+      void (async () => {
+        try {
+          const tabId = await resolveTabId();
+          const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId ?? -1);
+          const settings = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
+          // Privacy Mode: no persisted chat trail (the quiz itself lives in
+          // Redis ~30 min per contract §2.5).
+          if (settings?.privacy_mode_enabled !== true) {
+            await recordQuizTurn(sessionId, {
+              quizId,
+              questionCount: questions.length,
+              source: "auto",
+            });
+          }
+        } catch (error) {
+          console.warn("[ReadHead] auto-quiz chat card recording failed", error);
+        }
+        quizToast.show({
+          quizId,
+          questions,
+          sourceLabel: translate("extension.quizToast.autoSource", {
+            defaultValue: "Tự động",
+          }),
+        });
+      })();
+    },
+  });
+  // Throttled evaluation: scroll fires continuously; the generator's gates
+  // are cheap but each reads the settings cache.
+  let lastEvaluate = 0;
+  const throttledEvaluate = (): void => {
+    const now = Date.now();
+    if (now - lastEvaluate < 1500) return;
+    lastEvaluate = now;
+    autoQuiz?.evaluate();
+  };
+  document.addEventListener("scroll", throttledEvaluate, { passive: true, capture: true });
+  setTimeout(() => autoQuiz?.evaluate(), 2500);
+}
+
+/** Scroll progress 0..1 for the current page (0 when not scrollable). */
+function computeScrollProgress(): number {
+  const doc = document.documentElement;
+  const scrollable = doc.scrollHeight - window.innerHeight;
+  if (scrollable <= 0) return 0;
+  return Math.min(1, Math.max(0, window.scrollY / scrollable));
+}
+
+/** Ask the worker for this frame's tab id (content scripts can't read it). */
+async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== null) return cachedTabId;  try {
+    const envelope = await sendMessage<{ ok: boolean; value?: number | null }>({
+      type: "GET_TAB_INFO",
+    });
+    cachedTabId = envelope?.ok ? (envelope.value ?? null) : null;
+  } catch {
+    cachedTabId = null;
+  }
+  return cachedTabId;
+}
+
+// ---------------------------------------------------------------------------
+// FE-33: in-page quick-action results (toast) + FE-34: chat surface routing
+// ---------------------------------------------------------------------------
+
+/** Open the Side Panel for THIS tab (side-panel mode + fallback path). */
+async function openSidePanel(): Promise<void> {
+  const tabId = await resolveTabId();
+  await sendMessage({ type: "OPEN_SIDE_PANEL", tabId: tabId ?? -1 }).catch((error: unknown) => {
+    console.warn("[ReadHead] side panel open failed", error);
+  });
+}
+
+/**
+ * FE-34 bubble chat surface (Spec v2 §3.6) — mounted in TOP frames only
+ * (cross-origin iframes and PDF-ish paths use the side panel). The live
+ * presentation-mode watcher owns re-mounting this after mode switches.
+ */
+let chatBubble: ChatBubbleController | null = null;
+
+/**
+ * In-flight bubble mount — SINGLE-FLIGHT. bootSurfaces and the master-gate
+ * re-attach can both request a mount while `resolveTabId()` is still
+ * awaiting the (cold) service worker; two concurrent mounts orphan one
+ * controller and corrupt the `chatBubble` pointer (owner validation
+ * 2026-12-13: OFF → reload → ON left the bubble permanently dead).
+ */
+let bubbleMount: Promise<void> | null = null;
+
+/** Mount the bubble (if this frame may host it) and restore its state. */
+async function mountChatBubble(): Promise<void> {
+  if (window.top !== window.self) return; // iframes never host the bubble
+  const url = chatSurfaceUrl();
+  if (!url) return; // non-extension context / web-accessible resource missing
+  if (bubbleMount) return bubbleMount;
+  bubbleMount = (async () => {
+    try {
+      const tabId = await resolveTabId();
+      const controller = await restoreChatBubbleSurface({
+        shadow: attachOverlay().shadow,
+        tabId,
+        url,
+      });
+      chatBubble = controller;
+      // The master switch may have flipped OFF while the mount was in
+      // flight — never let a late mount surface while the extension is off.
+      if (controller && !extensionActive()) {
+        controller.close();
+        chatBubble = null;
+      }
+    } catch (error) {
+      console.debug("[ReadHead] chat bubble mount failed", error);
+    }
+  })().finally(() => {
+    bubbleMount = null;
+  });
+  return bubbleMount;
+}
+
+/**
+ * Open the chat surface for THIS tab in the user's presentation mode
+ * (FE-34): bubble → in-page iframe; side_panel → chrome.sidePanel. The
+ * bubble hosts the SAME chat stack (SidePanelApp) as the side panel, so
+ * the onboarding wizard, drafts and session chat behave identically.
+ */
+async function openChatSurface(): Promise<void> {
+  if (isCrossOriginFrame() || (await readPresentationMode()) === "side_panel" || !chatBubble) {
+    await openSidePanel();
+    return;
+  }
+  chatBubble.open();
+}
+
+/** FE-34: live "Kiểu trình bày" switch — mode changes apply WITHOUT reload. */
+function startPresentationModeWatcher(): void {
+  subscribePresentationMode((mode) => {
+    if (mode === "side_panel") {
+      const wasOpen = chatBubble?.isOpen() ?? false;
+      if (chatBubble?.isMounted()) {
+        chatBubble.close(); // no persistence write — the panel takes over
+        chatBubble = null;
+        // Continuity: the session chat persists, so the panel shows the
+        // SAME conversation the bubble was streaming.
+        if (wasOpen) void openSidePanel();
+      }
+      return;
+    }
+    // bubble: (re-)mount the launcher when it isn't live yet.
+    if (!chatBubble) void mountChatBubble();
+  });
+}
+
+/** FE-33 runner — created once per frame in bootSurfaces (needs the overlay). */
+let runQuickAction: ((action: Exclude<ReadHeadAction, "chat">, text: string) => Promise<void>) | null =
+  null;
+
+async function dispatchAction(action: ReadHeadAction, text: string): Promise<void> {
+  menu?.dismiss();
+  if (action === "chat") {
+    // FE-33: "Hỏi AI" NEVER toasts — stage the selection as the page draft
+    // (FE-17 scheme) and open the chat surface (FE-34 mode-aware); the
+    // composer restores it. F11-C9: draft keys on page identity (no fragment).
+    if (text.trim()) void writeDraft(pageIdentityKey(location.href), text, null);
+    await openChatSurface();
+    return;
+  }
+  await runQuickAction?.(action, text);
+}
+
+function showSelection(selection: SelectionInfo): void {
+  if (!extensionActive()) return; // FE-41 master off / FE-16 domain blocked
+  // FE-19: capture the LIVE selection range now — clicking the Highlight chip
+  // may collapse the selection before the handler runs.
+  const live = document.getSelection();
+  pendingHighlightRange = live && live.rangeCount > 0 ? live.getRangeAt(0).cloneRange() : null;
+  menu?.show(selection);
+}
+
+/** Boot: domain gate FIRST (zero DOM injection when blocked), then surfaces. */
+async function init(): Promise<void> {
+  // FE-37: portal handshake ping/pong — armed before the domain gate so the
+  // Web Portal can detect the extension even if its origin is ever
+  // blacklisted (the handshake itself is inert on every other origin).
+  initPortalHandshake();
+
+  // FE-30: adopt the cached `ui_language` and follow live changes so the
+  // bubble/chips re-render in the active language — no page reload, no
+  // host-document mutation (the watcher only flips the i18next instance).
+  watchUiLanguageStorage();
+  void hydrateI18nLanguage();
+
+  // FE-33: the content script calls the API itself (in-page toast streams),
+  // so identity MUST come from the extension's chrome.storage-backed store —
+  // window.localStorage here is the HOST PAGE's origin, never ours.
+  setIdentityStore(createAdapterIdentityStore());
+
+  // FE-31: telemetry surface + Privacy-Mode gate (the build-time kill
+  // switch keeps this fully inert in default deployments).
+  setActiveTelemetrySurface("content");
+  installGlobalErrorTelemetry("content");
+  void initTelemetryPrivacyGate();
+
+  // FE-16: resolve the frame's blacklist state BEFORE mounting anything —
+  // a blacklisted origin (top page OR iframe) keeps the content script
+  // completely inert and the host DOM pristine.
+  if (await startDomainGate()) {
+    console.debug("[ReadHead] blacklisted origin — content script inert (FE-16)");
+    // Live subscription stays armed: removing the domain from the blacklist
+    // boots the surfaces without a reload.
+    return;
+  }
+  startMasterGate(); // armed regardless — teardown must apply once booted
+  bootSurfaces();
+}
+
+/** Mount the full in-page stack. Runs at most once per frame. */
+function bootSurfaces(): void {
+  if (surfacesBooted) return;
+  surfacesBooted = true;
+
+  const { shadow } = attachOverlay();
+
+  menu = mountFloatingMenu({
+    shadow,
+    onAction: (action, text) => void dispatchAction(action, text),
+    // FE-19: HighlightManager owns POST /reading/highlights — creation is
+    // server-confirmed only (never queued offline, ADR-07); on 201 the mark
+    // applies and the popover attaches for immediate color/note editing.
+    onHighlight: (text) => {
+      const range = pendingHighlightRange;
+      pendingHighlightRange = null;
+      menu?.dismiss();
+      void highlightFeature?.createFromSelection(text, range);
+    },
+    onDismiss: () => undefined,
+  });
+
+  // FE-19: highlights engine — re-hydration, popover, toast, observer.
+  highlightFeature = initHighlightFeature(shadow);
+
+  // FE-33: quick actions stream IN-PAGE — single-slot result toast + the
+  // FE-17 offline notice; the same turn always lands in the session chat.
+  const offlineToast = mountContentToast(shadow);
+  const quickToast = mountQuickActionToast({
+    shadow,
+    onViewInConversation: () => void openChatSurface(),
+  });
+  // FE-36: interactive quiz toast (selection-gen + auto-gen render here).
+  const quizToast: QuizToastController = mountQuizToast({
+    shadow,
+    onViewInConversation: () => void openChatSurface(),
+  });
+  runQuickAction = createQuickActionRunner({
+    resolveTabId,
+    getPageContent: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
+    toast: quickToast,
+    quizToast,
+    notifyOffline: () =>
+      offlineToast.show(
+        translate("extension.toast.offlineNotice", {
+          defaultValue: "Bạn đang offline — tính năng AI cần kết nối Internet.",
+        }),
+        "info",
+      ),
+    openSidePanel: () => openChatSurface(),
+    purgeSession: (reason) => {
+      // Session-revoked error codes: mirror the panel's purge protocol.
+      void sendMessage({ type: "ACTION_PURGE_SESSION", reason }).catch(() => undefined);
+    },
+  });
+
+  // FE-36: dwell-triggered AUTO quiz generation (setting-gated, one per
+  // article per browser session) — the quiz lands in the same toast + chat
+  // card pipeline as the selection trigger.
+  startAutoQuizGenerator(quizToast);
+
+  // FE-34: bubble chat surface + live presentation-mode watcher. Mounted
+  // async (needs the tab id for per-tab state persistence); an open request
+  // landing before mount falls back to the side panel.
+  void mountChatBubble().then(startPresentationModeWatcher);
+
+  // Bug #13 (2026-12-11 real probe): null reports (collapsed selection) tear
+  // a stale menu down; non-null reports (re-)mount it.
+  new SelectionWatcher((selection) => {
+    if (selection) showSelection(selection);
+    else menu?.dismiss();
+  });
+
+  // F04-C15 (owner decision 2026-12-14): the menu is an action surface for
+  // a selection AT a place — the moment the page scrolls it detaches from
+  // its anchor (fixed positioning) and becomes a ghost overlaying content.
+  // Hide it on ANY scroll while visible. Capture + passive: the host page's
+  // scrolling must never be slowed by this check.
+  document.addEventListener(
+    "scroll",
+    () => {
+      if (menu?.isVisible()) menu.dismiss();
+    },
+    { passive: true, capture: true },
+  );
+
+  startReadingHistoryProbe();
+
+  // Hotkeys (Alt+R / Ctrl+Shift+E): single-word selections included — the
+  // double-click suppression only applies to pointer-invoked bubbles.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      const altR = event.altKey && (event.code === "KeyR" || event.key.toLowerCase() === "r");
+      const ctrlShiftE =
+        event.ctrlKey &&
+        event.shiftKey &&
+        (event.code === "KeyE" || event.key.toLowerCase() === "e");
+      if (!altR && !ctrlShiftE) return;
+      // Yield to the host page (documented limitation): never preventDefault.
+      const info = extractSelection(document, { ignoreDoubleClick: true });
+      if (info) showSelection(info);
+    },
+    true,
+  );
+
+  // Escape anywhere dismisses the bubble (focus restore lives in the menu).
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape") menu?.dismiss();
+    },
+    true,
+  );
+
+  // FE-08: SPA navigation — dismiss stale bubble, notify the worker and
+  // re-extract within the 250ms debounce of the interceptor itself.
+  // FE-09: typography reverts immediately (stale anchors) and re-applies
+  // after a 300ms DOM settle, so bionic never wraps around React's
+  // mid-reconciliation nodes.
+  // Bug #9 (real-stack E2E 2026-12-10): the page's own history methods must
+  // be patched in the MAIN world — the isolated-world patch above is
+  // invisible to the page and inline <script> injection violates the MV3
+  // extension CSP. The worker injects the patch via chrome.scripting.
+  installSpaInterceptor({
+    requestMainWorldPatch: () => void sendMessage({ type: "INJECT_SPA_PATCH" }).catch(() => undefined),
+    onUrlChange: (url) => {
+      menu?.dismiss();
+      cachedExtraction = null;
+      renderer.revert();
+      renderedProfile = null;
+      clearTimeout(a11ySettleTimer);
+      a11ySettleTimer = setTimeout(() => void syncAccessibility(true), 300);
+      // F11-C9: fragment-only navigations (…#anchor) are NOT page changes —
+      // every identity-keyed consumer below sees the SAME page key, so the
+      // hint cap, quiz prompt state and the reading-history bucket survive.
+      const pageUrl = pageIdentityKey(url);
+      // FE-10: new article — stale chip goes away without a cooldown;
+      // the per-article hint cap resets.
+      chip?.hide();
+      tracker?.resetForNavigation(pageUrl);
+      // FE-13: a new article becomes eligible for the completion prompt again.
+      quizPrompt?.resetForNavigation(pageUrl);
+      // FE-19: drop stale marks + re-hydrate highlights for the new page.
+      void highlightFeature?.resetForNavigation(pageUrl);
+      void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url: pageUrl, title: document.title || null });
+      void extractAndBroadcast();
+    },
+  });
+
+  // Cross-origin/sandboxed frames: no auto-extraction (inaccessible DOM);
+  // selection detection still works, the panel shows selective guidance.
+  if (isCrossOriginFrame()) {
+    console.debug("[ReadHead] cross-origin frame — extraction skipped");
+    return;
+  }
+
+  // FE-08: answer Side Panel extraction requests + auto-extract on load.
+  registerMessageBus({
+    EXTRACT_PAGE_CONTENT: async () => {
+      const outcome = cachedExtraction ?? extractArticle(document);
+      cachedExtraction = outcome;
+      return outcome;
+    },
+    // FE-12: citation pill → highlight + smooth-scroll the cited paragraph.
+    SCROLL_TO_CITATION: async (message) => {
+      return scrollToCitation(message.sourceId, message.snippet);
+    },
+    // FE-17 master purge: wipe this frame's per-user session state (dwell
+    // tracker + dismissal cooldowns). Device-scoped surfaces stay.
+    ACTION_PURGE_SESSION: async () => {
+      tracker?.stop();
+      tracker = null;
+      chip?.dismiss();
+      // FE-19: wipe marks + records + persisted anchors (multi-account
+      // handover — never leak user A's highlights into user B's session).
+      void highlightFeature?.purge();
+      try {
+        if (typeof chrome !== "undefined" && chrome.storage?.session) {
+          await chrome.storage.session.remove("readhead_proactive_state");
+        }
+      } catch {
+        // Best-effort — the panel/popup run the authoritative purge.
+      }
+      return true;
+    },
+  });
+  void extractAndBroadcast();
+
+  // FE-09: local-first accessibility rendering (self-heal + subscribe).
+  startAccessibility();
+
+  // FE-10: dwell tracker + proactive hint chip (gated, silent-fail).
+  startDwellTracking();
+
+  // FE-13: bottom-of-article quiz completion prompt.
+  startQuizPrompt();
+
+  // Bug #13b (2026-12-11 real probe): with `capture: true` this fired for
+  // EVERY element blur, not just window blur — the menu's own focus dance
+  // (mount focuses a chip; dismiss restores focus to <body>) meant a second
+  // identical selection re-mounted the menu and its chip's focus() made the
+  // explicitly-focused body fire blur → the menu dismissed itself a tick
+  // after showing. Only a genuine WINDOW blur (tab/app switch) dismisses.
+  // "Click elsewhere closes the menu" is handled by the mousedown gate below.
+  window.addEventListener("blur", (event) => {
+    if (event.target === window) menu?.dismiss();
+  });
+  // A fresh gesture outside our overlay dismisses the menu (page click,
+  // clicking into a form field); the SelectionWatcher re-reports on mouseup
+  // when the gesture ends in a usable selection. Bug #13c: a mousedown
+  // INSIDE the live selection is exempt — a plain click collapses the
+  // selection (the watcher's null report then closes the menu) and a drag
+  // becomes the browser's native text-drag whose mousemove/mouseup never
+  // reach the document. Dismissing on it left the menu dead after every
+  // canceled text-drag; keeping it lets the gesture resolve itself.
+  document.addEventListener(
+    "mousedown",
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest("readhead-overlay-root") !== null) {
+        return;
+      }
+      const live = document.getSelection();
+      if (live && live.rangeCount > 0 && !live.isCollapsed) {
+        const rect = live.getRangeAt(0).getBoundingClientRect();
+        if (
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom
+        ) {
+          return; // ambiguous gesture — the watcher settles the outcome
+        }
+      }
+      menu?.dismiss();
+    },
+    true,
+  );
+
+  console.debug("[ReadHead] content stack ready (FE-07/FE-08/FE-09/FE-10/FE-16)");
+}
+
+/** Extract now (if possible) and broadcast the payload to the Side Panel. */
+async function extractAndBroadcast(): Promise<void> {
+  if (isCrossOriginFrame()) return;
+  if (!extensionActive()) return; // FE-41 off / FE-16 domain blocked
+  const outcome = extractArticle(document);
+  cachedExtraction = outcome;
+  if (!outcome.ok) return; // protected page: panel shows the guidance banner
+  const tabId = await resolveTabId();
+  await sendMessage({ type: "PAGE_CONTENT_EXTRACTED", tabId: tabId ?? -1, content: toPageContent(outcome.article) });
+}
+
+function toPageContent(article: ExtractedArticle) {
+  return {
+    url: article.url,
+    title: article.title,
+    text: article.textContent,
+    selection: document.getSelection()?.toString().trim() ?? "",
+    truncated: article.truncated,
+  };
+}
+
+function bootContentScript(): void {
+  // A rejected init used to vanish as an unhandled rejection — the page
+  // stayed dead with zero signal (no surfaces, no gate subscription, and a
+  // later popup ON toggle had nothing to revive). Surface the failure.
+  init().catch((error) => console.warn("[ReadHead] content boot failed", error));
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", bootContentScript, { once: true });
+} else {
+  bootContentScript();
+}

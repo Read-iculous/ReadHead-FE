@@ -13,6 +13,7 @@ Different environments are managed via `.env.development`, `.env.production`, an
 | `VITE_APP_ENV` | Yes | `development` | Target environment (`development`, `staging`, `production`) |
 | `VITE_ENABLE_ANALYTICS` | No | `false` | Enable anonymized operational error telemetry (FE-31; MVP records to a local ring buffer — no BE ingestion endpoint exists) |
 | `VITE_DOCS_URL` | No | `http://localhost:5173/docs` | URL for external help static documentation |
+| `VITE_WEB_PORTAL_URL` | No | `http://localhost:5173` | Web Portal origin — target of the extension Popup's "Đi tới trang chủ" button, the onboarding Auth deep-link, and the token-handoff handshake (must match `externally_connectable.matches` in the extension manifest — FE Spec v2 §2.6) |
 | `VITE_GOOGLE_OAUTH_CLIENT_ID`| No | `""` | Google OAuth2 client id for the **extension identity** flow (`chrome.identity.launchWebAuthFlow` — redirect origin `<extension-id>.chromiumapp.org`). **Must be a different Google OAuth client than the web portal's** (different redirect origins) |
 | `VITE_GOOGLE_OAUTH_WEB_CLIENT_ID` | No | `""` | Google OAuth2 client id for the **web portal** (`/login` "Continue with Google" — web redirect origin). Distinct from the extension identity client id above |
 | `VITE_GITHUB_OAUTH_CLIENT_ID`| No | `""` | GitHub OAuth2 client id for web portal |

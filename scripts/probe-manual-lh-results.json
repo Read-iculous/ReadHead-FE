@@ -1,0 +1,70 @@
+[
+  {
+    "page": "login-public",
+    "finalUrl": "http://localhost:5174/login",
+    "scores": {
+      "performance": 51,
+      "accessibility": 96,
+      "bestPractices": 96
+    },
+    "a11yNotPerfect": [
+      "label-content-name-mismatch (score=0)",
+      "target-size (score=0)"
+    ]
+  },
+  {
+    "page": "dashboard",
+    "finalUrl": "http://localhost:5174/dashboard",
+    "scores": {
+      "performance": 93,
+      "accessibility": 100,
+      "bestPractices": 96
+    },
+    "a11yNotPerfect": []
+  },
+  {
+    "page": "highlights",
+    "finalUrl": "http://localhost:5174/login?redirect=%2Fhighlights",
+    "scores": {
+      "performance": 28,
+      "accessibility": 96,
+      "bestPractices": 96
+    },
+    "a11yNotPerfect": [
+      "label-content-name-mismatch (score=0)",
+      "target-size (score=0)"
+    ]
+  },
+  {
+    "page": "conversations",
+    "finalUrl": "http://localhost:5174/conversations",
+    "scores": {
+      "performance": 90,
+      "accessibility": 100,
+      "bestPractices": 96
+    },
+    "a11yNotPerfect": []
+  },
+  {
+    "page": "settings",
+    "finalUrl": "http://localhost:5174/settings",
+    "scores": {
+      "performance": 94,
+      "accessibility": 98,
+      "bestPractices": 100
+    },
+    "a11yNotPerfect": [
+      "heading-order (score=0)"
+    ]
+  },
+  {
+    "page": "admin-telemetry",
+    "finalUrl": "http://localhost:5174/admin/telemetry",
+    "scores": {
+      "performance": 94,
+      "accessibility": 100,
+      "bestPractices": 96
+    },
+    "a11yNotPerfect": []
+  }
+]

@@ -1,6 +1,6 @@
 # Gaze-Adaptive Assistance — Phân rã Task
 
-> Đặc tả mẹ: [gaze-adaptive-assistance.md](gaze-adaptive-assistance.md). Trạng thái: **chưa triển khai**. Các task dùng dải ID mới `GZ` (không chiếm số FE-33+ để tránh xung đột với roadmap FE gốc). Thứ tự phụ thuộc: GZ-001 chặn mọi thứ; GZ-002/003 song song được sau khi 001 đạt; GZ-004 sau 002+003; GZ-005/006/007/008 sau 004.
+> Đặc tả mẹ: [gaze-adaptive-assistance.md](gaze-adaptive-assistance.md). Trạng thái: **GZ-001 GO ✅ (2026-12-09); bước demo model thật của GZ-002 ✅; GZ-002 engine + GZ-003..009 TẠM HOÃN (2026-12-09) — owner tạm dừng để test tay toàn bộ chức năng dự án, quay lại sau**. Các task dùng dải ID mới `GZ` (không chiếm số FE-33+ để tránh xung đột với roadmap FE gốc). Thứ tự phụ thuộc: GZ-001 chặn mọi thứ; GZ-002/003 song song được sau khi 001 đạt; GZ-004 sau 002+003; GZ-005/006/007/008 sau 004.
 
 ## Roadmap
 
@@ -34,6 +34,12 @@ Giai đoạn 2 — Hỗ trợ thích ứng
 - **Xác nhận**:
   - Báo cáo spike có bảng MAE TS-vs-Python per-condition, đạt ngưỡng.
   - Owner duyệt go (hoặc quyết định Plan B §11).
+- **Delivery note (2026-12-09): GO ✅** — toàn bộ harness tại `tools/gaze-spike/`, tái lập bằng `npm run gaze:export` → `gaze:parity-data` → `gaze:parity`:
+  - **MAE end-to-end 0.184°** (angle) / **0.147°** (gaze vector) — vượt ngưỡng ≤1.0° — trên 500 mẫu × 2 mắt (dataset tổng hợp deterministic, seed 20261209; không cần webcam ghi sẵn vì tiêu chí spike là **tương đương Python**, không phải thực tế — thực tế đo ở GZ-002 test tay). Inference ONNX trên chính ref eyes của Python ra **0.0000°** → toàn bộ sai số còn lại là rounding sub-pixel của preprocessing.
+  - **TS port hoàn chỉnh**: `lib/gaze-normalize.ts` (zero-dep) — warpPerspective bilinear đúng internals OpenCV (lattice 1/32 + cvRound half-to-even, fixed-point /1024 +512, nội suy màu per-channel TRƯỚC khi đổi gray, border 0 cho neighbor ngoài frame), `equalizeHist` đúng công thức textbook `(cdf(v)−cdf(i0))·255/(total−cdf(i0))`, conventions Rodrigues/pose/angle→vector. Bốn lỗi tinh chỉnh đã phát hiện nhờ harness (cột-0 của head rotation, đảo chiều warp, công thức equalize, sign-flip so sánh yaw mắt trái) — chính là loại rủi ro spike này sinh ra để bắt.
+  - **Export ONNX**: 15 folds GazeMap (20/50/500 + head pose) → 1 ensemble ONNX 109.7MB (`npm run gaze:export`, weights CC BY-NC-SA tải 1 lần từ GitHub release). Backend test: `onnxruntime-web` WASM (đúng stack extension) — MAE giống hệt native.
+  - **Hiệu năng**: preprocess 0.8ms/frame (2 mắt), inference ~19ms/mẫu WASM single-thread trong Node — trong budget ~15fps; WebGPU ở offscreen document sẽ nhanh hơn. Gate ≤30ms đạt.
+  - **Lưu ý scope**: spike bypass `solvePnP` (pose truyền thẳng) — extension sẽ lấy head rotation từ MediaPipe `facialTransformationMatrixes`; thay thế này được xác nhận ở GZ-002 (test tay), không thuộc phạm vi spike. Điểm "kịch bản mờ/ánh sáng yếu/kính" cũng chuyển sang GZ-002 vì dataset synthetic không có điều kiện thật. Kết quả chi tiết: `tools/gaze-spike/parity/result.json`, quyết định ghi ADR-18.
 
 ---
 
@@ -52,6 +58,12 @@ Giai đoạn 2 — Hỗ trợ thích ứng
 - **Xác nhận**:
   - Vitest: state machine transitions đầy đủ; throttle; chất lượng sample flags.
   - Chromium thật: bật 10 phút ổn định, CPU < 15% (i5), không rò rỉ memory (heap ổn định ±10%).
+- **Delivery note (2026-12-09) — bước demo model thật: DONE ✅ (engine offscreen vẫn mở)**:
+  - Trang demo `tools/gaze-spike/index.html` (`npm run gaze:demo`) giờ có 2 chế độ: iris-heuristic và **model CNN thật** — chạy đúng code đã parity (`lib/gaze-normalize.ts` được serve thẳng thành browser module qua esbuild, không bản sao lệch), inference qua `onnxruntime-web` WASM với ensemble ONNX 109MB.
+  - Head pose lấy từ MediaPipe `facialTransformationMatrixes`; tâm mắt 3D từ canonical eye-corner landmarks (33/133/362/263, chuẩn 90mm) transform qua matrix — đây là đường tích hợp extension sẽ dùng, chờ test tay xác nhận độ chính xác.
+  - **Self-test parity ngay trong browser: PASS, MAE 0.1675°** (20 mẫu committed, gate <1°) — chứng minh cả chuỗi browser (esbuild lib + ort-web WASM + ONNX) tái tạo đúng pipeline Python. `smoke-demo.mjs` kiểm headless toàn flow (MediaPipe → model → self-test → camera loop fake webcam, 0 page error).
+  - Công cụ tinh chỉnh cho test tay: slider FOV/khoảng cách/rộng màn hình/gain X-Y, nút "Căn giữa", 2 toggle lật X/Y gaze (nếu convention bị ngược), hiển thị pitch/yaw gaze + khoảng cách ước tính.
+  - **Còn lại của GZ-002**: offscreen document + state machine + GAZE_SAMPLE/STATE router + edge cases (camera bị chiếm, không face, lock, CPU guard) — chưa làm.
 
 ---
 
