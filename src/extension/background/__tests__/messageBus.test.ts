@@ -194,7 +194,13 @@ describe("lifecycle — programmatic injection (FE-06)", () => {
     expect(injected).toBe(2);
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledTimes(3);
     expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith(
-      expect.objectContaining({ target: { tabId: 1, allFrames: true } }),
+      expect.objectContaining({
+        target: { tabId: 1, allFrames: true },
+        // F04-C2 regression: the reinject MUST use the PACKAGED manifest's
+        // loader path — a hard-coded src/**/*.ts path does not exist in dist
+        // and made every injection throw (silently swallowed).
+        files: ["assets/index.ts-loader-TEST.js"],
+      }),
     );
   });
 

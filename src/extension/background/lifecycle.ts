@@ -41,7 +41,23 @@ export async function ensureSessionAccessLevel(): Promise<boolean> {
   }
 }
 
-const CONTENT_SCRIPT_FILES = ["src/extension/content/index.ts"];
+/**
+ * Built content-script entry paths, read from the PACKAGED manifest.
+ *
+ * crxjs emits a hashed loader under `assets/` (e.g.
+ * `assets/index.ts-loader-DLYJCZYv.js`); the source path
+ * `src/extension/content/index.ts` does NOT exist in dist. A hard-coded
+ * source path made EVERY `executeScript` throw and get silently swallowed
+ * by the per-tab catch — the update reinject never worked (validation 01
+ * F04-C2, 2026-12-14: after a real reload the old tab stayed orphaned and
+ * stopped reacting to the master switch). The fallback keeps the call shape
+ * for test mocks whose manifest has no content_scripts block.
+ */
+function contentScriptFiles(): string[] {
+  const fromManifest =
+    chrome.runtime.getManifest().content_scripts?.flatMap((cs) => cs.js ?? []) ?? [];
+  return fromManifest.length > 0 ? fromManifest : ["src/extension/content/index.ts"];
+}
 
 /**
  * Inject the content script into every existing http/https tab. Runs on
@@ -56,7 +72,7 @@ export async function injectIntoExistingTabs(): Promise<number> {
     try {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id, allFrames: true },
-        files: CONTENT_SCRIPT_FILES,
+        files: contentScriptFiles(),
       });
       injected += 1;
     } catch (error) {

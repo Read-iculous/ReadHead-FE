@@ -32,7 +32,15 @@ export function createChromeMock() {
   const chromeMock = {
     runtime: {
       lastError: undefined as { message: string } | undefined,
-      getManifest: vi.fn(() => ({ version: "0.1.0" })),
+      getManifest: vi.fn(() => ({
+        version: "0.1.0",
+        // crxjs emits a hashed loader under assets/ — lifecycle reinjection
+        // MUST read entry paths from here, never hard-code the source path
+        // (regression: validation 01 F04-C2, 2026-12-14).
+        content_scripts: [
+          { js: ["assets/index.ts-loader-TEST.js"], matches: ["http://*/*", "https://*/*"] },
+        ],
+      })),
       sendMessage: vi.fn(),
       onInstalled: eventEmitter<[details: { reason: string }]>(),
       onStartup: eventEmitter<[]>(),
