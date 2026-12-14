@@ -15,7 +15,8 @@
  * badge and Stop is the only client-side abort.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { onExtensionMessage } from "@/extension/background/messageBus";
+import { onExtensionMessage, sendMessage } from "@/extension/background/messageBus";
+import { ApiError } from "@/shared/services/apiClient";
 import {
   TabIsolationCoordinator,
   type TabView,
@@ -129,6 +130,13 @@ async function maybeResumeConversation(view: TabView): Promise<void> {
     },
   });
 }
+
+/**
+ * The SAME SidePanelApp renders in the side panel (top-level document) AND
+ * inside the FE-34 bubble iframe. The header's presentation switch flips
+ * direction accordingly (owner 15/12: the two modes replace each other).
+ */
+const isBubbleSurface = typeof window !== "undefined" && window.self !== window.top;
 
 export function SidePanelApp() {
   const [booting, setBooting] = useState(true);
@@ -518,6 +526,36 @@ export function SidePanelApp() {
     });
   }, []);
 
+  // FE-34 (owner 15/12): bubble ↔ side panel are ALTERNATIVE modes,
+  // switchable from the header of either surface. Switching to the side
+  // panel sends OPEN_SIDE_PANEL FIRST — the click's user gesture forwards
+  // through the message (Chrome 120+); once the async PATCH + storage write
+  // complete, the gesture is gone and sidePanel.open() would be rejected.
+  // The storage write then reaches the page's presentation-mode watcher,
+  // which closes the bubble live and toasts.
+  const handlePresentationToggle = useCallback(() => {
+    const next = isBubbleSurface ? "side_panel" : "bubble";
+    void (async () => {
+      try {
+        if (next === "side_panel") {
+          await sendMessage({ type: "OPEN_SIDE_PANEL", tabId: -1 }).catch(() => undefined);
+        }
+        await useSettingsStore.getState().update({ presentation_mode: next });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          // The store adopted the server record (if any) — retry once.
+          try {
+            await useSettingsStore.getState().update({ presentation_mode: next });
+            return;
+          } catch {
+            // fall through to the notice
+          }
+        }
+        showToast("Không chuyển được chế độ trình bày — thử lại nhé.");
+      }
+    })();
+  }, [showToast]);
+
   // ADR-15 badge: a stream runs for a session that is NOT on screen.
   const streamingInBackground = useMemo(() => {
     const currentSessionId = view?.readingSessionId;
@@ -630,6 +668,8 @@ export function SidePanelApp() {
         onClear={handleClear}
         onQuizToggle={view ? handleQuizToggle : undefined}
         onHistoryToggle={view ? handleHistoryToggle : undefined}
+        onPresentationToggle={authed ? handlePresentationToggle : undefined}
+        presentationMode={isBubbleSurface ? "bubble" : "side_panel"}
         streamingInBackground={streamingInBackground}
         onStop={activeStreamForView ? () => stopStream(view!.readingSessionId) : undefined}
       />

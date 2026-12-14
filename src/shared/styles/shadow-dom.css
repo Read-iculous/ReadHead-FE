@@ -34,3 +34,15 @@
     transform: translateY(0);
   }
 }
+
+/* FE-34 (owner 15/12): the presentation-mode toast slides DOWN from the top. */
+@keyframes rh-toast-top {
+  from {
+    opacity: 0;
+    transform: translateY(-16px) translateX(-50%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) translateX(-50%);
+  }
+}

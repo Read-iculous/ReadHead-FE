@@ -145,9 +145,22 @@ export function registerAlarmHandler(): void {
 /** Handlers the worker's message bus exposes to other contexts. */
 export function backgroundMessageHandlers(): Partial<MessageHandlers> {
   return {
-    OPEN_SIDE_PANEL: async (message) => {
-      await chrome.sidePanel.open({ tabId: message.tabId });
-      return message.tabId;
+    OPEN_SIDE_PANEL: async (message, sender) => {
+      // The bubble iframe (an extension page embedded in a web tab) has no
+      // tab id of its own — sender.tab IS the hosting tab. A -1 sentinel
+      // from callers resolves through the sender echo.
+      const tabId = message.tabId !== undefined && message.tabId >= 0 ? message.tabId : sender.tab?.id;
+      if (tabId === undefined) throw new Error("OPEN_SIDE_PANEL requires a tab id");
+      try {
+        await chrome.sidePanel.open({ tabId });
+      } catch (error) {
+        // Gesture-forwarding contract (Chrome 120+): a missing user gesture
+        // rejects here and the caller's catch would swallow it silently —
+        // surface it for diagnostics, then keep the contract (rethrow).
+        console.warn("[ReadHead] sidePanel.open rejected", error);
+        throw error;
+      }
+      return tabId;
     },
     /** Content scripts cannot execute cross-origin fetches (Chrome 85+ CORS)
      *  — the worker runs them from its CORS-exempt extension origin. */

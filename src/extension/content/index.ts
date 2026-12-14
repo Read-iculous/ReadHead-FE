@@ -60,13 +60,15 @@ import { installSpaInterceptor } from "./spaInterceptor";
 import { initPortalHandshake } from "./portalHandshake";
 import { scrollToCitation } from "./citationScroll";
 import { mountQuizCompletionPrompt } from "./quizCompletionPrompt";
-import { countWords } from "@/shared/types/quiz";
+import { countWords, MIN_QUIZ_WORDS } from "@/shared/types/quiz";
+import { useQuizStore } from "@/shared/stores/useQuizStore";
+import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { mountAutoQuizGenerator } from "./autoQuizGenerator";
 import { recordQuizTurn } from "@/shared/services/chatTurnRecorder";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
-import { mountContentToast } from "./contentToast";
+import { mountContentToast, type ContentToastController } from "./contentToast";
 import {
   createQuickActionRunner,
 } from "./quickActionRunner";
@@ -81,6 +83,7 @@ import {
   readPresentationMode,
   subscribePresentationMode,
 } from "@/shared/services/presentationMode";
+import type { PresentationMode } from "@/shared/types/settings";
 import { initHighlightFeature, type HighlightFeatureHandle } from "./highlightController";
 import { registerMessageBus, sendMessage } from "@/extension/background/messageBus";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
@@ -531,8 +534,10 @@ function startReadingHistoryProbe(): void {
 
 /**
  * FE-13: bottom-of-article quiz completion prompt. Gated on the cached
- * extraction (≥ 300 words); clicking asks the worker to open the Side Panel
- * and show the quiz card. Top frames only — iframe frames never prompt.
+ * extraction (≥ 300 words); clicking generates the quiz ONCE here (shared
+ * per-tab cache) and then asks the worker to open the Side Panel — both
+ * chat surfaces restore the same quiz (owner decision 15/12). Top frames
+ * only — iframe frames never prompt.
  */
 function startQuizPrompt(): void {
   if (window.top !== window.self) return; // iframes don't host the overlay
@@ -549,8 +554,48 @@ function startQuizPrompt(): void {
     onRequestQuiz: () => {
       if (!extensionActive()) return; // FE-41/FE-16: no OPEN_QUIZ_PANEL
       void (async () => {
-        const tabId = await resolveTabId();
-        await sendMessage({ type: "OPEN_QUIZ_PANEL", tabId: tabId ?? -1 });
+        const tabId = (await resolveTabId()) ?? -1;
+        const pageText = cachedExtraction?.ok ? cachedExtraction.article.textContent : "";
+        if (!pageText || countWords(pageText) < MIN_QUIZ_WORDS) {
+          // Defense in depth (the chip's own gate already passed): no
+          // extraction snapshot → nothing to generate from.
+          pageToast?.show(
+            translate("extension.toast.extractionUnavailable", {
+              defaultValue: "Không trích xuất được nội dung trang này.",
+            }),
+            "error",
+            "top",
+          );
+          return;
+        }
+        // Owner decision 15/12: the quiz shows in BOTH chat surfaces
+        // (bubble + Side Panel), automatically. Generating ONCE here and
+        // persisting to the shared per-tab quiz cache means both QuizCards
+        // RESTORE the same quiz (cache restore wins, QuizCard discipline) —
+        // one API call, identical questions, no double generation race.
+        const quiz = useQuizStore.getState();
+        const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+        await quiz.loadFromCache(tabId, sessionId);
+        await quiz.generate({
+          pageUrl: pageIdentityKey(location.href),
+          pageTitle: document.title || null,
+          pageText,
+        });
+        if (useQuizStore.getState().status !== "active") {
+          // Sensitive-page blocks already opened the strong-warning modal;
+          // other failures get a quiet top toast (no silent nothing).
+          if (!usePreflightStore.getState().block) {
+            pageToast?.show(
+              translate("extension.toast.quizGenerateFailed", {
+                defaultValue: "Không tạo được quiz — kiểm tra kết nối rồi thử lại.",
+              }),
+              "error",
+              "top",
+            );
+          }
+          return;
+        }
+        await sendMessage({ type: "OPEN_QUIZ_PANEL", tabId });
       })().catch((error) => console.warn("[ReadHead] quiz prompt dispatch failed", error));
     },
   });
@@ -711,9 +756,19 @@ async function openChatSurface(): Promise<void> {
   chatBubble.open();
 }
 
+/**
+ * In-page single-slot toast (shared with the offline notice — no stacking).
+ * Set in bootSurfaces; the presentation-mode watcher and the quiz prompt
+ * announce through it (owner 15/12: mode switches show a top slide-down card).
+ */
+let pageToast: ContentToastController | null = null;
+
 /** FE-34: live "Kiểu trình bày" switch — mode changes apply WITHOUT reload. */
 function startPresentationModeWatcher(): void {
+  let lastMode: PresentationMode | null = null;
   subscribePresentationMode((mode) => {
+    const changed = lastMode !== null && lastMode !== mode;
+    lastMode = mode;
     if (mode === "side_panel") {
       const wasOpen = chatBubble?.isOpen() ?? false;
       if (chatBubble?.isMounted()) {
@@ -723,10 +778,28 @@ function startPresentationModeWatcher(): void {
         // SAME conversation the bubble was streaming.
         if (wasOpen) void openSidePanel();
       }
+      if (changed) {
+        pageToast?.show(
+          translate("extension.toast.switchedSidePanel", {
+            defaultValue: "Đã chuyển sang Side Panel",
+          }),
+          "info",
+          "top",
+        );
+      }
       return;
     }
     // bubble: (re-)mount the launcher when it isn't live yet.
     if (!chatBubble) void mountChatBubble();
+    if (changed) {
+      pageToast?.show(
+        translate("extension.toast.switchedBubble", {
+          defaultValue: "Đã chuyển sang bubble — Side Panel vẫn mở, bạn có thể đóng nó.",
+        }),
+        "info",
+        "top",
+      );
+    }
   });
 }
 
@@ -821,6 +894,7 @@ function bootSurfaces(): void {
   // FE-33: quick actions stream IN-PAGE — single-slot result toast + the
   // FE-17 offline notice; the same turn always lands in the session chat.
   const offlineToast = mountContentToast(shadow);
+  pageToast = offlineToast;
   const quickToast = mountQuickActionToast({
     shadow,
     onViewInConversation: () => void openChatSurface(),

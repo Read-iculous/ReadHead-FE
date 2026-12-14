@@ -59,8 +59,12 @@ import type { QuizToastController } from "./QuizToast";
 /** Chat timeline text for the recorded user turn. */
 function userTurnLabel(action: ReadHeadAction, selected: string): string {
   const label = translate(`extension.bubble.${action}`, { defaultValue: action });
-  if (action === "summarize") return `${label} toàn bài`;
-  if (!selected) return label;
+  if (!selected) {
+    // No selection: "summarize" means the whole extracted article.
+    return action === "summarize" ? `${label} toàn bài` : label;
+  }
+  // Owner bug 15/12: a selection-scoped summarize records the SELECTION
+  // turn ("Tóm tắt: \"…\""), never the whole-article label.
   const snippet = selected.length > 200 ? `${selected.slice(0, 200)}…` : selected;
   return `${label}: "${snippet}"`;
 }
@@ -133,7 +137,12 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
 
     const selected = selectedText.trim();
     const pageContent = deps.getPageContent();
-    const label = translate(`extension.bubble.${action}`, { defaultValue: action });
+    // Owner bug 15/12: a live selection scopes the summary to THAT passage;
+    // no selection keeps the whole-article summarize.
+    const summarizeSelection = action === "summarize" && selected.length > 0;
+    const label = summarizeSelection
+      ? translate("extension.bubble.summarizeSelection", { defaultValue: "Tóm tắt đoạn chọn" })
+      : translate(`extension.bubble.${action}`, { defaultValue: action });
 
     // FE-36: "Quiz" — gen từ bài chọn (`page_text` = selection, BE yêu cầu
     // ≥20 từ; chip đã disable dưới ngưỡng, runner re-guard). quizGeneration
@@ -143,9 +152,10 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
       return;
     }
 
-    // Summarize works on the extracted article; without a snapshot the
-    // request would be blank — show the reason, never a blank toast.
-    if (action === "summarize" && !pageContent) {
+    // Summarize works on the extracted article — or on the live selection
+    // (owner bug 15/12). Without either the request would be blank — show
+    // the reason, never a blank toast.
+    if (action === "summarize" && !summarizeSelection && !pageContent) {
       deps.toast.begin({
         actionLabel: label,
         status: "error",
@@ -163,7 +173,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     // turn row or network request. Blocked gates show the reason; nothing
     // is recorded and nothing is sent.
     const outbound =
-      action === "summarize"
+      action === "summarize" && !summarizeSelection
         ? [{ label: "page" as const, content: pageContent, editable: false }]
         : [{ label: "selection" as const, content: selected, editable: false }];
     const outcome = await preFlightScan(outbound);
@@ -200,13 +210,18 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
       // fragment-free so the URL index (same identity rule) matches.
       pageUrl: pageIdentityKey(location.href),
       pageTitle: document.title || null,
-      pageContent: action === "summarize" ? pageContent : null,
+      // Owner bug 15/12: the page snapshot ships ONLY for the whole-article
+      // summarize — a selection-scoped one sends just the selected passage
+      // (BE fences `selected_text` as the sole source when page_content is
+      // absent), so the model summarizes the passage, not the page.
+      pageContent: action === "summarize" && !summarizeSelection ? pageContent : null,
       conversationId,
       provider: activeModel.provider,
       model: activeModel.model,
       ephemeralHistory: [],
       task: action,
-      selectedText: action === "summarize" ? null : selected,
+      selectedText:
+        action === "summarize" ? (summarizeSelection ? selected : null) : selected,
       targetLanguage: action === "translate" ? (settings?.target_language ?? null) : undefined,
     });
 

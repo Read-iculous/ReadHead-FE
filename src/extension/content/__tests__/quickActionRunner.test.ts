@@ -286,6 +286,23 @@ describe("quick-action streaming + session-chat recording", () => {
     expect(payload.selected_text).toBeUndefined();
   });
 
+  it("summarize WITH a live selection scopes the summary to the passage (owner bug 15/12)", async () => {
+    const { deps } = makeDeps({
+      getPageContent: vi.fn().mockReturnValue("Bài viết dài ".repeat(50)),
+    });
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockResolvedValue(undefined);
+
+    await run("summarize", "Đoạn được bôi đen cần tóm tắt.");
+
+    const payload = streamAIMock.mock.calls[0][0] as Record<string, unknown>;
+    // The BE fences selected_text as the sole source when page_content is
+    // absent — the model summarizes the passage, NOT the whole page.
+    expect(payload.task).toBe("summarize");
+    expect(payload.page_content).toBeUndefined();
+    expect(payload.selected_text).toBe("Đoạn được bôi đen cần tóm tắt.");
+  });
+
   it("translate carries the settings target language", async () => {
     const { deps } = makeDeps();
     const run = createQuickActionRunner(deps);
