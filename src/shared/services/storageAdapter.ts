@@ -25,6 +25,12 @@ export const STORAGE_KEYS = {
   /** FE-11 active model selection for subsequent prompts. */
   activeModel: "readhead_active_model",
   /**
+   * Last server default (provider+model) seen by `adoptServerDefault` —
+   * change detection: a persisted pick that merely echoes the previous
+   * default is not a deliberate choice (F-MODEL-1, owner report 14/12).
+   */
+  serverDefaultModel: "readhead_server_default_model",
+  /**
    * FE-15/FE-41 device-local master switch (Spec v2 popup). Intentionally
    * NOT part of the BE-synced `Settings` — it is per-device by definition.
    */

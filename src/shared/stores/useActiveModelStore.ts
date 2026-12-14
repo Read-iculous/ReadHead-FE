@@ -22,10 +22,15 @@ export interface ActiveModelState extends ActiveModel {
   hydrate: () => Promise<void>;
   /**
    * FE-18 mirror (settings → active model): adopt the BE-confirmed default
-   * (`settings.default_provider`/`default_model`) when the reader has NEVER
-   * picked a model themselves. An explicit choice — persisted from an earlier
-   * session or made this session — always wins (FE-11: the picker is the
-   * source of truth for the next prompt; settings only seed the first one).
+   * (`settings.default_provider`/`default_model`). A GENUINE explicit choice
+   * — persisted from an earlier session and differing from every known
+   * default — always wins (FE-11: the picker is the source of truth for the
+   * next prompt; settings only seed the first one). A persisted pick that
+   * merely echoes the PREVIOUS server default or the factory initial is NOT
+   * a choice: when the server default CHANGES (e.g. a new BYOK key carries a
+   * model — F-MODEL-1), the new default is adopted AND persisted so a later
+   * hydrate() cannot restore the stale value (owner report 14/12: the panel
+   * kept showing/calling `gemini-3.5-flash-lite` after the key set 3.1).
    */
   adoptServerDefault: (provider: Provider | null, model: string | null) => Promise<void>;
 }
@@ -59,16 +64,49 @@ export const useActiveModelStore = create<ActiveModelState>()((set) => ({
   },
 
   adoptServerDefault: async (provider, model) => {
-    if (!provider || !model || explicitThisSession) return;
+    if (!provider || !model) return;
+    const adapter = getStorageAdapter();
+    // Change detection: remember the last mirrored server default so a stale
+    // persisted pick can be told apart from a deliberate choice.
+    let lastRecorded: ActiveModel | null = null;
     try {
-      const persisted = await getStorageAdapter().get<ActiveModel>(
-        STORAGE_KEYS.activeModel,
-      );
-      // An explicit persisted choice wins over the server default.
-      if (persisted?.provider && persisted?.model) return;
+      lastRecorded = await adapter.get<ActiveModel>(STORAGE_KEYS.serverDefaultModel);
     } catch {
-      // Cache hiccup → still adopt the server default below.
+      // Cache hiccup → treat history as unknown (lastRecorded stays null).
     }
+    const remember = () => {
+      void adapter
+        .set<ActiveModel>(STORAGE_KEYS.serverDefaultModel, { provider, model })
+        .catch(() => undefined);
+    };
+    if (explicitThisSession) {
+      // An in-session pick wins for this session; history stays current so
+      // the NEXT boot can classify the persisted value correctly.
+      remember();
+      return;
+    }
+    let persisted: ActiveModel | null = null;
+    try {
+      persisted = await adapter.get<ActiveModel>(STORAGE_KEYS.activeModel);
+    } catch {
+      // Cache hiccup → treat as "no pick" (persisted stays null).
+    }
+    const genuinePick =
+      !!persisted?.model &&
+      persisted.model !== model && // already the new default — nothing to keep
+      persisted.model !== lastRecorded?.model && // echo of the previous default
+      persisted.model !== INITIAL.model; // factory fallback, never a choice
+    if (genuinePick) {
+      remember();
+      return;
+    }
+    // Not a real choice (no pick / echo of a previous default / factory
+    // initial): adopt the new server default AND persist it — otherwise the
+    // next ModelSelector mount hydrate() would restore the stale value.
     set({ provider, model });
+    void adapter
+      .set<ActiveModel>(STORAGE_KEYS.activeModel, { provider, model })
+      .catch(() => undefined);
+    remember();
   },
 }));

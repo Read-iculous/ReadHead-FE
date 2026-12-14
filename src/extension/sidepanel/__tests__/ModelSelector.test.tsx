@@ -12,7 +12,8 @@ import {
 } from "@/extension/sidepanel/components/ModelSelector";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
-import type { ApiKeyMeta } from "@/shared/types/settings";
+import { useSettingsStore } from "@/shared/stores/useSettingsStore";
+import type { ApiKeyMeta, Settings } from "@/shared/types/settings";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/shared/services/apiClient", () => ({
@@ -43,6 +44,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
   useActiveModelStore.setState({ provider: "gemini", model: "gemini-3.5-flash-lite" });
   useAuthStore.setState({ isAuthenticated: true });
+  useSettingsStore.setState({ settings: null });
 });
 
 afterEach(() => {
@@ -95,6 +97,36 @@ describe("ModelSelector (FE-11)", () => {
     const warning = screen.getByText(/Không có key Claude đang hoạt động/);
     expect(warning).toBeTruthy();
     expect(screen.getByRole("button", { name: "Mở" })).toBeTruthy();
+  });
+
+  /**
+   * F-MODEL-1 (owner report 14/12): the model typed on a BYOK key becomes the
+   * BE default — it must appear in the picker (labelled "mặc định") and be
+   * SELECTABLE even when the static catalog doesn't know the string.
+   */
+  it("offers and selects the BE default model outside the static catalog", async () => {
+    apiMock.mockResolvedValueOnce([keyMeta("gemini", true)] as never);
+    useSettingsStore.setState({
+      settings: {
+        id: "settings-1",
+        version: 1,
+        updated_at: "2026-12-14T00:00:00Z",
+        default_provider: "gemini",
+        default_model: "gemini-3.1-flash-lite-preview",
+      } as Settings,
+    });
+    render(<ModelSelector />);
+    await act(flush);
+
+    const select = screen.getByLabelText("Chọn model AI") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    // Both the catalog entry AND the BE default are offered.
+    expect(values).toContain("gemini-3.5-flash-lite");
+    expect(values).toContain("gemini-3.1-flash-lite-preview");
+    // Selecting the BE default updates the active model immediately.
+    fireEvent.change(select, { target: { value: "gemini-3.1-flash-lite-preview" } });
+    expect(useActiveModelStore.getState().provider).toBe("gemini");
+    expect(useActiveModelStore.getState().model).toBe("gemini-3.1-flash-lite-preview");
   });
 
   it("auto-falls back to 'Chưa có key nào' when nothing is active", async () => {
