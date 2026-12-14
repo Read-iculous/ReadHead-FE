@@ -16,7 +16,8 @@ export const ASK_ABOUT_PAGE_PROMPT = "Giải thích nội dung trang này";
 export function PromptInputBox(props: {
   disabled?: boolean;
   privacyMode: boolean;
-  onSubmit: (prompt: string) => void;
+  /** Returns whether the turn actually started — only then is the draft consumed. */
+  onSubmit: (prompt: string) => boolean | Promise<boolean>;
 }) {
   const { disabled, privacyMode, onSubmit } = props;
   const draft = useTabContextStore((state) => state.draft);
@@ -59,10 +60,17 @@ export function PromptInputBox(props: {
   const submit = useCallback(() => {
     const text = draft.trim();
     if (!text || disabled) return;
-    onSubmit(text);
-    void setDraft("");
-    // FE-17: the draft was consumed by the send — remove the saved copy.
-    if (pageUrl) void deleteDraft(pageUrl);
+    // F04-C7 (validation 14/12): the draft is consumed ONLY when the turn
+    // actually starts streaming. A blocked turn (preflight, 422 validation,
+    // master off, busy) keeps the composer + persisted draft intact — the
+    // user edits and re-sends instead of retyping from scratch.
+    const consumed = onSubmit(text);
+    void (async () => {
+      if (!(await Promise.resolve(consumed))) return;
+      setDraft("");
+      // FE-17: the draft was consumed by the send — remove the saved copy.
+      if (pageUrl) void deleteDraft(pageUrl);
+    })();
   }, [draft, disabled, onSubmit, setDraft, pageUrl]);
 
   return (

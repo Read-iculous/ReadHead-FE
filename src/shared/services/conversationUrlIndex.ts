@@ -17,13 +17,16 @@
  *  - LRU-capped at MAX_ENTRIES by `updatedAt` (oldest dropped) — the index
  *    is a convenience cache, never a data store; the authoritative history
  *    lives on the Web Portal (Quản lý Conversations, 5f).
- *  - URL identity is the EXACT final URL string used in the stream payload
- *    (SPA navigation = new context). No normalization that could merge two
- *    different pages or force a `page_url` match.
+ *  - URL identity is the page-identity key (`pageIdentityKey`: fragment
+ *    stripped, query kept — F11-C9 owner decision 2026-12-14) and MUST
+ *    match the `page_url` sent in the stream payload, so resumption works
+ *    across fragment-only navigations. SPA navigation to a different
+ *    path/query = new context.
  *  - Privacy Mode never touches the index (callers guard) — ephemeral
  *    turns leave no resumable trail (contract §2.4).
  */
 import type { UUID } from "@/shared/types/api";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { getStorageAdapter } from "@/shared/services/storageAdapter";
 
 export const CONVERSATION_INDEX_PREFIX = "readhead.convindex.";
@@ -82,7 +85,11 @@ function trimmed(record: IndexRecord): IndexRecord {
   return { entries };
 }
 
-/** Remember (or refresh) the conversation bound to this exact page URL. */
+/**
+ * Remember (or refresh) the conversation bound to this page. F11-C9: the
+ * index keys on page IDENTITY (no fragment) — a conversation started at
+ * `…#section` resumes at `…` and vice-versa.
+ */
 export async function rememberConversationForUrl(
   userId: string,
   pageUrl: string,
@@ -90,7 +97,7 @@ export async function rememberConversationForUrl(
 ): Promise<void> {
   if (!userId || !pageUrl || !conversationId) return;
   const record = await readIndex(userId);
-  record.entries[pageUrl] = { conversationId, updatedAt: Date.now() };
+  record.entries[pageIdentityKey(pageUrl)] = { conversationId, updatedAt: Date.now() };
   await writeIndex(userId, trimmed(record));
 }
 
@@ -98,7 +105,7 @@ export async function rememberConversationForUrl(
 export async function lookupConversationForUrl(userId: string, pageUrl: string): Promise<UUID | null> {
   if (!userId || !pageUrl) return null;
   const record = await readIndex(userId);
-  return record.entries[pageUrl]?.conversationId ?? null;
+  return record.entries[pageIdentityKey(pageUrl)]?.conversationId ?? null;
 }
 
 /**

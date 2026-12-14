@@ -46,6 +46,12 @@ describe("key scheme (known-issues §8)", () => {
   it("different pages hash to different keys (no cross-page leaks)", () => {
     expect(draftKeyFor(URL_A)).not.toBe(draftKeyFor(URL_B));
   });
+
+  it("F11-C9: fragment variants share ONE key (draft restores across anchors)", () => {
+    expect(draftKeyFor("https://example.com/article-a#section")).toBe(draftKeyFor(URL_A));
+    // …but the query string is still page identity (different page).
+    expect(draftKeyFor("https://example.com/article-a?utm=x")).not.toBe(draftKeyFor(URL_A));
+  });
 });
 
 describe("debounced autosave", () => {

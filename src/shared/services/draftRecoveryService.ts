@@ -18,6 +18,7 @@
  *  - Drafts are always safe on auth 401 / disconnect — purge-on-logout is
  *    the ONLY thing that removes them intentionally (FR-ACC-04 handover).
  */
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { getStorageAdapter, STORAGE_KEYS } from "./storageAdapter";
 
 export const DRAFT_DEBOUNCE_MS = 300;
@@ -58,7 +59,10 @@ export function hashPageUrl(url: string): string {
 }
 
 export function draftKeyFor(pageUrl: string): string {
-  return `${STORAGE_KEYS.draftPrefix}${hashPageUrl(pageUrl)}`;
+  // F11-C9: the key hashes page IDENTITY (fragment stripped) — a draft typed
+  // at `…article#section` restores at `…article` (closed-tab restore often
+  // drops the fragment).
+  return `${STORAGE_KEYS.draftPrefix}${hashPageUrl(pageIdentityKey(pageUrl))}`;
 }
 
 const draftStorage = (): ReturnType<typeof getStorageAdapter> => getStorageAdapter();

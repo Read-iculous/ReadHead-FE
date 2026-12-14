@@ -42,10 +42,15 @@ describe("remember/lookup roundtrip", () => {
     await expect(lookupConversationForUrl("user-1", url)).resolves.toBe("conv-1");
   });
 
-  it("misses for a different URL (SPA semantics — new context)", async () => {
+  it("hits across fragment variants, misses for a different path (F11-C9)", async () => {
+    // F11-C9: the fragment is NOT page identity — `…#section` resumes the
+    // conversation remembered for `…`; a different path is still a new page.
     await rememberConversationForUrl("user-1", "https://example.com/a", "conv-1");
-    await expect(lookupConversationForUrl("user-1", "https://example.com/a#section")).resolves.toBeNull();
+    await expect(lookupConversationForUrl("user-1", "https://example.com/a#section")).resolves.toBe("conv-1");
+    await expect(lookupConversationForUrl("user-1", "https://example.com/a#other")).resolves.toBe("conv-1");
     await expect(lookupConversationForUrl("user-1", "https://example.com/b")).resolves.toBeNull();
+    // The query string IS identity (BE exact-match semantics).
+    await expect(lookupConversationForUrl("user-1", "https://example.com/a?utm=x")).resolves.toBeNull();
   });
 
   it("is per-profile: user B never sees user A's mappings", async () => {

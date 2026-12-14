@@ -22,6 +22,7 @@ import {
   updateHighlight,
 } from "@/shared/services/highlightService";
 import { currentIdentity } from "@/shared/services/identity";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import {
   HighlightLimitError,
@@ -133,13 +134,11 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
 
   /**
    * F11-C9 (owner decision 2026-12-14): a URL's hash/fragment is NOT page
-   * identity — `…/article#section` and `…/article` are the SAME page for
-   * highlight storage and re-hydration matching. The query string IS
-   * identity: the BE filter is exact-match, so `?utm=x` remains a
-   * different page (no accidental merging of search/filter URLs).
+   * identity — see `pageIdentity.ts`. Query string stays identity (BE
+   * exact-match keeps `?utm=x` a different page).
    */
   function pageKey(): string {
-    return location.href.split("#")[0];
+    return pageIdentityKey(location.href);
   }
 
   async function createFromSelection(text: string, range: Range | null): Promise<void> {

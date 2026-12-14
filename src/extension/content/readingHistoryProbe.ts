@@ -20,6 +20,7 @@
  * All dependencies are injectable (doc/win/clock/scheduler/sender) so the
  * engine is testable without fake-timer conflicts (DwellTracker pattern).
  */
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { INACTIVITY_PAUSE_MS } from "./DwellTracker";
 
 /** Heartbeat granularity: one bus message per 5s of new dwell. */
@@ -78,7 +79,9 @@ export class ReadingHistoryProbe {
     this.active = options.active ?? (() => true);
     this.resolveTabId = options.resolveTabId ?? (async () => -1);
     this.now = options.now ?? Date.now;
-    this.trackedUrl = this.win.location.href;
+    // F11-C9: identity-keyed tracking — a fragment anchor change does not
+    // close out the page (no flush, no duplicate history record).
+    this.trackedUrl = pageIdentityKey(this.win.location.href);
     this.lastActivityAt = this.now();
     this.lastTickAt = this.now();
     this.schedule =
@@ -167,9 +170,12 @@ export class ReadingHistoryProbe {
     this.lastTickAt = nowMs;
 
     // SPA navigation: close out the OLD page before tracking the new one.
-    if (this.win.location.href !== this.trackedUrl) {
+    // F11-C9: compared on page identity — fragment-only changes are the same
+    // page and must NOT split the reading record.
+    const urlKey = pageIdentityKey(this.win.location.href);
+    if (urlKey !== this.trackedUrl) {
       this.flushPending(true, this.trackedUrl);
-      this.trackedUrl = this.win.location.href;
+      this.trackedUrl = urlKey;
       this.lastActivityAt = nowMs;
     }
 

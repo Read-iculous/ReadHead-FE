@@ -220,6 +220,23 @@ describe("flush semantics", () => {
       flush: false,
     });
   });
+
+  it("F11-C9: fragment-only navigation does NOT split the page record", async () => {
+    const h = await makeStartedHarness();
+    for (let i = 0; i < 3; i += 1) h.pumpSecond(); // 3s dwell on the article
+    h.sent.length = 0;
+    h.setUrl("https://example.com/article#section-2"); // anchor jump only
+    h.pumpSecond(); // same page identity — NO flush, dwell carries over
+    expect(h.sent).toHaveLength(0);
+    // …and the dwell measured before the anchor jump still belongs to the
+    // SAME page when the heartbeat eventually fires.
+    for (let i = 0; i < HEARTBEAT_INTERVAL_S; i += 1) h.pumpSecond();
+    expect(h.sent[0]).toMatchObject({
+      url: "https://example.com/article",
+      seconds: HEARTBEAT_INTERVAL_S,
+      flush: false,
+    });
+  });
 });
 
 describe("caps and teardown", () => {

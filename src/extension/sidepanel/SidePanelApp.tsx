@@ -552,11 +552,13 @@ export function SidePanelApp() {
   }, []);
 
   const handleSubmit = useCallback(
-    (prompt: string) => {
-      if (!masterEnabled) return; // FE-41: extension off → no new AI turns
+    (prompt: string): boolean | Promise<boolean> => {
+      if (!masterEnabled) return false; // FE-41: extension off → no new AI turns
       const current = coordinatorRef.current?.view;
-      if (!current) return;
-      void runTurn({
+      if (!current) return false;
+      // F04-C7: the boolean tells the composer whether the turn really
+      // started — only then does it consume the draft.
+      return runTurn({
         sessionId: current.readingSessionId,
         tabId: current.tabId,
         prompt,

@@ -29,6 +29,7 @@
  */
 import { api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { isBlacklistedUrl } from "@/shared/services/domainBlacklist";
 import type { ReadingDwellTickMessage } from "@/extension/content/readingHistoryProbe";
@@ -175,7 +176,10 @@ export class ReadingHistoryRecorder {
 
   /** A content-script dwell delta arrived. `flush` finalizes the page. */
   async handleTick(message: ReadingDwellTickMessage): Promise<void> {
-    const { tabId, url } = message;
+    const { tabId } = message;
+    // F11-C9: bucket + dedupe on page identity — a fragment delta (…#anchor)
+    // continues the SAME page's dwell instead of splitting the record.
+    const url = pageIdentityKey(message.url);
     if (!Number.isInteger(tabId) || tabId < 0) return;
     if (!/^https?:\/\//i.test(url)) return; // chrome:// etc. never recorded
     const delta = Math.floor(message.seconds);
@@ -204,7 +208,10 @@ export class ReadingHistoryRecorder {
   }
 
   /** Full navigation / SPA URL change seen by the tabs observer. */
-  async handleTabUrlChanged(tabId: number, url: string): Promise<void> {
+  async handleTabUrlChanged(tabId: number, rawUrl: string): Promise<void> {
+    // F11-C9: fragment-only navigations must NOT close the page's bucket
+    // (tabs.onUpdated fires for hash changes too) — compare on identity.
+    const url = pageIdentityKey(rawUrl);
     const bucket = this.buckets.get(tabId);
     if (bucket && bucket.url !== url) await this.finalize(tabId);
   }

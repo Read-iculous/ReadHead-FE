@@ -179,10 +179,10 @@ async function gateOutboundRequest(
   return "pass";
 }
 
-export async function runTurn(params: RunTurnParams): Promise<void> {
+export async function runTurn(params: RunTurnParams): Promise<boolean> {
   // FE-41 master switch: no NEW AI turns while the extension is off —
   // covers every entry point (composer submit, Retry, quick pills).
-  if (!(await getMasterEnabled())) return;
+  if (!(await getMasterEnabled())) return false;
   const chat = useChatStore.getState();
   // Snapshot PRIOR turns for Privacy-Mode ephemeral history BEFORE this
   // turn's user+assistant rows are appended.
@@ -190,7 +190,7 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
 
   // ---- FE-16 pre-flight (BEFORE any turn row or network request) --------
   const gate = await gateOutboundRequest(params, priorTurns);
-  if (gate !== "pass") return; // block recorded in usePreflightStore
+  if (gate !== "pass") return false; // block recorded in usePreflightStore
   // -----------------------------------------------------------------------
 
   // User turn FIRST (chronological feed), then the streaming assistant row.
@@ -220,8 +220,14 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
   aborters.set(params.sessionId, controller);
   useChatStore.getState().markStreamRunning(params.sessionId, true);
 
+  // F04-C7 (validation 14/12): the caller consumes the composer draft only
+  // when the turn REALLY starts streaming — a blocked handshake (422
+  // validation, concurrency, auth) keeps the draft so the user edits and
+  // re-sends instead of retyping from scratch.
+  let started = false;
   try {
     await streamAI(payload, controller.signal, (event: StreamEvent) => {
+      if (event.type === "start") started = true;
       handleStreamEvent(params.sessionId, assistant.id, event, params);
     });
   } catch (error) {
@@ -230,6 +236,7 @@ export async function runTurn(params: RunTurnParams): Promise<void> {
     aborters.delete(params.sessionId);
     useChatStore.getState().markStreamRunning(params.sessionId, false);
   }
+  return started;
 }
 
 /** FE-35: resolve the profile id and remember the URL→conversation mapping. */
@@ -414,8 +421,8 @@ export async function resolveCitation(
 }
 
 /** Retry re-streams from the START — a NEW assistant turn, old kept (§7). */
-export async function retryTurn(params: RunTurnParams): Promise<void> {
-  await runTurn(params); // identical request; new message id from BE start
+export async function retryTurn(params: RunTurnParams): Promise<boolean> {
+  return runTurn(params); // identical request; new message id from BE start
 }
 
 /** Copy rescue for PERSISTENCE_FAILED ("Not saved" — BE holds no copy). */

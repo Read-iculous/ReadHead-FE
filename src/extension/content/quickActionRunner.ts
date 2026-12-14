@@ -28,6 +28,7 @@ import {
   streamAI,
 } from "@/shared/services/sseStreamReader";
 import { buildStreamPayload, errorPolicyFor } from "@/shared/services/aiStreamPolicy";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { currentIdentity } from "@/shared/services/identity";
 import { getMasterEnabled } from "@/shared/services/masterSwitch";
@@ -195,7 +196,9 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
       prompt: "",
       readingSessionId: sessionId,
       tabId,
-      pageUrl: location.href,
+      // F11-C9: the BE conversation's page_url keys resumption — keep it
+      // fragment-free so the URL index (same identity rule) matches.
+      pageUrl: pageIdentityKey(location.href),
       pageTitle: document.title || null,
       pageContent: action === "summarize" ? pageContent : null,
       conversationId,
@@ -348,7 +351,8 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     }
 
     const outcome = await generateQuiz({
-      pageUrl: location.href,
+      // F11-C9: quiz rows key on page identity — no fragment.
+      pageUrl: pageIdentityKey(location.href),
       pageTitle: document.title || null,
       pageText: selected,
       minWords: MIN_QUIZ_SOURCE_WORDS,

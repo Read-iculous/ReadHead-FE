@@ -42,6 +42,7 @@ import {
 import type { AccessibilityProfile, Settings } from "@/shared/types/settings";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
 import {
@@ -385,7 +386,8 @@ async function handleProactiveHint(tick: DwellTick): Promise<void> {
     const response = await api<ProactiveSuggestResponse>("/ai/proactive-suggest", {
       method: "POST",
       json: {
-        page_url: location.href,
+        // F11-C9: fragment is not page identity — BE dedupe keys on page_url.
+        page_url: pageIdentityKey(location.href),
         // Contract: 1–20,000 chars, dwell integer 0–3600s, no paragraph_hash.
         paragraph_text: tick.paragraph.slice(0, 20_000),
         dwell_time_seconds: Math.min(3600, Math.max(0, Math.round(tick.dwellSeconds))),
@@ -407,7 +409,8 @@ async function handleProactiveHint(tick: DwellTick): Promise<void> {
 function dismissInsightOnBackend(): void {
   void api("/ai/proactive/dismiss", {
     method: "POST",
-    json: { page_url: location.href },
+    // F11-C9: dismiss dedupe must match the suggest payload's page identity.
+    json: { page_url: pageIdentityKey(location.href) },
   }).catch(() => undefined);
 }
 
@@ -466,7 +469,8 @@ function ensureDwellTracker(): void {
     onHint: (tick) => void handleProactiveHint(tick),
   });
   if (carried) tracker.setActiveParagraph(carried.text, carried.element);
-  tracker.start(location.href);
+  // F11-C9: persisted dwell state keys on page identity, not the fragment.
+  tracker.start(pageIdentityKey(location.href));
   wireParagraphObserver();
 }
 
@@ -536,7 +540,8 @@ function startQuizPrompt(): void {
   quizPrompt = mountQuizCompletionPrompt({
     host: shadow,
     isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
-    getUrl: () => location.href,
+    // F11-C9: one-shot bookkeeping keys on page identity, not the fragment.
+    getUrl: () => pageIdentityKey(location.href),
     getWordCount: () => {
       const outcome = cachedExtraction;
       return outcome?.ok ? countWords(outcome.article.textContent) : 0;
@@ -563,7 +568,8 @@ function startAutoQuizGenerator(quizToast: QuizToastController): void {
   if (window.top !== window.self) return; // iframes never auto-generate
   autoQuiz = mountAutoQuizGenerator({
     isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
-    getUrl: () => location.href,
+    // F11-C9: the per-session dedupe key + BE quiz page_url are page identity.
+    getUrl: () => pageIdentityKey(location.href),
     getTitle: () => document.title || null,
     getWordCount: () => {
       const outcome = cachedExtraction;
@@ -733,8 +739,8 @@ async function dispatchAction(action: ReadHeadAction, text: string): Promise<voi
   if (action === "chat") {
     // FE-33: "Hỏi AI" NEVER toasts — stage the selection as the page draft
     // (FE-17 scheme) and open the chat surface (FE-34 mode-aware); the
-    // composer restores it.
-    if (text.trim()) void writeDraft(location.href, text, null);
+    // composer restores it. F11-C9: draft keys on page identity (no fragment).
+    if (text.trim()) void writeDraft(pageIdentityKey(location.href), text, null);
     await openChatSurface();
     return;
   }
@@ -920,15 +926,19 @@ function bootSurfaces(): void {
       renderedProfile = null;
       clearTimeout(a11ySettleTimer);
       a11ySettleTimer = setTimeout(() => void syncAccessibility(true), 300);
+      // F11-C9: fragment-only navigations (…#anchor) are NOT page changes —
+      // every identity-keyed consumer below sees the SAME page key, so the
+      // hint cap, quiz prompt state and the reading-history bucket survive.
+      const pageUrl = pageIdentityKey(url);
       // FE-10: new article — stale chip goes away without a cooldown;
       // the per-article hint cap resets.
       chip?.hide();
-      tracker?.resetForNavigation(url);
+      tracker?.resetForNavigation(pageUrl);
       // FE-13: a new article becomes eligible for the completion prompt again.
-      quizPrompt?.resetForNavigation(url);
+      quizPrompt?.resetForNavigation(pageUrl);
       // FE-19: drop stale marks + re-hydrate highlights for the new page.
-      void highlightFeature?.resetForNavigation(url);
-      void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url, title: document.title || null });
+      void highlightFeature?.resetForNavigation(pageUrl);
+      void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url: pageUrl, title: document.title || null });
       void extractAndBroadcast();
     },
   });

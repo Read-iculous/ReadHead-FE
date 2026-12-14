@@ -26,9 +26,11 @@ const streamAIMock = vi.fn<(payload: unknown, signal: AbortSignal, onEvent: (e: 
 /**
  * FE-16: the pre-flight gate is mocked to PASS by default — these tests
  * exercise stream routing, not the inspector. Dedicated FE-16 tests cover
- * the gate behavior (see preflight + gate tests).
+ * the gate behavior (see preflight + gate tests). Loose type: some tests
+ * re-stub it with blocked/unavailable outcomes.
  */
-const preFlightScanMock = vi.fn(async () => ({ kind: "pass" as const }));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const preFlightScanMock = vi.fn<(...args: unknown[]) => Promise<any>>();
 
 vi.mock("@/shared/services/preflight", () => ({
   preFlightScan: (...args: unknown[]) => preFlightScanMock(...(args as [])),
@@ -310,5 +312,43 @@ describe("resolveCitation (FE-12 fallback AC)", () => {
   it("resolves found:false when the tab is dead (sendToTab throws)", async () => {
     const result = await resolveCitation(999, "p-1", "snippet");
     expect(result.found).toBe(false);
+  });
+});
+
+/**
+ * F04-C7 (validation 14/12): the composer consumes the draft ONLY when the
+ * turn really starts streaming. A blocked turn (master off, preflight,
+ * 422 handshake) must resolve false so the draft survives for editing.
+ */
+describe("runTurn return contract (F04-C7)", () => {
+  it("resolves true when the stream start event arrives", async () => {
+    streamAIMock.mockImplementation(async (_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c-f04c7" } } as StreamEvent);
+      onEvent({ type: "done", data: {} } as unknown as StreamEvent);
+    });
+    await expect(runTurn({ ...PARAMS })).resolves.toBe(true);
+    expect(streamAIMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves false when the handshake fails (BE 422 VALIDATION_ERROR) — draft survives", async () => {
+    const { ApiError } = await import("@/shared/services/apiClient");
+    streamAIMock.mockImplementation(async () => {
+      throw new ApiError(422, {
+        detail: "Request validation failed",
+        code: "VALIDATION_ERROR",
+        field: "user_prompt",
+      });
+    });
+    await expect(runTurn({ ...PARAMS })).resolves.toBe(false);
+  });
+
+  it("resolves false when the pre-flight gate blocks — nothing sent", async () => {
+    preFlightScanMock.mockImplementation(async () => ({
+      kind: "client-blocked" as const,
+      matches: [],
+      hasEditableMatch: false,
+    }));
+    await expect(runTurn({ ...PARAMS })).resolves.toBe(false);
+    expect(streamAIMock).not.toHaveBeenCalled();
   });
 });

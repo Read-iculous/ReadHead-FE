@@ -19,6 +19,7 @@
  * and never overwrites the view (FE-10 AC "stale tab context" guard).
  */
 import type { UUID } from "@/shared/types/api";
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import {
   getStorageAdapter,
   type KvStorage,
@@ -75,7 +76,7 @@ export class TabIsolationCoordinator {
    */
   async activate(
     tabId: number,
-    pageUrl: string,
+    rawPageUrl: string,
     pageTitle: string | null,
   ): Promise<TabView | null> {
     const requestId = ++this.requestId;
@@ -85,6 +86,10 @@ export class TabIsolationCoordinator {
     const sessionId = await this.getOrCreateSessionId(tabId);
     if (requestId !== this.requestId) return null;
 
+    // F11-C9: every panel-side consumer of view.pageUrl (stream payload,
+    // conversation resumption lookup, composer draft key) keys on page
+    // IDENTITY — chrome.tabs hands us the raw href including any fragment.
+    const pageUrl = pageIdentityKey(rawPageUrl);
     const view: TabView = {
       tabId,
       requestId,

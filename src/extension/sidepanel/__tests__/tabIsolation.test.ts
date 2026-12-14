@@ -71,6 +71,16 @@ const URL_A = "https://techcrunch.example/article-a";
 const URL_B = "https://wiki.example/article-b";
 
 describe("TabIsolationCoordinator — rapid tab switching (FE-11 AC)", () => {
+  it("F11-C9: view.pageUrl strips the fragment (panel identity = page, not anchor)", async () => {
+    const { storage } = makeStorage();
+    const coordinator = new TabIsolationCoordinator({ storage, uuid: makeUuids() });
+    const view = await coordinator.activate(1, "https://techcrunch.example/article-a#section", "Tab A");
+    expect(view?.pageUrl).toBe("https://techcrunch.example/article-a");
+    // Query stays part of identity.
+    const view2 = await coordinator.activate(2, "https://wiki.example/b?utm=x#ref", "Tab B");
+    expect(view2?.pageUrl).toBe("https://wiki.example/b?utm=x");
+  });
+
   it("a stale activation never overwrites the view (requestId guard)", async () => {
     const { storage, parkNextRead } = makeStorage();
     const uuid = makeUuids();

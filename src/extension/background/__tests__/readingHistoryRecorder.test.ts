@@ -110,6 +110,23 @@ describe("threshold gating", () => {
     expect(posts).toHaveLength(1);
   });
 
+  it("F11-C9: fragment ticks continue the SAME page's bucket (no split)", async () => {
+    const recorder = makeRecorder();
+    await recorder.handleTick(tick({ seconds: 4 }));
+    // Anchor jump — the tabs observer fires TAB_URL_CHANGED with the fragment.
+    await recorder.handleTabUrlChanged(1, "https://example.com/article#section-2");
+    // …and the content probe may emit a delta carrying the fragment too.
+    await recorder.handleTick(tick({ url: "https://example.com/article#section-2", seconds: 5 }));
+    await recorder.handleTick(tick({ seconds: 3, flush: true }));
+    // One record, fragment-free, with the FULL accumulated dwell (12s).
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toEqual({
+      page_url: "https://example.com/article",
+      page_title: "An Article",
+      reading_time_seconds: 12,
+    });
+  });
+
   it("drops non-http(s) URLs and malformed deltas", async () => {
     const recorder = makeRecorder();
     await recorder.handleTick(tick({ url: "chrome://settings", seconds: 30, flush: true }));

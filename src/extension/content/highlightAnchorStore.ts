@@ -7,10 +7,13 @@
  * FE-17 draft store). Another device's highlights still re-hydrate: they
  * fall back to snippet-only matching with a lower disambiguation score.
  */
+import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { getStorageAdapter } from "@/shared/services/storageAdapter";
 import type { HighlightAnchor } from "./HighlightManager";
 
 function anchorKey(pageUrl: string): string {
+  // F11-C9: hash page IDENTITY (fragment stripped) — mirrors draftKeyFor.
+  pageUrl = pageIdentityKey(pageUrl);
   // FNV-1a 32-bit — mirrors draftRecoveryService.hashPageUrl.
   let hash = 0x811c9dc5;
   for (let i = 0; i < pageUrl.length; i += 1) {
