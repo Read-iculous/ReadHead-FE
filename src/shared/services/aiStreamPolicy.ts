@@ -70,6 +70,7 @@ export type ErrorPolicyKind =
   | "not-saved" // PERSISTENCE_FAILED — copy rescue + Retry
   | "busy" // 409 CONVERSATION_BUSY modal
   | "session-purge" // USER_SUSPENDED / UNAUTHORIZED
+  | "tab-mismatch" // TAB_CONTEXT_MISMATCH — thread belongs to another page
   | "catch-all"; // unmapped → generic ErrorBanner + raw code
 
 export const ERROR_POLICY: Record<string, ErrorPolicyKind> = {
@@ -82,6 +83,7 @@ export const ERROR_POLICY: Record<string, ErrorPolicyKind> = {
   CONVERSATION_BUSY: "busy",
   USER_SUSPENDED: "session-purge",
   UNAUTHORIZED: "session-purge",
+  TAB_CONTEXT_MISMATCH: "tab-mismatch",
 };
 
 export function errorPolicyFor(code: string): ErrorPolicyKind {

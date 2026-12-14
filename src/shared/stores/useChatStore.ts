@@ -89,6 +89,13 @@ export interface ChatState {
   /** Silent-stop fallback for aborted turns — keeps the partial text. */
   settleTurn: (sessionId: string, turnId: string) => void;
   clearConversation: (sessionId: string) => void;
+  /**
+   * Tab-mismatch UX (owner report 14/12): the active conversation belongs to
+   * a DIFFERENT page — detach it (conversationId → null) so the next send
+   * starts a fresh conversation HERE, while keeping the visible turns so the
+   * reader still sees their prompt + the friendly explanation banner.
+   */
+  detachConversation: (sessionId: string) => void;
   markStreamRunning: (sessionId: string, running: boolean) => void;
   setBusyModal: (busy: ChatState["busyModal"]) => void;
   /** Rehydrate persisted conversations (panel boot). */
@@ -262,6 +269,13 @@ export const useChatStore = create<ChatState>()((set, get) => {
     clearConversation: (sessionId) => {
       mutateConversation(sessionId, () => ({ ...INITIAL_CONVERSATION }));
       void getStorageAdapter().remove(chatKey(sessionId)).catch(() => undefined);
+    },
+
+    detachConversation: (sessionId) => {
+      mutateConversation(sessionId, (conversation) => ({
+        ...conversation,
+        conversationId: null,
+      }));
     },
 
     /**

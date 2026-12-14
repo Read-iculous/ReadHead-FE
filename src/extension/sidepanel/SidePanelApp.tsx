@@ -551,6 +551,18 @@ export function SidePanelApp() {
     void coordinatorRef.current?.clearConversation();
   }, []);
 
+  /** Tab-mismatch UX (owner report 14/12): the streamed thread belongs to
+   * ANOTHER page — same contract as the history-drawer mismatch case: detach
+   * the header thread and guide the reader (the runner already detached the
+   * conversation id + rewrote the banner; the feed and prompt stay). */
+  const handleTabMismatch = useCallback(
+    (conversationId: string | null) => {
+      setThread((prev) => (prev && prev.conversationId === conversationId ? null : prev));
+      showToast("Hội thoại này thuộc về một trang khác — hãy bắt đầu hội thoại mới trên trang này.");
+    },
+    [showToast],
+  );
+
   const handleSubmit = useCallback(
     (prompt: string): boolean | Promise<boolean> => {
       if (!masterEnabled) return false; // FE-41: extension off → no new AI turns
@@ -568,9 +580,10 @@ export function SidePanelApp() {
         provider: activeModelProvider,
         model: activeModelModel,
         privacyMode,
+        onTabMismatch: handleTabMismatch,
       });
     },
-    [article?.textContent, activeModelProvider, activeModelModel, privacyMode, masterEnabled],
+    [article?.textContent, activeModelProvider, activeModelModel, privacyMode, masterEnabled, handleTabMismatch],
   );
 
   const retryParams = useMemo(
@@ -583,8 +596,9 @@ export function SidePanelApp() {
       provider: activeModelProvider,
       model: activeModelModel,
       privacyMode,
+      onTabMismatch: handleTabMismatch,
     }),
-    [view?.readingSessionId, view?.tabId, view?.pageUrl, view?.pageTitle, article?.textContent, activeModelProvider, activeModelModel, privacyMode],
+    [view?.readingSessionId, view?.tabId, view?.pageUrl, view?.pageTitle, article?.textContent, activeModelProvider, activeModelModel, privacyMode, handleTabMismatch],
   );
 
   if (booting) return <BootSkeleton />;

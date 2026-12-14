@@ -119,6 +119,7 @@ describe("error policy mapping (FE-12 AC)", () => {
     expect(errorPolicyFor("PERSISTENCE_FAILED")).toBe("not-saved");
     expect(errorPolicyFor("CONVERSATION_BUSY")).toBe("busy");
     expect(errorPolicyFor("USER_SUSPENDED")).toBe("session-purge");
+    expect(errorPolicyFor("TAB_CONTEXT_MISMATCH")).toBe("tab-mismatch");
     expect(errorPolicyFor("FUTURE_BE_CODE")).toBe("catch-all");
   });
 });
@@ -207,6 +208,41 @@ describe("runTurn — event routing (ADR-15 panel-level controller)", () => {
     expect(assistant.text).toBe("một phần"); // NEVER discarded
     expect(assistant.error?.code).toBe("CONVERSATION_BUSY");
     expect(state.busyModal?.sessionId).toBe("session-1");
+  });
+
+  /**
+   * Owner report 14/12: chatting into a thread that belongs to ANOTHER page
+   * surfaced the raw BE banner ("Page URL does not match the conversation")
+   * with no guidance. The tab-mismatch policy rewrites the banner into an
+   * actionable Vietnamese message, DETACHES the foreign conversation (the
+   * next send starts a fresh one on this page) and notifies the panel
+   * (header cleanup + toast). The reader's prompt stays visible.
+   */
+  it("event:error TAB_CONTEXT_MISMATCH → friendly banner, thread detached, panel notified", async () => {
+    const onTabMismatch = vi.fn<(conversationId: string | null) => void>();
+    streamAIMock.mockImplementation(async (_p, _s, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "conv-other-page", message_id: "m" } });
+      onEvent({
+        type: "error",
+        data: { code: "TAB_CONTEXT_MISMATCH", detail: "Page URL does not match the conversation" },
+      });
+    });
+
+    await runTurn({ ...PARAMS, onTabMismatch });
+
+    const conversation = useChatStore.getState().conversations["session-1"];
+    const assistant = conversation.turns[1];
+    expect(assistant.error?.code).toBe("TAB_CONTEXT_MISMATCH");
+    // NOT the raw BE detail — the reader gets an instruction instead.
+    expect(assistant.error?.detail).toBe(
+      "Hội thoại này thuộc về một trang khác — hãy bắt đầu hội thoại mới trên trang này.",
+    );
+    // Detached → the NEXT send starts a FRESH conversation on this page…
+    expect(conversation.conversationId).toBeNull();
+    // …while the prompt + explanation stay visible for context.
+    expect(conversation.turns).toHaveLength(2);
+    // The panel detaches its header thread + shows the guiding toast.
+    expect(onTabMismatch).toHaveBeenCalledWith("conv-other-page");
   });
 
   it("silent disconnect → interrupted badge + Retry (partial kept)", async () => {

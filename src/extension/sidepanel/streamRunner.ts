@@ -99,6 +99,13 @@ export interface RunTurnParams {
   privacyMode: boolean;
   /** FE-16: one-request sensitive-content override (explicit user consent). */
   bypassProtection?: boolean;
+  /**
+   * Tab-mismatch UX (owner report 14/12): the active thread belongs to a
+   * DIFFERENT page (BE 400 TAB_CONTEXT_MISMATCH). The runner detaches the
+   * conversation + rewrites the banner to an actionable Vietnamese message;
+   * the panel adds the header cleanup + toast.
+   */
+  onTabMismatch?: (conversationId: string | null) => void;
 }
 
 /**
@@ -295,13 +302,33 @@ function handleStreamEvent(
       chat.finishTurn(sessionId, turnId, event.data);
       break;
     case "error":
-      handleStreamError(sessionId, turnId, event.data);
+      handleStreamError(sessionId, turnId, event.data, params);
       break;
   }
 }
 
-function handleStreamError(sessionId: string, turnId: string, error: { code: string; detail: string }): void {
+function handleStreamError(
+  sessionId: string,
+  turnId: string,
+  error: { code: string; detail: string },
+  params: RunTurnParams,
+): void {
   const chat = useChatStore.getState();
+  if (errorPolicyFor(error.code) === "tab-mismatch") {
+    // Owner report 14/12: the raw BE banner ("Page URL does not match the
+    // conversation") gives no actionable guidance. The thread belongs to
+    // ANOTHER page — rewrite the banner in plain Vietnamese and detach the
+    // conversation so the NEXT send starts a fresh one on THIS page. The
+    // failed turn (with the reader's prompt) stays visible for context.
+    const mismatchedConversationId = chat.getConversation(sessionId).conversationId;
+    chat.failTurn(sessionId, turnId, {
+      code: error.code,
+      detail: "Hội thoại này thuộc về một trang khác — hãy bắt đầu hội thoại mới trên trang này.",
+    });
+    chat.detachConversation(sessionId);
+    params.onTabMismatch?.(mismatchedConversationId);
+    return;
+  }
   chat.failTurn(sessionId, turnId, error);
   if (error.code === "SENSITIVE_DATA_DETECTED") {
     // BE caught what the client scan missed → open the block modal with the
@@ -376,6 +403,7 @@ function handleStreamFailure(
       sessionId,
       turnId,
       error.body ?? { code: `HTTP_${error.status}`, detail: error.message },
+      params,
     );
     if (SESSION_END_CODES.has(error.body?.code ?? "")) {
       void useAuthStore.getState().logout();
