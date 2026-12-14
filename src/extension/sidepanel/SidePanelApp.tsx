@@ -22,6 +22,7 @@ import {
   type TabView,
 } from "@/extension/sidepanel/tabIsolation";
 import { HeaderBar } from "@/extension/sidepanel/components/HeaderBar";
+import { translate } from "@/shared/i18n";
 import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
 import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
@@ -889,10 +890,11 @@ function PreflightBlockOverlay() {
       <div
         data-rh-domain-blocked=""
         role="status"
-        className="border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700"
+        className="border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300"
       >
-        ReadHead đang tắt trên miền này (Privacy Blacklist) — hãy xóa miền khỏi danh sách chặn
-        trong Cài đặt nếu bạn muốn dùng lại.
+        {translate("sidepanel.chat.domainBlocked", {
+          defaultValue: "ReadHead bị tắt trên tên miền này (Danh sách chặn riêng tư)",
+        })}
       </div>
     );
   }
@@ -901,7 +903,7 @@ function PreflightBlockOverlay() {
     <div
       data-rh-preflight-unavailable=""
       role="alert"
-      className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-700"
+      className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-800 dark:text-red-300"
     >
       {block.detail}
     </div>
