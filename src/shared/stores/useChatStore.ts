@@ -120,6 +120,24 @@ const INITIAL_CONVERSATION: ChatConversation = { conversationId: null, turns: []
 
 export const CHAT_KEY_PREFIX = "readhead.chat.";
 
+/**
+ * F03-C5 crash recovery (validated real-stack 2026-12-15): a turn persisted
+ * with `streaming: true` means the writing context DIED mid-stream — an
+ * extension update/reload kills the panel before finishTurn/markInterrupted
+ * can run, so the flag survives in chrome.storage. On adoption (hydrate /
+ * hydrateOne) settle it as INTERRUPTED: partial text stays (contract §8)
+ * and the manual "Thử lại" affordance renders (ChatMessageItem notice).
+ */
+function settleOrphanStreams(turns: ChatTurn[]): ChatTurn[] {
+  let orphan = false;
+  const settled = turns.map((turn) => {
+    if (!turn.streaming) return turn;
+    orphan = true;
+    return { ...turn, streaming: false, interrupted: true };
+  });
+  return orphan ? settled : turns;
+}
+
 /** Session ids may contain characters fine for keys; prefix is fixed. */
 function chatKey(sessionId: string): string {
   return `${CHAT_KEY_PREFIX}${sessionId}`;
@@ -316,7 +334,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
           if (!record) continue;
           loaded[key.slice(CHAT_KEY_PREFIX.length)] = {
             conversationId: record.conversationId ?? null,
-            turns: Array.isArray(record.turns) ? record.turns : [],
+            turns: Array.isArray(record.turns) ? settleOrphanStreams(record.turns) : [],
           };
         }
         if (Object.keys(loaded).length > 0) {
@@ -347,7 +365,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
             ...state.conversations,
             [sessionId]: {
               conversationId: record.conversationId ?? null,
-              turns: record.turns,
+              turns: settleOrphanStreams(record.turns),
             },
           },
         }));

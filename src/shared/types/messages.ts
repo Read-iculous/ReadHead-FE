@@ -8,6 +8,7 @@
  * throwing at runtime (TechLead lens).
  */
 import type { UUID } from "./api";
+import type { SyncMutation } from "./sync";
 
 /**
  * In-page quick actions. `simplify` (FE-10 dwell chip → FE-33 toast) does
@@ -107,6 +108,17 @@ export type ExtensionMessage =
       url: string;
       headers: Record<string, string>;
       body?: string;
+    }
+  // Content script → background outbox relay (F02-C8, 2026-12-15). The
+  // outbox IndexedDB (`readhead_sync`) is ORIGIN-partitioned: a content
+  // script (http(s) origin) and the panel/sync-leader (chrome-extension://)
+  // hold SEPARATE databases — a direct enqueue from the content script is
+  // invisible to the single-writer leader (ADR-16) forever. The worker
+  // relays the mutation into the extension-origin outbox so the leader can
+  // flush it on reconnect. Sender is validated top-frame http(s).
+  | {
+      type: "SYNC_ENQUEUE";
+      mutation: SyncMutation;
     };
 
 export function isExtensionMessage(value: unknown): value is ExtensionMessage {
@@ -127,7 +139,8 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
     type === "ACTION_PURGE_SESSION" ||
     type === "AUTH_HANDOFF_COMPLETED" ||
     type === "READING_DWELL_TICK" ||
-    type === "API_PROXY"
+    type === "API_PROXY" ||
+    type === "SYNC_ENQUEUE"
   );
 }
 

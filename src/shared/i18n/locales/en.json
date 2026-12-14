@@ -37,6 +37,11 @@
       "switchedBubble": "Switched to the bubble — the Side Panel stays open; close it anytime.",
       "quizGenerateFailed": "Could not generate the quiz — check your connection and try again."
     },
+    "updateBanner": {
+      "text": "ReadHead was updated — reload this page.",
+      "reload": "Reload page",
+      "dismiss": "Close"
+    },
     "highlight": {
       "privacyModeTag": "Privacy Mode",
       "noLongerOnPage": "Highlight no longer on page",
