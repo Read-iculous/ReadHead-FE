@@ -349,7 +349,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
     },
 
     openPreview: (questions) =>
-      set({ ...INITIAL, questions, status: "graded", result: null, previewMode: true }),
+      set({ ...INITIAL, cacheKey: get().cacheKey, questions, status: "graded", result: null, previewMode: true }),
 
     openReviewFromHistory: (detail) => {
       const review = detail.questions
@@ -363,6 +363,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
         }));
       set({
         ...INITIAL,
+        cacheKey: get().cacheKey,
         questions: detail.questions,
         status: "graded",
         result: {
@@ -373,7 +374,14 @@ export const useQuizStore = create<QuizState>()((set, get) => {
       });
     },
 
-    closePreview: () => set({ previewMode: false }),
+    /**
+     * Owner report 14/12: exiting a preview must return to the history list
+     * (idle), NOT close the whole card — and must leave a renderable state
+     * (openPreview leaves status "graded" + result null, so only clearing
+     * previewMode rendered an empty card). Same discipline as reset():
+     * back to INITIAL while preserving the tab cache slot key.
+     */
+    closePreview: () => set({ ...INITIAL, cacheKey: get().cacheKey }),
   };
 });
 

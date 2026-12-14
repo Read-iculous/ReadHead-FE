@@ -306,10 +306,16 @@ export function QuizCard(props: {
             </button>
             <button
               type="button"
-              onClick={onClose}
+              data-rh-quiz-exit=""
+              onClick={() => {
+                // Owner report 14/12: exiting a finished quiz returns to the
+                // HISTORY LIST (still inside the quiz section), not the chat.
+                handleReset();
+                setHistoryOpen(true);
+              }}
               className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground hover:bg-accent"
             >
-              <ChevronLeft size={13} aria-hidden /> Về trò chuyện
+              <ChevronLeft size={13} aria-hidden /> Về lịch sử
             </button>
           </div>
         </div>
@@ -330,8 +336,10 @@ export function QuizCard(props: {
           <button
             type="button"
             onClick={() => {
+              // Owner report 14/12: "Quay lại" returns to the history list
+              // (closePreview restores idle) — the card stays open; only the
+              // header X closes the section to the chat.
               useQuizStore.getState().closePreview();
-              onClose();
             }}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground hover:bg-accent"
           >

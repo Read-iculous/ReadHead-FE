@@ -386,10 +386,17 @@ describe("openPreview (unsubmitted history — read-only)", () => {
     expect(state.questions).toEqual(QUESTIONS);
   });
 
-  it("closePreview leaves preview mode", () => {
+  it("closePreview restores a renderable idle state (owner report 14/12)", () => {
     useQuizStore.getState().openPreview(QUESTIONS);
     useQuizStore.getState().closePreview();
-    expect(useQuizStore.getState().previewMode).toBe(false);
+    const state = useQuizStore.getState();
+    expect(state.previewMode).toBe(false);
+    // openPreview leaves status "graded" + result null — only clearing
+    // previewMode used to render an EMPTY card. Exiting a preview must
+    // land on idle (the history list's section), never a dead state.
+    expect(state.status).toBe("idle");
+    expect(state.questions).toEqual([]);
+    expect(state.result).toBeNull();
   });
 });
 

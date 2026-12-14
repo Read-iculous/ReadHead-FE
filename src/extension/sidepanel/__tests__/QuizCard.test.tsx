@@ -286,3 +286,91 @@ describe("history toggle", () => {
     expect(document.querySelector("[data-rh-quiz-graded]")).toBeTruthy();
   });
 });
+
+/**
+ * Owner report 14/12: exiting a quiz (graded review OR read-only preview)
+ * must land on the HISTORY LIST — still inside the quiz section — never on
+ * the conversation. Only the header X closes the section to the chat.
+ */
+describe("exit paths return to the history list (owner report 14/12)", () => {
+  const EMPTY_PAGE = { items: [], total: 0, page: 1, page_size: 50, total_pages: 0 };
+
+  it("'Về lịch sử' from a graded review keeps the card open on the history list", async () => {
+    apiMock.mockResolvedValueOnce({ quiz_id: "quiz-1", questions: QUESTIONS }); // generate
+    apiMock.mockResolvedValueOnce({
+      // submit
+      score: 2,
+      total: 2,
+      review: [
+        { question_id: 1, selected_option: 1, correct_option: 1, is_correct: true, explanation: "Đúng." },
+        { question_id: 2, selected_option: 1, correct_option: 1, is_correct: true, explanation: "Đúng." },
+      ],
+    });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: /Tạo bài kiểm tra/ }));
+    await flush();
+    const fieldsets = document.querySelectorAll("[data-rh-quiz-question]");
+    fireEvent.click(fieldsets[0].querySelectorAll("input")[1]);
+    fireEvent.click(fieldsets[1].querySelectorAll("input")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Nộp bài" }));
+    await flush();
+    expect(document.querySelector("[data-rh-quiz-graded]")).toBeTruthy();
+
+    apiMock.mockResolvedValue(EMPTY_PAGE); // history fetch after the reset
+    fireEvent.click(screen.getByRole("button", { name: "Về lịch sử" }));
+    await flush();
+
+    // Card still open, back to idle, history section rendered.
+    expect(document.querySelector("[data-rh-quiz-card]")).toBeTruthy();
+    expect(useQuizStore.getState().status).toBe("idle");
+    expect(document.querySelector("[data-rh-quiz-history]")).toBeTruthy();
+  });
+
+  it("'Quay lại' from a read-only preview returns to the history list (card stays open)", async () => {
+    apiMock.mockResolvedValue({
+      ...EMPTY_PAGE,
+      items: [
+        {
+          id: "h-2",
+          page_url: "https://x.test/a",
+          page_title: "Article A",
+          total_questions: 2,
+          score: null,
+          is_submitted: false,
+          created_at: "2026-12-08T00:00:00Z",
+          submitted_at: null,
+        },
+      ],
+      total: 1,
+      total_pages: 1,
+    });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: /Xem lịch sử/ }));
+    await flush();
+
+    apiMock.mockResolvedValueOnce({
+      // detail fetch for the unsubmitted row
+      id: "h-2",
+      page_url: "https://x.test/a",
+      page_title: "Article A",
+      is_submitted: false,
+      created_at: "2026-12-08T00:00:00Z",
+      submitted_at: null,
+      score: null,
+      total: 2,
+      questions: QUESTIONS,
+    });
+    fireEvent.click(document.querySelectorAll("[data-rh-quiz-history-row]")[0]);
+    await flush();
+    expect(document.querySelector("[data-rh-quiz-preview]")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
+    await flush();
+
+    // Card still open on idle with the history list; preview gone.
+    expect(document.querySelector("[data-rh-quiz-card]")).toBeTruthy();
+    expect(document.querySelector("[data-rh-quiz-history]")).toBeTruthy();
+    expect(document.querySelector("[data-rh-quiz-preview]")).toBeNull();
+    expect(useQuizStore.getState().status).toBe("idle");
+  });
+});
