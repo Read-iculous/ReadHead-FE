@@ -26,6 +26,7 @@ import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import {
   countWords,
   MIN_QUIZ_WORDS,
+  type QuizDetail,
   type QuizGenerateResponse,
   type QuizQuestion,
   type QuizSubmitResponse,
@@ -74,6 +75,15 @@ export interface QuizState {
   /** Read-only history preview (unsubmitted items have no retake path). */
   openPreview: (questions: QuizQuestion[]) => void;
   closePreview: () => void;
+  /**
+   * Owner report 14/12: history review for SUBMITTED quizzes. BE detail
+   * carries the full marked review (selected/correct/is_correct/explanation,
+   * BE-22 §6.5) — rebuild `result` client-side and render the same graded
+   * view as a fresh submit. Plain `set` (NOT applySnapshot): a history
+   * review must never overwrite the active tab's cached in-progress quiz
+   * (same discipline as openPreview).
+   */
+  openReviewFromHistory: (detail: QuizDetail) => void;
 }
 
 /** Session cache slot name (spec: `quiz_${tabId}_${reading_session_id}`). */
@@ -340,6 +350,28 @@ export const useQuizStore = create<QuizState>()((set, get) => {
 
     openPreview: (questions) =>
       set({ ...INITIAL, questions, status: "graded", result: null, previewMode: true }),
+
+    openReviewFromHistory: (detail) => {
+      const review = detail.questions
+        .filter((q) => q.selected_option !== undefined && q.correct_option !== undefined)
+        .map((q) => ({
+          question_id: q.question_id,
+          selected_option: q.selected_option as number,
+          correct_option: q.correct_option as number,
+          is_correct: q.is_correct === true,
+          explanation: q.explanation ?? "",
+        }));
+      set({
+        ...INITIAL,
+        questions: detail.questions,
+        status: "graded",
+        result: {
+          score: detail.score ?? 0,
+          total: detail.total ?? detail.questions.length,
+          review,
+        },
+      });
+    },
 
     closePreview: () => set({ previewMode: false }),
   };

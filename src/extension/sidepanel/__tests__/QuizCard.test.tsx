@@ -185,42 +185,117 @@ describe("cache restore + completion-prompt token", () => {
 });
 
 describe("history toggle", () => {
-  it("lazily renders the client-scoped history list", async () => {
-    apiMock.mockResolvedValue({
-      items: [
-        {
-          id: "h-1",
-          page_url: "https://x.test/a",
-          page_title: "Article A",
-          total_questions: 5,
-          score: 4,
-          is_submitted: true,
-          created_at: "2026-12-08T00:00:00Z",
-          submitted_at: "2026-12-08T00:01:00Z",
-        },
-        {
-          id: "h-2",
-          page_url: "https://other.test/b",
-          page_title: "Other page",
-          total_questions: 5,
-          score: null,
-          is_submitted: false,
-          created_at: "2026-12-08T00:00:00Z",
-          submitted_at: null,
-        },
-      ],
-      total: 2,
-      page: 1,
-      page_size: 50,
-      total_pages: 1,
-    });
+  const HISTORY_PAGE = {
+    items: [
+      {
+        id: "h-1",
+        page_url: "https://x.test/a",
+        page_title: "Article A",
+        total_questions: 2,
+        score: 1,
+        is_submitted: true,
+        created_at: "2026-12-08T00:00:00Z",
+        submitted_at: "2026-12-08T00:01:00Z",
+      },
+      {
+        id: "h-2",
+        page_url: "https://other.test/b",
+        page_title: "Other page",
+        total_questions: 5,
+        score: null,
+        is_submitted: false,
+        created_at: "2026-12-08T00:00:00Z",
+        submitted_at: null,
+      },
+    ],
+    total: 2,
+    page: 1,
+    page_size: 50,
+    total_pages: 1,
+  };
+
+  /**
+   * Owner decision 14/12 (supersedes the FE-13 page-only default): the list
+   * opens on "Tất cả" so quizzes taken on OTHER pages stay reviewable.
+   */
+  it("defaults to the account-wide scope — other pages' quizzes are listed", async () => {
+    apiMock.mockResolvedValue(HISTORY_PAGE);
     mount();
     fireEvent.click(screen.getByRole("button", { name: /Xem lịch sử/ }));
     await flush();
 
     const rows = document.querySelectorAll("[data-rh-quiz-history-row]");
-    expect(rows).toHaveLength(1); // client-side scoping kept only THIS page
-    expect(rows[0].textContent).toContain("4/5");
+    expect(rows).toHaveLength(2);
+    expect(screen.getByText("Other page")).toBeTruthy();
+    expect(screen.getByText("Article A")).toBeTruthy();
+  });
+
+  it("'Trang này' restores the client-side page filter", async () => {
+    apiMock.mockResolvedValue(HISTORY_PAGE);
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: /Xem lịch sử/ }));
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Trang này" }));
+    await flush();
+
+    const rows = document.querySelectorAll("[data-rh-quiz-history-row]");
+    expect(rows).toHaveLength(1); // FE-13 scoping kept only THIS page
+    expect(rows[0].textContent).toContain("1/2");
     expect(screen.queryByText("Other page")).toBeNull();
+  });
+
+  /**
+   * Owner report 14/12: a SUBMITTED history row opens the full marked
+   * review (BE detail carries per-answer review data — the outdated FE
+   * comment claimed otherwise).
+   */
+  it("clicking a submitted row opens the marked review from the BE detail", async () => {
+    apiMock
+      .mockResolvedValueOnce(HISTORY_PAGE)
+      .mockResolvedValueOnce({
+        id: "h-1",
+        page_url: "https://x.test/a",
+        page_title: "Article A",
+        is_submitted: true,
+        created_at: "2026-12-08T00:00:00Z",
+        submitted_at: "2026-12-08T00:01:00Z",
+        score: 1,
+        total: 2,
+        questions: [
+          {
+            question_id: 1,
+            question_text: "Q1?",
+            options: ["a", "b"],
+            selected_option: 0,
+            correct_option: 1,
+            is_correct: false,
+            explanation: "Đáp án đúng là b.",
+          },
+          {
+            question_id: 2,
+            question_text: "Q2?",
+            options: ["a", "b"],
+            selected_option: 1,
+            correct_option: 1,
+            is_correct: true,
+            explanation: "Chính xác.",
+          },
+        ],
+      });
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: /Xem lịch sử/ }));
+    await flush();
+
+    const submittedRow = document.querySelectorAll("[data-rh-quiz-history-row]")[0];
+    fireEvent.click(submittedRow);
+    await flush();
+
+    expect(apiMock).toHaveBeenCalledWith("/quiz/h-1");
+    const state = useQuizStore.getState();
+    expect(state.status).toBe("graded");
+    expect(state.result?.review).toHaveLength(2);
+    // The marked review renders (score + per-question correctness markers).
+    expect(document.querySelector("[data-rh-quiz-review]")).toBeTruthy();
+    expect(document.querySelector("[data-rh-quiz-graded]")).toBeTruthy();
   });
 });

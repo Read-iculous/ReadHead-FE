@@ -420,3 +420,64 @@ describe("filterHistoryForPage (client-side tab scoping)", () => {
     expect(filtered).toEqual([]);
   });
 });
+
+/**
+ * Owner report 14/12: history review for SUBMITTED quizzes. The BE detail
+ * carries the marked review (selected/correct/is_correct/explanation) —
+ * the store must rebuild the graded state from it WITHOUT touching the
+ * active tab's cached in-progress quiz.
+ */
+describe("openReviewFromHistory (owner report 14/12)", () => {
+  const DETAIL = {
+    id: "q-history",
+    page_url: "https://other.test/b",
+    page_title: "Other Page",
+    is_submitted: true,
+    created_at: "2026-12-14T05:34:35Z",
+    submitted_at: "2026-12-14T05:34:40Z",
+    score: 1,
+    total: 2,
+    questions: [
+      {
+        question_id: 1,
+        question_text: "Q1?",
+        options: ["a", "b"],
+        selected_option: 0,
+        correct_option: 1,
+        is_correct: false,
+        explanation: "Đáp án đúng là B.",
+      },
+      {
+        question_id: 2,
+        question_text: "Q2?",
+        options: ["a", "b"],
+        selected_option: 1,
+        correct_option: 1,
+        is_correct: true,
+        explanation: "Chính xác.",
+      },
+    ],
+  };
+
+  it("rebuilds the graded state from the marked-review detail", () => {
+    useQuizStore.setState(useQuizStore.getInitialState());
+    useQuizStore.getState().openReviewFromHistory(DETAIL);
+    const state = useQuizStore.getState();
+    expect(state.status).toBe("graded");
+    expect(state.previewMode).toBe(false);
+    expect(state.result?.score).toBe(1);
+    expect(state.result?.total).toBe(2);
+    expect(state.result?.review).toEqual([
+      { question_id: 1, selected_option: 0, correct_option: 1, is_correct: false, explanation: "Đáp án đúng là B." },
+      { question_id: 2, selected_option: 1, correct_option: 1, is_correct: true, explanation: "Chính xác." },
+    ]);
+    expect(state.questions).toHaveLength(2);
+  });
+
+  it("never writes the tab cache (in-progress slot stays untouched)", () => {
+    useQuizStore.setState(useQuizStore.getInitialState());
+    useQuizStore.setState({ cacheKey: quizCacheKey(1, "sess-1") });
+    useQuizStore.getState().openReviewFromHistory(DETAIL);
+    expect(sessionStorage.getItem(quizCacheKey(1, "sess-1"))).toBeNull();
+  });
+});

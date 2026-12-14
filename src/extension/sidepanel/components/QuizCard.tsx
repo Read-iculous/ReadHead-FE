@@ -109,6 +109,11 @@ export function QuizCard(props: {
     useQuizStore.getState().openPreview(detail.questions);
   }, []);
 
+  /** Owner report 14/12: submitted history rows open the full marked review. */
+  const openReview = useCallback((detail: QuizDetail) => {
+    useQuizStore.getState().openReviewFromHistory(detail);
+  }, []);
+
   const answeredCount = questions.filter((q) => answers[String(q.question_id)] !== undefined).length;
   const invalidSet = new Set(invalidQuestions);
 
@@ -205,7 +210,12 @@ export function QuizCard(props: {
             {historyOpen ? "Ẩn lịch sử" : "Xem lịch sử bài kiểm tra"}
           </button>
           {historyOpen && pageUrl && (
-            <QuizHistoryList pageUrl={pageUrl} pageTitle={pageTitle} onPreview={openPreview} />
+            <QuizHistoryList
+              pageUrl={pageUrl}
+              pageTitle={pageTitle}
+              onPreview={openPreview}
+              onReview={openReview}
+            />
           )}
         </div>
       )}

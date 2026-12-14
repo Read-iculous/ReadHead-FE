@@ -28,6 +28,18 @@ export interface QuizQuestion {
   options: string[];
 }
 
+/**
+ * BE detail (quiz_service.detail) enriches questions with per-answer review
+ * data once the quiz is submitted — selected/correct options, correctness
+ * and the grounded explanation (BE-22 §6.5).
+ */
+export interface QuizDetailQuestion extends QuizQuestion {
+  selected_option?: number;
+  correct_option?: number;
+  is_correct?: boolean;
+  explanation?: string;
+}
+
 export interface QuizGenerateResponse {
   quiz_id: UUID;
   questions: QuizQuestion[];
@@ -69,7 +81,7 @@ export interface QuizDetail {
   is_submitted: boolean;
   created_at: ISODateTime;
   submitted_at: ISODateTime | null;
-  questions: QuizQuestion[];
+  questions: QuizDetailQuestion[];
   score: number | null;
   total: number | null;
 }
