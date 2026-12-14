@@ -110,14 +110,14 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     const identity = await currentIdentity();
     if (!identity) return; // signed out — no highlights surface
     try {
-      const { items, total } = await listHighlights(location.href);
+      const { items, total } = await listHighlights(pageKey());
       records.clear();
       for (const item of items) records.set(item.id, item);
       pageTotal = total;
-      anchors = await loadAnchors(location.href);
+      anchors = await loadAnchors(pageKey());
       applyAll();
       await pruneAnchors(
-        location.href,
+        pageKey(),
         new Set(records.keys()),
       );
       startObserver();
@@ -130,6 +130,17 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
   // -------------------------------------------------------------------------
   // Creation (bubble chip)
   // -------------------------------------------------------------------------
+
+  /**
+   * F11-C9 (owner decision 2026-12-14): a URL's hash/fragment is NOT page
+   * identity — `…/article#section` and `…/article` are the SAME page for
+   * highlight storage and re-hydration matching. The query string IS
+   * identity: the BE filter is exact-match, so `?utm=x` remains a
+   * different page (no accidental merging of search/filter URLs).
+   */
+  function pageKey(): string {
+    return location.href.split("#")[0];
+  }
 
   async function createFromSelection(text: string, range: Range | null): Promise<void> {
     if (!range || range.collapsed) return; // stale selection — nothing to mark
@@ -145,14 +156,14 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     }
     try {
       const created = await createHighlight({
-        page_url: location.href,
+        page_url: pageKey(),
         highlighted_text: text,
       });
       const mark = manager.applyMark(created.id, range, created.color);
       if (mark) {
         const anchor = manager.captureAnchor(created.id, range);
         anchors[created.id] = anchor;
-        void saveAnchor(location.href, anchor);
+        void saveAnchor(pageKey(), anchor);
       }
       records.set(created.id, created);
       pageTotal += 1;

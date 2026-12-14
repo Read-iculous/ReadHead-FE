@@ -9,7 +9,7 @@
  * provider warns that the default resets to "None" (streams then fail
  * `400 NO_ACTIVE_API_KEY`).
  */
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "@/shared/components/ui/badge";
@@ -66,6 +66,9 @@ export function ByokSection(): ReactNode {
   // §10.8: the validate/test pings share a dedicated rate bucket. A 429 from
   // either button starts a shared countdown that disables both surfaces.
   const [cooldown, setCooldown] = useState<number | null>(null);
+  // F03-C10 (owner decision 2026-12-14): switching provider after an error
+  // refocuses the key field.
+  const keyInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (cooldown === null) return;
@@ -290,7 +293,14 @@ export function ByokSection(): ReactNode {
           <select
             className="mt-1 w-full rounded-md border bg-background p-2"
             value={provider}
-            onChange={(e) => setProvider(e.target.value as Provider)}
+            onChange={(e) => {
+              // F03-C10: a stale error belongs to the OLD provider — clear it
+              // and refocus the key field. The typed key is KEPT (still a
+              // valid secret for the newly selected provider).
+              setFormError(null);
+              setProvider(e.target.value as Provider);
+              requestAnimationFrame(() => keyInputRef.current?.focus());
+            }}
           >
             {PROVIDERS.map((p) => (
               <option key={p.value} value={p.value}>
@@ -303,6 +313,7 @@ export function ByokSection(): ReactNode {
           {t("web.settings.apiKeyLabel")}
           <input
             type="password"
+            ref={keyInputRef}
             className="mt-1 w-full rounded-md border bg-background p-2"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
