@@ -96,6 +96,29 @@ describe("Spec v2 popup surface", () => {
     vi.unstubAllGlobals();
   });
 
+  it("F03-C7: focuses an existing portal tab instead of opening a new one", async () => {
+    const open = vi.fn();
+    const tabUpdate = vi.fn().mockResolvedValue(undefined);
+    const winUpdate = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("open", open);
+    vi.stubGlobal("chrome", {
+      runtime: { id: "test-ext" },
+      tabs: { query: vi.fn().mockResolvedValue([{ id: 42, windowId: 7 }]), update: tabUpdate },
+      windows: { update: winUpdate },
+    });
+    render(<PopupApp />);
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Đi tới trang chủ" }));
+    await flush();
+    await act(async () => {
+      for (let i = 0; i < 8; i += 1) await Promise.resolve();
+    });
+    expect(tabUpdate).toHaveBeenCalledWith(42, { active: true });
+    expect(winUpdate).toHaveBeenCalledWith(7, { focused: true });
+    expect(open).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it("renders a skeleton (never a flashing default toggle) before the read lands", async () => {
     render(<PopupApp />);
     expect(document.querySelector("[data-rh-popup-skeleton]")).not.toBeNull();

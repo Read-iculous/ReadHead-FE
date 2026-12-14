@@ -121,13 +121,19 @@ async function defaultGate(url: string): Promise<{
       dwell_tracking_enabled?: boolean;
       blacklisted_domains?: string[];
     }>(STORAGE_KEYS.settings);
+    if (!settings) {
+      // F01-C10 (owner decision 2026-12-14): never-synced settings → the
+      // blacklist state is unknown → fail CLOSED (record nothing).
+      return { privacy: false, blocked: true, dwellOff: false };
+    }
     return {
-      privacy: settings?.privacy_mode_enabled === true,
-      blocked: isBlacklistedUrl(url, settings?.blacklisted_domains ?? []),
-      dwellOff: settings?.dwell_tracking_enabled === false,
+      privacy: settings.privacy_mode_enabled === true,
+      blocked: isBlacklistedUrl(url, settings.blacklisted_domains ?? []),
+      dwellOff: settings.dwell_tracking_enabled === false,
     };
   } catch {
-    return { privacy: false, blocked: false, dwellOff: false }; // fail open — BE re-skips (200)
+    // F01-C10: storage error → fail closed (record nothing); BE re-skips (200).
+    return { privacy: false, blocked: true, dwellOff: false };
   }
 }
 

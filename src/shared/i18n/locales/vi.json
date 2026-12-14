@@ -7,6 +7,7 @@
       "masterStatusOn": "Đang hoạt động",
       "masterStatusOff": "Đã tắt trên thiết bị này",
       "goToPortal": "Đi tới trang chủ",
+      "portalNotConfigured": "Build chưa cấu hình địa chỉ trang chủ",
       "brand": "ReadHead"
     },
     "bubble": {

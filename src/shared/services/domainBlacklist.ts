@@ -33,8 +33,17 @@ export function isBlacklistedHost(hostname: string, patterns: string[]): boolean
       .replace(/\/.*$/, "");
     if (normalized === "") return false;
     if (normalized.startsWith("*.")) return host.endsWith(normalized.slice(1));
-    return host === normalized;
+    // F01-C6 (owner decision 2026-12-14): exact patterns compare PURE
+    // hostnames — lowercase, no leading "www.", no :port — so a blacklist
+    // entry `example.com` blocks `www.example.com`, `EXAMPLE.com` and
+    // `example.com:8443` alike (the scheme was already dropped above).
+    return stripHostVariants(host) === stripHostVariants(normalized);
   });
+}
+
+/** Pure-hostname canonicalization for exact blacklist matches (F01-C6). */
+function stripHostVariants(host: string): string {
+  return host.replace(/:\d+$/, "").replace(/^www\./, "");
 }
 
 /** URL-string convenience wrapper (null-host URLs are never blocked). */

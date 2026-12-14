@@ -17,22 +17,33 @@
 import { isBlacklistedUrl } from "@/shared/services/domainBlacklist";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 
-async function cachedBlacklistPatterns(): Promise<string[]> {
+/**
+ * F01-C10 (owner decision 2026-12-14): missing settings cache (never
+ * synced / storage error) → fail CLOSED — the badge mirrors the content
+ * script's gate so the toolbar never promises a feature the privacy gate
+ * is refusing. A synced cache with an empty list is a known allow-all.
+ */
+async function cachedBlacklistPatterns(): Promise<string[] | null> {
   try {
     const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
       STORAGE_KEYS.settings,
     );
-    return cached?.blacklisted_domains ?? [];
+    if (!cached) return null; // never synced → fail closed
+    return cached.blacklisted_domains ?? [];
   } catch {
-    return []; // fail open — matching the content-script typography gate
+    return null; // storage error → fail closed
   }
 }
 
 /** Pure decision used by the badge writer and tests. */
-export function isTabPrivacyBlocked(url: string | null | undefined, patterns: string[]): boolean {
+export function isTabPrivacyBlocked(
+  url: string | null | undefined,
+  patterns: string[] | null,
+): boolean {
   if (!url) return false;
   // Chrome internal pages have no meaningful blacklist semantics.
   if (!/^https?:/i.test(url)) return false;
+  if (patterns === null) return true; // F01-C10 fail-closed pre-sync
   return isBlacklistedUrl(url, patterns);
 }
 

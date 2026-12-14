@@ -15,6 +15,18 @@ export const WEB_PORTAL_URL = (
   import.meta.env.VITE_WEB_PORTAL_URL || "http://localhost:5174"
 ).replace(/\/$/, "");
 
+/**
+ * F03-C3 (owner decision 2026-12-14): a build WITHOUT a configured portal
+ * origin must not silently fall back to localhost in production — the
+ * popup home button renders DISABLED instead of opening a wrong page.
+ * The `localhost` fallback above stays for dev convenience (`.env` always
+ * sets the variable); this check tells the two situations apart.
+ */
+export const isPortalConfigured = (): boolean => {
+  const raw = import.meta.env.VITE_WEB_PORTAL_URL;
+  return typeof raw === "string" && raw.trim().length > 0;
+};
+
 export const isExtension = (): boolean =>
   typeof chrome !== "undefined" && Boolean(chrome.runtime?.id);
 

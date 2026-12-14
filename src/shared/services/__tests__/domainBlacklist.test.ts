@@ -29,6 +29,18 @@ describe("isBlacklistedHost", () => {
   it("ignores empty patterns and never matches everything", () => {
     expect(isBlacklistedHost("anything.com", [""])).toBe(false);
   });
+
+  // F01-C6 (owner decision 2026-12-14): exact patterns compare PURE
+  // hostnames — the www. prefix and :port suffix are not identities.
+  it("normalizes www./port variants on both sides (F01-C6)", () => {
+    expect(isBlacklistedHost("www.example.com", ["example.com"])).toBe(true);
+    expect(isBlacklistedHost("WWW.Example.com", ["example.com"])).toBe(true);
+    expect(isBlacklistedHost("example.com", ["www.example.com"])).toBe(true);
+    expect(isBlacklistedHost("example.com", ["example.com:8443"])).toBe(true);
+    expect(isBlacklistedHost("example.com:8443", ["example.com"])).toBe(true);
+    expect(isBlacklistedHost("wwwexample.com", ["example.com"])).toBe(false);
+    expect(isBlacklistedHost("evil-example.com", ["example.com"])).toBe(false);
+  });
 });
 
 describe("isBlacklistedUrl / hostnameOf", () => {

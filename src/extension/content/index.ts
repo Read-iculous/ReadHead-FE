@@ -175,14 +175,22 @@ function applyActiveState(): void {
   highlightFeature?.teardownVisuals(); // FE-19: pristine host DOM (marks unwrapped)
 }
 
-async function readBlacklistPatterns(): Promise<string[]> {
+/**
+ * F01-C10 (owner decision 2026-12-14): the blacklist is privacy
+ * infrastructure — when the settings cache is MISSING (never synced,
+ * storage error) the gate cannot know whether this domain is protected
+ * → fail CLOSED (surfaces stay down until a settings sync arrives). An
+ * EMPTY list from a synced cache is a known allow-all state, not absence.
+ */
+async function readBlacklistPatterns(): Promise<string[] | null> {
   try {
     const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
       STORAGE_KEYS.settings,
     );
-    return cached?.blacklisted_domains ?? [];
+    if (!cached) return null; // never synced → fail closed
+    return cached.blacklisted_domains ?? [];
   } catch {
-    return []; // fail open — matching the typography gate
+    return null; // storage error → fail closed
   }
 }
 
@@ -192,7 +200,9 @@ async function readBlacklistPatterns(): Promise<string[]> {
  * BLOCKED (→ the caller skips surface boot entirely: zero DOM injection).
  */
 async function startDomainGate(): Promise<boolean> {
-  domainBlocked = isBlacklistedHost(location.hostname, await readBlacklistPatterns());
+  const patterns = await readBlacklistPatterns();
+  // F01-C10: null cache → fail closed (blocked until settings sync).
+  domainBlocked = patterns === null || isBlacklistedHost(location.hostname, patterns);
   if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
@@ -204,7 +214,8 @@ async function startDomainGate(): Promise<boolean> {
 
 /** Live blacklist edits: boot surfaces on unblock, tear down on block. */
 async function reevaluateDomainGate(): Promise<void> {
-  const next = isBlacklistedHost(location.hostname, await readBlacklistPatterns());
+  const patterns = await readBlacklistPatterns();
+  const next = patterns === null || isBlacklistedHost(location.hostname, patterns);
   if (next === domainBlocked) return;
   domainBlocked = next;
   if (domainBlocked) {
@@ -848,6 +859,19 @@ function bootSurfaces(): void {
     if (selection) showSelection(selection);
     else menu?.dismiss();
   });
+
+  // F04-C15 (owner decision 2026-12-14): the menu is an action surface for
+  // a selection AT a place — the moment the page scrolls it detaches from
+  // its anchor (fixed positioning) and becomes a ghost overlaying content.
+  // Hide it on ANY scroll while visible. Capture + passive: the host page's
+  // scrolling must never be slowed by this check.
+  document.addEventListener(
+    "scroll",
+    () => {
+      if (menu?.isVisible()) menu.dismiss();
+    },
+    { passive: true, capture: true },
+  );
 
   startReadingHistoryProbe();
 

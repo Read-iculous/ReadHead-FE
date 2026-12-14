@@ -6,7 +6,7 @@ import {
   setMasterEnabled,
   subscribeMasterEnabled,
 } from "@/shared/services/masterSwitch";
-import { portalUrl } from "@/shared/services/config";
+import { isPortalConfigured, portalUrl, WEB_PORTAL_URL } from "@/shared/services/config";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 
 /**
@@ -53,6 +53,26 @@ export function PopupApp() {
   }, [enabled]);
 
   const openPortal = useCallback(() => {
+    // F03-C7 (owner decision 2026-12-14): an existing portal tab (same
+    // origin) is FOCUSED — not duplicated — so the popup never sprawls
+    // portal tabs. No tab (or non-extension context) → new tab as before.
+    if (typeof chrome !== "undefined" && chrome.tabs?.query) {
+      void (async () => {
+        const existing = await chrome.tabs
+          .query({ url: `${WEB_PORTAL_URL}/*` })
+          .catch(() => [] as chrome.tabs.Tab[]);
+        const tab = existing[0];
+        if (tab?.id !== undefined) {
+          await chrome.tabs.update(tab.id, { active: true }).catch(() => undefined);
+          if (tab.windowId !== undefined) {
+            await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+          }
+          return;
+        }
+        window.open(portalUrl("/"), "_blank", "noopener");
+      })();
+      return;
+    }
     window.open(portalUrl("/"), "_blank", "noopener");
   }, []);
 
@@ -118,11 +138,22 @@ export function PopupApp() {
         </span>
       </button>
 
-      {/* 2/2 — home portal button */}
+      {/* 2/2 — home portal button (F03-C3: disabled when the build carries
+          no portal origin — never open a wrong fallback page) */}
       <button
         type="button"
         data-rh-popup-home=""
-        onClick={openPortal}
+        data-portal-configured={isPortalConfigured() || undefined}
+        onClick={isPortalConfigured() ? openPortal : undefined}
+        disabled={!isPortalConfigured()}
+        aria-disabled={!isPortalConfigured()}
+        title={
+          isPortalConfigured()
+            ? undefined
+            : t("extension.popup.portalNotConfigured", {
+                defaultValue: "Build chưa cấu hình địa chỉ trang chủ",
+              })
+        }
         style={{
           display: "flex",
           alignItems: "center",
@@ -135,7 +166,8 @@ export function PopupApp() {
           backgroundColor: "#ffffff",
           fontSize: 13,
           fontWeight: 600,
-          cursor: "pointer",
+          cursor: isPortalConfigured() ? "pointer" : "not-allowed",
+          opacity: isPortalConfigured() ? 1 : 0.55,
         }}
       >
         <ExternalLink size={14} aria-hidden style={{ color: "#4f46e5", flexShrink: 0 }} />
