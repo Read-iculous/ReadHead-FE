@@ -15,6 +15,7 @@ import {
   attemptHandoffToExtension,
   buildHandoffFallbackUrl,
   detectExtension,
+  notifyExtensionLogout,
   notifyExtensionSettingsChanged,
   sendTokenHandoff,
 } from "@/web/auth/extensionHandoff";
@@ -210,7 +211,23 @@ describe("security: tokens are never logged", () => {
   });
 });
 
-describe("portal → extension notifications (L3)", () => {
+describe("portal → extension notifications (L8/L3)", () => {
+  it("notifyExtensionLogout sends the account id and the reason", async () => {
+    const stop = pongListener("ext-id");
+    await expect(notifyExtensionLogout("user-42", "account-deleted")).resolves.toBe(true);
+    stop();
+    const send = (globalThis as unknown as { chrome: { runtime: { sendMessage: ReturnType<typeof vi.fn> } } })
+      .chrome.runtime.sendMessage;
+    expect(send).toHaveBeenCalledWith("ext-id", {
+      type: "READHEAD_LOGOUT",
+      reason: "account-deleted",
+      user_id: "user-42",
+    });
+    // Never carries tokens.
+    expect(JSON.stringify(send.mock.calls)).not.toContain(ACCESS);
+    expect(JSON.stringify(send.mock.calls)).not.toContain(REFRESH);
+  });
+
   it("notifyExtensionSettingsChanged sends the settings ping", async () => {
     const stop = pongListener("ext-id");
     await expect(notifyExtensionSettingsChanged()).resolves.toBe(true);
@@ -221,7 +238,7 @@ describe("portal → extension notifications (L3)", () => {
   });
 
   it("resolves false without an installed extension", async () => {
-    await expect(notifyExtensionSettingsChanged()).resolves.toBe(false);
+    await expect(notifyExtensionLogout("user-42", "logout")).resolves.toBe(false);
   });
 
   it("resolves false when the extension rejects the message", async () => {

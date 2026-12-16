@@ -163,10 +163,12 @@ export async function attemptHandoffToExtension(
 }
 
 /**
- * L3 portal → extension notifications over the same trusted channel.
+ * L8/L3 portal → extension notifications over the same trusted channel.
  * Best-effort and bounded: no extension, an old build or a hung delivery
  * all resolve `false` without blocking the portal flow.
  */
+export type ExtensionLogoutReason = "logout" | "password-changed" | "account-deleted";
+
 const NOTIFY_TIMEOUT_MS = 1_500;
 
 async function notifyExtension(message: Record<string, unknown>): Promise<boolean> {
@@ -188,6 +190,22 @@ async function notifyExtension(message: Record<string, unknown>): Promise<boolea
     attempt,
     new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), NOTIFY_TIMEOUT_MS)),
   ]);
+}
+
+/**
+ * The portal session of `userId` ended on purpose (sign-out, account
+ * deletion, first password set). The extension shares that server session,
+ * so it signs out too — unless it is signed in as another account.
+ */
+export function notifyExtensionLogout(
+  userId: string | null | undefined,
+  reason: ExtensionLogoutReason,
+): Promise<boolean> {
+  return notifyExtension({
+    type: "READHEAD_LOGOUT",
+    reason,
+    ...(userId ? { user_id: userId } : {}),
+  });
 }
 
 /** Settings were saved on the portal — the extension refreshes its cache now. */

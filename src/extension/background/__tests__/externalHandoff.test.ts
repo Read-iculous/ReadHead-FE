@@ -14,6 +14,7 @@ const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn<() => Promise<unknown>>()
 
 vi.mock("@/shared/services/apiClient", () => ({
   api: apiMock,
+  purgeInflightRequests: vi.fn(),
   ApiError: class MockApiError extends Error {
     readonly status: number;
     constructor(status: number) {
@@ -140,15 +141,63 @@ describe("broadcastHandoffComplete", () => {
   });
 });
 
-describe("portal control messages (L3)", () => {
-  it("ignores a settings ping from a foreign origin silently", async () => {
+describe("portal control messages (L8/L3)", () => {
+  function purgeBroadcasts(): unknown[] {
+    return handles.sentMessages
+      .map((entry) => entry.message)
+      .filter((message) => (message as { type?: string })?.type === "ACTION_PURGE_SESSION");
+  }
+
+  it("ignores a logout from a foreign origin silently", async () => {
     await getIdentityStore().write({ userId: "user-42" });
     const result = await handlePortalControl(
-      { type: "READHEAD_SETTINGS_CHANGED" },
+      { type: "READHEAD_LOGOUT", user_id: "user-42" },
       { url: "https://evil.example/" },
     );
     expect(result).toBeNull();
-    expect(apiMock).not.toHaveBeenCalled();
+    await expect(getIdentityStore().read()).resolves.toMatchObject({ userId: "user-42" });
+    expect(purgeBroadcasts()).toHaveLength(0);
+  });
+
+  it("leaves the extension alone when ANOTHER account signed out of the portal", async () => {
+    await getIdentityStore().write({ userId: "user-42" });
+    const result = await handlePortalControl(
+      { type: "READHEAD_LOGOUT", user_id: "someone-else" },
+      portalSender(),
+    );
+    expect(result).toEqual({ ok: true, action: "ignored" });
+    await expect(getIdentityStore().read()).resolves.toMatchObject({ userId: "user-42" });
+  });
+
+  it("signs the extension out when its own account signed out of the portal", async () => {
+    await handleExternalHandoff(payload(), portalSender()); // user-42 signed in
+    const result = await handlePortalControl(
+      { type: "READHEAD_LOGOUT", user_id: "user-42", reason: "account-deleted" },
+      portalSender(),
+    );
+    expect(result).toEqual({ ok: true, action: "signed-out" });
+    await expect(getIdentityStore().read()).resolves.toBeNull();
+    expect(getAccessToken()).toBeNull();
+    expect(await getRefreshToken()).toBeNull();
+    expect(purgeBroadcasts()).toEqual([
+      { type: "ACTION_PURGE_SESSION", reason: "logout", storageDone: true },
+    ]);
+  });
+
+  it("maps a portal password change to the password-reset purge", async () => {
+    await getIdentityStore().write({ userId: "user-42" });
+    await handlePortalControl(
+      { type: "READHEAD_LOGOUT", user_id: "user-42", reason: "password-changed" },
+      portalSender(),
+    );
+    expect(purgeBroadcasts()).toEqual([
+      { type: "ACTION_PURGE_SESSION", reason: "password-reset", storageDone: true },
+    ]);
+  });
+
+  it("answers unchanged when the extension is already signed out", async () => {
+    const result = await handlePortalControl({ type: "READHEAD_LOGOUT" }, portalSender());
+    expect(result).toEqual({ ok: true, action: "unchanged" });
   });
 
   it("refreshes the settings cache when the portal saved settings", async () => {

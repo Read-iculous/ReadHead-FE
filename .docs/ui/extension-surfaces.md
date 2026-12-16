@@ -119,7 +119,8 @@ Giữ nguyên logic nền: SSE qua fetch POST (không EventSource), incremental 
 - ⚠️ **Điểm cần quyết (conflict với BE):** BE **không có API append một message vào conversation** — messages chỉ được tạo qua `/ai/stream`. "Quiz lưu như tin nhắn chat" vì vậy là **render client-side**: card quiz gắn vào luồng hiển thị của conversation (client-side, tham chiếu `quiz_id`), còn dữ liệu quiz thật nằm trong quiz history (`GET /quiz`). Nếu muốn quiz là message thật trên BE → cần BE thêm API (out of current contract). **Đề xuất mặc định:** client-side card, không đụng BE.
 
 ### 4.5 Quản lý hội thoại trong extension (tối giản)
-- Header: nút **Clear conversation** (bắt đầu session mới cho tab) + nút **mở danh sách hội thoại của tab này** (tra cứu theo `page_url` để rebind — §4.1).
+- Header: nút **Clear conversation** (bắt đầu session mới cho tab) + nút **mở danh sách hội thoại của tab này** (tra cứu theo `page_url` để rebind — §4.1) + nút **Đăng xuất** (L8, chỉ khi đã đăng nhập; đăng xuất cục bộ extension trên trình duyệt này — portal không bị đăng xuất; mọi bề mặt về màn hình kết nối). Popup giữ đúng 2 thành phần (FE-41), không thêm nút.
+- **Theo tài khoản portal (L8):** portal đăng xuất / xóa tài khoản → extension tự đăng xuất (kể cả khi không mở khung chat); đăng nhập tài khoản khác qua handoff → dữ liệu cục bộ của tài khoản cũ bị xóa trước.
 - **Cài đặt theo portal (L3):** service worker làm mới cache settings ngay khi portal báo, khi khởi động trình duyệt, khi đổi tab (tối đa 1 lần/phút) và theo nhịp alarm 15 phút.
 - Rename/xóa từng conversation, bulk wipe "Delete all conversations" → **chỉ ở Web Portal 5f**; extension KHÔNG đặt các action này (giảm trùng lặp). Xóa từ web → tombstone qua `/sync/pull` → chat surface xử lý `404 CONVERSATION_NOT_FOUND` mid-chat: toast + lock input + về welcome view, partial text giữ read-only.
 

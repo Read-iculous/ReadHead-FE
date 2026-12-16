@@ -41,7 +41,7 @@ import { purgeLocalSessionData } from "@/shared/services/sessionPurgeService";
 import { initSyncEngine, hydrateSyncCache } from "@/shared/services/syncClient";
 import { useSyncStatusStore } from "@/shared/stores/useSyncStatusStore";
 import { useNetworkStore } from "@/shared/stores/useNetworkStore";
-import { useAuthStore } from "@/shared/stores/useAuthStore";
+import { useAuthStore, watchIdentityChanges } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { markOnboardingCompleted, readOnboardingState } from "@/shared/services/onboardingState";
@@ -239,6 +239,29 @@ export function SidePanelApp() {
     });
   }, []);
 
+  // L8: follow identity changes made by another context — the worker
+  // signing the extension out (portal logout, password change, account
+  // deletion) or switching accounts after a handoff. A switch re-reads the
+  // new account's settings and conversations (the purge emptied them).
+  useEffect(() => {
+    const stopWatching = watchIdentityChanges();
+    let lastUserId = useAuthStore.getState().identity?.userId ?? null;
+    const unsubscribe = useAuthStore.subscribe((state) => {
+      const nextUserId = state.identity?.userId ?? null;
+      if (nextUserId === lastUserId) return;
+      const previous = lastUserId;
+      lastUserId = nextUserId;
+      if (previous && nextUserId) {
+        void useSettingsStore.getState().hydrate().catch(() => undefined);
+        void useChatStore.getState().hydrate();
+      }
+    });
+    return () => {
+      stopWatching();
+      unsubscribe();
+    };
+  }, []);
+
   // FE-18: hydrate the synced cache, then attach the sync engine — the
   // single-writer leader (ADR-16) pulls + flushes; followers never do.
   // (Placed after `authed` is derived — see below.)
@@ -324,7 +347,7 @@ export function SidePanelApp() {
       // content-adjacent context) — mirror it locally; the sign-in view
       // renders because the auth store is wiped by the originating surface.
       if (message.type === "ACTION_PURGE_SESSION") {
-        void purgeLocalSessionData(message.reason);
+        void purgeLocalSessionData(message.reason, { memoryOnly: message.storageDone === true });
       }
     });
 
@@ -590,6 +613,12 @@ export function SidePanelApp() {
     void coordinatorRef.current?.clearConversation();
   }, []);
 
+  /** L8: local sign-out — the worker and every surface follow via the purge
+   * broadcast; the portal session (shared server session) stays signed in. */
+  const handleSignOut = useCallback(() => {
+    void useAuthStore.getState().logout();
+  }, []);
+
   /** Tab-mismatch UX (owner report 14/12): the streamed thread belongs to
    * ANOTHER page — same contract as the history-drawer mismatch case: detach
    * the header thread and guide the reader (the runner already detached the
@@ -673,6 +702,7 @@ export function SidePanelApp() {
         presentationMode={isBubbleSurface ? "bubble" : "side_panel"}
         streamingInBackground={streamingInBackground}
         onStop={activeStreamForView ? () => stopStream(view!.readingSessionId) : undefined}
+        onSignOut={handleSignOut}
       />
 
       {/* FE-18: offline banner + refuse-to-queue strong warning (FR-SYN-02). */}

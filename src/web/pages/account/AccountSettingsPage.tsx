@@ -18,6 +18,7 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { toast } from "@/shared/components/ui/use-toast";
 import { ApiError } from "@/shared/services/apiClient";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
+import { notifyExtensionLogout } from "@/web/auth/extensionHandoff";
 import { deleteAccount, patchMe, patchPassword, resendVerificationEmail } from "@/web/services/webPortalService";
 import { accountChangeMessage, toApiErrorView } from "@/web/lib/errorMessages";
 
@@ -214,6 +215,8 @@ export function AccountSettingsPage(): ReactNode {
       // (public) /goodbye location first, THEN flip the store to `anon`.
       navigate("/goodbye", { replace: true });
       setTimeout(() => forceSignOut(), 0);
+      // L8: the account is gone — the extension must not keep showing it.
+      if (user?.id) void notifyExtensionLogout(user.id, "account-deleted");
     },
     onError: (error: unknown) => {
       const view = toApiErrorView(error);
