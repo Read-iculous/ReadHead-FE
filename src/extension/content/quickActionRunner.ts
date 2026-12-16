@@ -69,6 +69,20 @@ function userTurnLabel(action: ReadHeadAction, selected: string): string {
   return `${label}: "${snippet}"`;
 }
 
+/**
+ * Toast copy for session-ending codes (bug L4): the purge protocol signs the
+ * reader out, so the toast must say why instead of spinning forever.
+ */
+function sessionEndedDetail(code: string): string {
+  return code === "USER_SUSPENDED"
+    ? translate("extension.toast.accountSuspended", {
+        defaultValue: "Tài khoản đã bị khóa — liên hệ quản trị viên.",
+      })
+    : translate("extension.toast.sessionEnded", {
+        defaultValue: "Phiên đăng nhập đã hết — hãy mở khung chat để đăng nhập lại.",
+      });
+}
+
 async function readSettings(): Promise<Settings | null> {
   try {
     return await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
@@ -301,7 +315,9 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, error: event.data });
         }
         if (errorPolicyFor(event.data.code) === "session-purge") {
-          // Session revoked: mirror the panel's purge protocol (FE-17).
+          // Session revoked: mirror the panel's purge protocol (FE-17) and
+          // SETTLE the toast — never leave it spinning (bug L4).
+          push({ status: "error", errorDetail: sessionEndedDetail(event.data.code) });
           void deps.purgeSession("unauthorized");
           return;
         }
@@ -316,6 +332,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           });
         }
         if (errorPolicyFor(error.code) === "session-purge") {
+          push({ status: "error", errorDetail: sessionEndedDetail(error.code) });
           void deps.purgeSession("unauthorized");
           return;
         }

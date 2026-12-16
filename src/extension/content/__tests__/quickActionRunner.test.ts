@@ -458,6 +458,37 @@ describe("quick-action error paths", () => {
     expect(deps.purgeSession).toHaveBeenCalledWith("unauthorized");
   });
 
+  it("L4: a session-revoked stream error settles the toast (never an endless spinner)", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "error", data: { code: "USER_SUSPENDED", detail: "bị khóa" } });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("error");
+    expect(last.errorDetail).toMatch(/khóa/);
+  });
+
+  it("L4: a 401 at the handshake settles the toast with the sign-in hint", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const { ApiError } = await import("@/shared/services/apiClient");
+    streamAIMock.mockRejectedValue(
+      new ApiError(401, { code: "UNAUTHORIZED", detail: "User-ID access is disabled" }),
+    );
+
+    await run("explain", "đoạn");
+
+    expect(deps.purgeSession).toHaveBeenCalledWith("unauthorized");
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("error");
+    expect(last.errorDetail).toMatch(/đăng nhập/);
+  });
+
   it("handshake ApiError → error recorded + toast", async () => {
     const { deps, toastRef } = makeDeps();
     const run = createQuickActionRunner(deps);

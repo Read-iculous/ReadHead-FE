@@ -35,7 +35,9 @@
       "interrupted": "Kết nối bị gián đoạn — phần đã nhận vẫn được lưu.",
       "switchedSidePanel": "Đã chuyển sang Side Panel",
       "switchedBubble": "Đã chuyển sang bubble — Side Panel vẫn mở, bạn có thể đóng nó.",
-      "quizGenerateFailed": "Không tạo được quiz — kiểm tra kết nối rồi thử lại."
+      "quizGenerateFailed": "Không tạo được quiz — kiểm tra kết nối rồi thử lại.",
+      "sessionEnded": "Phiên đăng nhập đã hết — hãy mở khung chat để đăng nhập lại.",
+      "accountSuspended": "Tài khoản đã bị khóa — liên hệ quản trị viên."
     },
     "updateBanner": {
       "text": "ReadHead đã được cập nhật — hãy tải lại trang này.",

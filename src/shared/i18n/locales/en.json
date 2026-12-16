@@ -35,7 +35,9 @@
       "interrupted": "Connection interrupted — the part already received was saved.",
       "switchedSidePanel": "Switched to the Side Panel",
       "switchedBubble": "Switched to the bubble — the Side Panel stays open; close it anytime.",
-      "quizGenerateFailed": "Could not generate the quiz — check your connection and try again."
+      "quizGenerateFailed": "Could not generate the quiz — check your connection and try again.",
+      "sessionEnded": "Your session has ended — open the chat to sign in again.",
+      "accountSuspended": "Your account has been suspended — contact an administrator."
     },
     "updateBanner": {
       "text": "ReadHead was updated — reload this page.",
