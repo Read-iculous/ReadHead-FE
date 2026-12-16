@@ -28,10 +28,12 @@ import {
   PORTAL_ORIGIN,
   broadcastHandoffComplete,
   handleExternalHandoff,
+  handlePortalControl,
   isTrustedPortalSender,
   senderOrigin,
 } from "@/extension/background/externalHandoff";
 import { getAccessToken, getRefreshToken, purgeSession } from "@/shared/services/extensionTokenStore";
+import { getIdentityStore } from "@/shared/services/identity";
 
 const ACCESS = "external-access-token";
 const REFRESH = "external-refresh-token";
@@ -63,6 +65,7 @@ beforeEach(() => {
   purgeSession();
   localStorage.removeItem("readhead_ext_refresh");
   apiMock.mockResolvedValue({ id: "user-42", email: "u@test.dev" });
+  void getIdentityStore().clear();
 });
 
 afterEach(() => {
@@ -134,5 +137,29 @@ describe("broadcastHandoffComplete", () => {
     expect(handoffBroadcasts()).toEqual([
       { type: "AUTH_HANDOFF_COMPLETED", user_id: "user-42" },
     ]);
+  });
+});
+
+describe("portal control messages (L3)", () => {
+  it("ignores a settings ping from a foreign origin silently", async () => {
+    await getIdentityStore().write({ userId: "user-42" });
+    const result = await handlePortalControl(
+      { type: "READHEAD_SETTINGS_CHANGED" },
+      { url: "https://evil.example/" },
+    );
+    expect(result).toBeNull();
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the settings cache when the portal saved settings", async () => {
+    await getIdentityStore().write({ userId: "user-42" });
+    apiMock.mockResolvedValue({ id: "settings", proactive_enabled: false });
+    const result = await handlePortalControl({ type: "READHEAD_SETTINGS_CHANGED" }, portalSender());
+    expect(result).toEqual({ ok: true, action: "refreshed" });
+    expect(apiMock).toHaveBeenCalledWith("/users/me/settings");
+  });
+
+  it("is not a control message → null (the handoff path decides)", async () => {
+    await expect(handlePortalControl(payload(), portalSender())).resolves.toBeNull();
   });
 });

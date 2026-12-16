@@ -12,6 +12,7 @@ import { sendToTab } from "./messageBus";
 import type { MessageHandlers } from "./messageBus";
 import { handleReadingDwellTick } from "./readingHistoryRecorder";
 import { proxyApi } from "./apiProxy";
+import { refreshSettingsCache } from "./accountSync";
 import { enqueue as outboxEnqueue } from "@/shared/services/outboxQueue";
 import { spaMainWorldPatch } from "@/extension/content/spaMainWorldPatch";
 
@@ -124,8 +125,9 @@ export function registerCommandHandler(): void {
 export const BACKGROUND_ALARM = "readhead-background-sync";
 
 /**
- * Background sync heartbeat (FE-31 wires the real pull/push; the alarm
- * exists from FE-06 so the permission surface and scheduling are stable).
+ * Background sync heartbeat (every 15 min): refreshes the settings cache
+ * (L3). The alarm exists from FE-06 so the permission surface and
+ * scheduling are stable.
  * One-shot per worker boot: onInstalled schedules, top-level registers.
  */
 export async function ensureSyncAlarm(): Promise<void> {
@@ -138,8 +140,11 @@ export async function ensureSyncAlarm(): Promise<void> {
 export function registerAlarmHandler(): void {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name !== BACKGROUND_ALARM) return;
-    // FE-31: cloud sync pull/push from chrome.storage.local state.
-    console.info("[ReadHead] background sync tick");
+    // L3: the heartbeat pulls the server settings into the shared cache —
+    // content scripts and pages follow chrome.storage changes, so portal
+    // edits (blacklist, Privacy Mode, proactive…) apply with nothing open.
+    // Conversation/highlight sync stays with the panel's leader engine.
+    void refreshSettingsCache();
   });
 }
 

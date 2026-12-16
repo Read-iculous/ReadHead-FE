@@ -9,6 +9,10 @@
  * `chrome.storage.local`), verifies the session with `GET /users/me`, and
  * broadcasts `AUTH_HANDOFF_COMPLETED` so the onboarding Auth step continues.
  *
+ * L3 (2026-12-16) — the same trusted channel also carries
+ * `{ type: 'READHEAD_SETTINGS_CHANGED' }`: the portal saved settings, the
+ * worker refreshes the settings cache right away.
+ *
  * Security contract:
  *  - Messages from any origin OTHER than the portal are IGNORED SILENTLY —
  *    no response, no state change, no log (Spec v2 scenario).
@@ -22,6 +26,7 @@ import {
   type TokenHandoffPayload,
 } from "@/shared/services/extensionTokenStore";
 import { WEB_PORTAL_URL } from "@/shared/services/config";
+import { refreshSettingsCache } from "./accountSync";
 
 /** Origin the manifest `externally_connectable.matches` entry declares. */
 export const PORTAL_ORIGIN = WEB_PORTAL_URL.replace(/\/$/, "");
@@ -29,6 +34,37 @@ export const PORTAL_ORIGIN = WEB_PORTAL_URL.replace(/\/$/, "");
 export type ExternalHandoffResponse =
   | { ok: true; user_id: string }
   | { ok: false; error: string };
+
+export interface PortalSettingsChangedMessage {
+  type: "READHEAD_SETTINGS_CHANGED";
+}
+
+export type PortalControlResponse = { ok: true; action: "refreshed" | "unchanged" };
+
+export function isPortalSettingsChangedMessage(
+  message: unknown,
+): message is PortalSettingsChangedMessage {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "READHEAD_SETTINGS_CHANGED"
+  );
+}
+
+/**
+ * Portal control messages (L3). `null` → not a control message or not
+ * from the portal: ignore silently, exactly like a foreign handoff.
+ */
+export async function handlePortalControl(
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+): Promise<PortalControlResponse | null> {
+  if (!isTrustedPortalSender(sender)) return null;
+  if (isPortalSettingsChangedMessage(message)) {
+    return { ok: true, action: (await refreshSettingsCache()) ? "refreshed" : "unchanged" };
+  }
+  return null;
+}
 
 /** Parse the origin of `sender.url` (fall back to `sender.origin`). */
 export function senderOrigin(sender: chrome.runtime.MessageSender): string | null {
@@ -103,6 +139,12 @@ export async function handleExternalHandoff(
 /** Register the `onMessageExternal` listener (called once at worker boot). */
 export function registerExternalHandoff(): void {
   chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
+    if (isTrustedPortalSender(sender) && isPortalSettingsChangedMessage(message)) {
+      void handlePortalControl(message, sender).then((response) => {
+        if (response) sendResponse(response);
+      });
+      return true;
+    }
     // Wrong origin / wrong type → silent ignore: close the channel
     // immediately (no response) so the portal's promise settles at once.
     if (!isTrustedPortalSender(sender) || !isTokenHandoffMessage(message)) {

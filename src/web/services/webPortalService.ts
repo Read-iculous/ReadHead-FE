@@ -6,6 +6,7 @@
  */
 import { api, apiEnvelope, ApiError } from "@/shared/services/apiClient";
 import { getAccessToken } from "@/web/auth/tokenStore";
+import { notifyExtensionSettingsChanged } from "@/web/auth/extensionHandoff";
 import type { User } from "@/shared/types/auth";
 import type {
   ApiKeyCreateRequest,
@@ -365,6 +366,13 @@ export async function fetchMySettings(): Promise<Settings> {
  * resolve dialog — the portal NEVER overwrites silently.
  */
 export async function patchMySettings(patch: SettingsPatch): Promise<Settings> {
-  return api<Settings>("/users/me/settings", { method: "PATCH", ...bearer(), json: patch });
+  const saved = await api<Settings>("/users/me/settings", {
+    method: "PATCH",
+    ...bearer(),
+    json: patch,
+  });
+  // L3: the extension applies the change now, not at its next 15-min tick.
+  void notifyExtensionSettingsChanged();
+  return saved;
 }
 

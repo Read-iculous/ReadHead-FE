@@ -120,6 +120,7 @@ Giữ nguyên logic nền: SSE qua fetch POST (không EventSource), incremental 
 
 ### 4.5 Quản lý hội thoại trong extension (tối giản)
 - Header: nút **Clear conversation** (bắt đầu session mới cho tab) + nút **mở danh sách hội thoại của tab này** (tra cứu theo `page_url` để rebind — §4.1).
+- **Cài đặt theo portal (L3):** service worker làm mới cache settings ngay khi portal báo, khi khởi động trình duyệt, khi đổi tab (tối đa 1 lần/phút) và theo nhịp alarm 15 phút.
 - Rename/xóa từng conversation, bulk wipe "Delete all conversations" → **chỉ ở Web Portal 5f**; extension KHÔNG đặt các action này (giảm trùng lặp). Xóa từ web → tombstone qua `/sync/pull` → chat surface xử lý `404 CONVERSATION_NOT_FOUND` mid-chat: toast + lock input + về welcome view, partial text giữ read-only.
 
 ### 4.6 Shared error/empty/loading states

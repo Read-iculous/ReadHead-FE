@@ -24,6 +24,7 @@ import {
 } from "./lifecycle";
 import { registerMessageBus } from "./messageBus";
 import { registerExternalHandoff } from "./externalHandoff";
+import { registerSettingsRefresh } from "./accountSync";
 import { registerTabTracker } from "./tabTracker";
 import { initDomainGate } from "./domainGate";
 import { initReadingHistoryRecorder } from "./readingHistoryRecorder";
@@ -81,6 +82,8 @@ bootStep("reading-history", () => initReadingHistoryRecorder());
 bootStep("context-menus", () => ensureContextMenus());
 bootStep("commands", () => registerCommandHandler());
 bootStep("alarms", () => registerAlarmHandler());
+// L3: settings follow the portal on browser start, worker wake and tab switch.
+bootStep("settings-refresh", () => registerSettingsRefresh());
 
 chrome.runtime.onInstalled.addListener((details) => {
   console.info("[ReadHead] service worker installed", {

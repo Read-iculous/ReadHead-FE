@@ -18,6 +18,15 @@ import {
 } from "@/extension/background/lifecycle";
 import { registerTabTracker } from "@/extension/background/tabTracker";
 import { installChromeMock, uninstallChromeMock } from "./chromeMock";
+
+// L3: the alarm tick refreshes the settings cache — observe the call only.
+const { refreshSettingsCacheMock } = vi.hoisted(() => ({
+  refreshSettingsCacheMock: vi.fn(async () => true),
+}));
+vi.mock("@/extension/background/accountSync", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/extension/background/accountSync")>()),
+  refreshSettingsCache: refreshSettingsCacheMock,
+}));
 import { isExtensionMessage, type ExtensionMessage } from "@/shared/types/messages";
 
 let chromeMock: ReturnType<typeof installChromeMock>["chrome"];
@@ -284,7 +293,7 @@ describe("lifecycle — Side Panel openers (exactly 3 paths)", () => {
 
 describe("lifecycle — background-sync alarm", () => {  it("creates the alarm once and handles its ticks", async () => {
     registerAlarmHandler();
-    const logSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    refreshSettingsCacheMock.mockClear();
 
     await ensureSyncAlarm();
     expect(chromeMock.alarms.create).toHaveBeenCalledWith(BACKGROUND_ALARM, { periodInMinutes: 15 });
@@ -294,9 +303,10 @@ describe("lifecycle — background-sync alarm", () => {  it("creates the alarm o
     await ensureSyncAlarm();
     expect(chromeMock.alarms.create).toHaveBeenCalledTimes(1);
 
+    chromeMock.alarms.onAlarm.emit({ name: "some-other-alarm" });
+    expect(refreshSettingsCacheMock).not.toHaveBeenCalled();
     chromeMock.alarms.onAlarm.emit({ name: BACKGROUND_ALARM });
-    expect(logSpy).toHaveBeenCalledWith("[ReadHead] background sync tick");
-    logSpy.mockRestore();
+    expect(refreshSettingsCacheMock).toHaveBeenCalledTimes(1);
   });
 });
 

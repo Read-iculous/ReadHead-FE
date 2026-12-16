@@ -161,3 +161,36 @@ export async function attemptHandoffToExtension(
     fallbackUrl: buildHandoffFallbackUrl(extensionId, payload),
   };
 }
+
+/**
+ * L3 portal → extension notifications over the same trusted channel.
+ * Best-effort and bounded: no extension, an old build or a hung delivery
+ * all resolve `false` without blocking the portal flow.
+ */
+const NOTIFY_TIMEOUT_MS = 1_500;
+
+async function notifyExtension(message: Record<string, unknown>): Promise<boolean> {
+  const runtime = externalChrome();
+  if (!runtime) return false;
+  const extensionId = await detectExtension();
+  if (!extensionId) return false;
+  const attempt = (async (): Promise<boolean> => {
+    try {
+      const response = (await runtime.sendMessage(extensionId, message)) as
+        | { ok?: unknown }
+        | undefined;
+      return response?.ok === true;
+    } catch {
+      return false;
+    }
+  })();
+  return Promise.race([
+    attempt,
+    new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), NOTIFY_TIMEOUT_MS)),
+  ]);
+}
+
+/** Settings were saved on the portal — the extension refreshes its cache now. */
+export function notifyExtensionSettingsChanged(): Promise<boolean> {
+  return notifyExtension({ type: "READHEAD_SETTINGS_CHANGED" });
+}

@@ -75,6 +75,7 @@
 - **Nút "Kết nối với extension"** trên Trang chủ: cho trường hợp user đã login trên web rồi mới cài extension — bấm → phát handoff message; extension nhận → access token in-memory, refresh token `chrome.storage.local`, xác thực lại `GET /users/me`.
 - **Caveat an toàn (bắt buộc ghi trong UI copy nhỏ):** token đi qua JS của portal — chấp nhận vì portal là first-party; handoff chỉ xảy ra sau một hành động đăng nhập thành công của chính user trong phiên đó; KHÔNG handoff tự động khi tải trang.
 - Logout trên web **không** thu hồi session của extension (refresh token đã thuộc extension); logout trong extension không ảnh hưởng phiên web. Hai client độc lập, chung user.
+- **Đồng bộ cài đặt (L3, 2026-12-16):** sau mỗi `PATCH /users/me/settings` thành công (`patchMySettings`), portal gửi `{ type: 'READHEAD_SETTINGS_CHANGED' }` qua cùng kênh `externally_connectable` — service worker kéo lại `GET /users/me/settings` vào cache ngay (content script và các bề mặt theo dõi `chrome.storage` nên áp dụng mà không cần mở extension). Best-effort: không có extension / gửi treo → bỏ qua sau 1,5 s.
 
 ---
 
