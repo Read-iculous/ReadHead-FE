@@ -135,6 +135,34 @@ describe("settled states & actions", () => {
     await waitFor(() => expect(shadow.querySelector("[data-rh-quick-toast]")).toBeNull());
   });
 
+  it("G3: an open-settings error renders a button that opens the portal vault", () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const shadow = host();
+    const toast = actWrapped(mountQuickActionToast({ shadow, onViewInConversation: () => undefined }));
+
+    const gen = toast.begin(base);
+    toast.update(gen, {
+      ...base,
+      status: "error",
+      errorDetail: "Chưa có API key đang bật cho provider này.",
+      errorAction: "open-settings",
+    });
+
+    const button = shadow.querySelector<HTMLButtonElement>("[data-rh-quick-toast-settings]");
+    expect(button).not.toBeNull();
+    fireEvent.click(button!);
+    expect(openSpy).toHaveBeenCalledWith(expect.stringContaining("/settings"), "_blank", "noopener");
+    openSpy.mockRestore();
+  });
+
+  it("G3: plain errors render no settings button", () => {
+    const shadow = host();
+    const toast = actWrapped(mountQuickActionToast({ shadow, onViewInConversation: () => undefined }));
+    const gen = toast.begin(base);
+    toast.update(gen, { ...base, status: "error", errorDetail: "Upstream lỗi" });
+    expect(shadow.querySelector("[data-rh-quick-toast-settings]")).toBeNull();
+  });
+
   it("thumbs POST /ai/feedback exactly once per rating (optimistic)", async () => {
     const shadow = host();
     const toast = actWrapped(

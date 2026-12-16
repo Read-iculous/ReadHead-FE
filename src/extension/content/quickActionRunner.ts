@@ -85,6 +85,53 @@ function sessionEndedDetail(code: string): string {
       });
 }
 
+/**
+ * G3: reader-facing toast copy for a stream/handshake error — the same
+ * ERROR_POLICY mapping the chat surface uses, instead of the raw (English)
+ * backend `detail`. Unmapped codes keep the backend detail as before.
+ */
+export function toastErrorFor(
+  code: string,
+  detail: string | null | undefined,
+): Pick<QuickActionToastState, "errorDetail" | "errorAction"> {
+  switch (errorPolicyFor(code)) {
+    case "no-key":
+      return {
+        errorDetail: translate("extension.toast.noKey", {
+          defaultValue: "Chưa có API key đang bật cho provider này.",
+        }),
+        errorAction: "open-settings",
+      };
+    case "key-invalid":
+      return {
+        errorDetail: translate("extension.toast.keyInvalid", {
+          defaultValue: "API key không hợp lệ — kiểm tra lại trong Cài đặt.",
+        }),
+        errorAction: "open-settings",
+      };
+    case "quota":
+      return {
+        errorDetail: translate("extension.toast.quota", {
+          defaultValue: "Đã vượt hạn mức của API key.",
+        }),
+        errorAction: "open-settings",
+      };
+    case "tab-mismatch":
+      return {
+        errorDetail: translate("extension.toast.tabMismatch", {
+          defaultValue: "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này.",
+        }),
+        errorAction: null,
+      };
+    default:
+      return {
+        errorDetail:
+          detail || code || translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" }),
+        errorAction: null,
+      };
+  }
+}
+
 async function readSettings(): Promise<Settings | null> {
   try {
     return await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
@@ -272,6 +319,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
         text,
         errorDetail: null,
         messageId: null,
+        errorAction: null,
         ...state,
       });
     };
@@ -339,7 +387,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           void deps.purgeSession("unauthorized");
           return;
         }
-        push({ status: "error", errorDetail: event.data.detail || event.data.code });
+        push({ status: "error", ...toastErrorFor(event.data.code, event.data.detail) });
       });
     } catch (error) {
       if (error instanceof ApiError) {
@@ -354,7 +402,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           void deps.purgeSession("unauthorized");
           return;
         }
-        push({ status: "error", errorDetail: error.message });
+        push({ status: "error", ...toastErrorFor(error.code, error.message) });
         return;
       }
       if (error instanceof StreamInterruptedError) {

@@ -37,7 +37,12 @@
       "switchedBubble": "Đã chuyển sang bubble — Side Panel vẫn mở, bạn có thể đóng nó.",
       "quizGenerateFailed": "Không tạo được quiz — kiểm tra kết nối rồi thử lại.",
       "sessionEnded": "Phiên đăng nhập đã hết — hãy mở khung chat để đăng nhập lại.",
-      "accountSuspended": "Tài khoản đã bị khóa — liên hệ quản trị viên."
+      "accountSuspended": "Tài khoản đã bị khóa — liên hệ quản trị viên.",
+      "openSettings": "Mở Cài đặt",
+      "noKey": "Chưa có API key đang bật cho provider này.",
+      "keyInvalid": "API key không hợp lệ — kiểm tra lại trong Cài đặt.",
+      "quota": "Đã vượt hạn mức của API key.",
+      "tabMismatch": "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này."
     },
     "updateBanner": {
       "text": "ReadHead đã được cập nhật — hãy tải lại trang này.",

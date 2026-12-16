@@ -19,6 +19,7 @@ import { createRoot } from "react-dom/client";
 import { AlertCircle, CheckCircle2, Loader2, MessageSquareText, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { api } from "@/shared/services/apiClient";
 import { translate } from "@/shared/i18n";
+import { portalUrl } from "@/shared/services/config";
 
 export interface QuickActionToastState {
   /** Human label of the action ("Giải thích" / "Tóm tắt" / …). */
@@ -29,6 +30,12 @@ export interface QuickActionToastState {
   errorDetail: string | null;
   /** BE assistant message id from `done` — enables the feedback thumbs. */
   messageId: string | null;
+  /**
+   * G3: actionable error — "open-settings" renders a button to the portal
+   * `/settings` key vault (no key / invalid key / quota), mirroring the
+   * chat surface's banners. Absent/null = no extra action.
+   */
+  errorAction?: "open-settings" | null;
 }
 
 interface ToastProps {
@@ -174,6 +181,24 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
             <MessageSquareText size={13} aria-hidden />
             <span>{translate("extension.toast.viewInConversation", { defaultValue: "Xem trong hội thoại" })}</span>
           </button>
+          {state.status === "error" && state.errorAction === "open-settings" && (
+            <button
+              type="button"
+              data-rh-quick-toast-settings=""
+              onClick={() => window.open(portalUrl("/settings"), "_blank", "noopener")}
+              style={{
+                padding: "5px 9px",
+                borderRadius: "8px",
+                border: "1px solid hsl(var(--rh-border))",
+                backgroundColor: "transparent",
+                color: "hsl(var(--rh-foreground))",
+                fontSize: "12px",
+                cursor: "pointer",
+              }}
+            >
+              {translate("extension.toast.openSettings", { defaultValue: "Mở Cài đặt" })}
+            </button>
+          )}
           {state.messageId && (
             <span style={{ display: "inline-flex", gap: "4px", marginLeft: "auto" }}>
               <button

@@ -3,7 +3,11 @@
  * toast contract for in-page quick actions (Spec v2 §3.3).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { abortQuickActions, createQuickActionRunner } from "@/extension/content/quickActionRunner";
+import {
+  abortQuickActions,
+  createQuickActionRunner,
+  toastErrorFor,
+} from "@/extension/content/quickActionRunner";
 import type { QuickActionToastController } from "@/extension/content/QuickActionToast";
 import type { QuizToastController, QuizToastState } from "@/extension/content/QuizToast";
 import { setStorageAdapter, type KvStorage } from "@/shared/services/storageAdapter";
@@ -516,6 +520,39 @@ describe("quick-action error paths", () => {
     expect(last.text).toBe("Phần đầu");
     const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
     expect(record!.turns[1].text).toBe("Phần đầu");
+  });
+
+  it("G3: NO_ACTIVE_API_KEY shows reader copy + the open-settings action", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const { ApiError } = await import("@/shared/services/apiClient");
+    streamAIMock.mockRejectedValue(
+      new ApiError(400, {
+        code: "NO_ACTIVE_API_KEY",
+        detail: "Configure an active key for the selected provider",
+      }),
+    );
+
+    await run("explain", "đoạn");
+
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("error");
+    expect(last.errorDetail).not.toMatch(/Configure an active key/);
+    expect(last.errorDetail).toMatch(/API key/);
+    expect(last.errorAction).toBe("open-settings");
+  });
+
+  it("G3: toastErrorFor maps key/quota codes and keeps unmapped details", () => {
+    expect(toastErrorFor("UPSTREAM_KEY_INVALID", "bad key").errorAction).toBe("open-settings");
+    expect(toastErrorFor("UPSTREAM_QUOTA_EXCEEDED", "quota").errorAction).toBe("open-settings");
+    expect(toastErrorFor("TAB_CONTEXT_MISMATCH", "Page URL does not match").errorDetail).not.toMatch(
+      /Page URL/,
+    );
+    expect(toastErrorFor("CONVERSATION_BUSY", "Đang có turn khác")).toEqual({
+      errorDetail: "Đang có turn khác",
+      errorAction: null,
+    });
+    expect(toastErrorFor("SOMETHING", null).errorDetail).toBe("SOMETHING");
   });
 
   it("handshake ApiError → error recorded + toast", async () => {
