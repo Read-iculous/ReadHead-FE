@@ -10,6 +10,7 @@ import { Eye, Send } from "lucide-react";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { MAX_USER_PROMPT_CHARS } from "@/extension/sidepanel/streamRunner";
 import { deleteDraft, scheduleDraftSave } from "@/shared/services/draftRecoveryService";
+import { isImeComposing } from "@/shared/utils/keyboard";
 
 export const ASK_ABOUT_PAGE_PROMPT = "Giải thích nội dung trang này";
 
@@ -99,7 +100,8 @@ export function PromptInputBox(props: {
             placeholder="Hỏi về bài đọc…"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              // G2: Enter while an IME is composing commits the word — never send.
+              if (event.key === "Enter" && !event.shiftKey && !isImeComposing(event)) {
                 event.preventDefault();
                 submit();
               }

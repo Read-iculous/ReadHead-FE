@@ -20,6 +20,7 @@ import {
   type ConversationHistoryItem,
 } from "@/shared/services/conversationHistoryService";
 import { BulkWipeDialog } from "./BulkWipeDialog";
+import { isImeComposing } from "@/shared/utils/keyboard";
 
 const PAGE_SIZE = 20;
 
@@ -295,7 +296,7 @@ export function ConversationHistoryDrawer(props: {
                         autoFocus
                         onChange={(event) => setEdit({ ...edit, title: event.target.value })}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter") saveRename();
+                          if (event.key === "Enter" && !isImeComposing(event)) saveRename();
                           if (event.key === "Escape") setEdit(null);
                         }}
                         style={{

@@ -86,3 +86,24 @@ describe("PromptInputBox draft consumption (F04-C7)", () => {
     expect(deleteDraftMock).not.toHaveBeenCalled();
   });
 });
+
+describe("PromptInputBox IME composition (G2)", () => {
+  it("Enter while an IME is composing does NOT send (commits the word only)", () => {
+    const onSubmit = vi.fn(() => true);
+    render(<PromptInputBox privacyMode={false} onSubmit={onSubmit} />);
+    const node = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+    fireEvent.change(node, { target: { value: "xin chà" } });
+    fireEvent.keyDown(node, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(node, { key: "Enter", keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("a plain Enter after composition still sends", () => {
+    const onSubmit = vi.fn(() => true);
+    render(<PromptInputBox privacyMode={false} onSubmit={onSubmit} />);
+    const node = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+    fireEvent.change(node, { target: { value: "xin chào" } });
+    fireEvent.keyDown(node, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledWith("xin chào");
+  });
+});
