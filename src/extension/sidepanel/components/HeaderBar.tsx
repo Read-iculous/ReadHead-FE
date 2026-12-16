@@ -3,7 +3,16 @@
  * selector and the clear-conversation button. Per ADR-15 the panel may show
  * a "streaming in background tab" badge here later (FE-12 owns streams).
  */
-import { BookOpenCheck, Globe, History, MessageSquareText, PanelRight, RotateCcw, Square } from "lucide-react";
+import {
+  BookOpenCheck,
+  Globe,
+  History,
+  LogOut,
+  MessageSquareText,
+  PanelRight,
+  RotateCcw,
+  Square,
+} from "lucide-react";
 import type { TabView } from "@/extension/sidepanel/tabIsolation";
 import { ModelSelector } from "./ModelSelector";
 
@@ -43,6 +52,11 @@ export function HeaderBar(props: {
   streamingInBackground?: boolean;
   /** Explicit Stop for the ACTIVE tab's stream (the only client abort). */
   onStop?: () => void;
+  /**
+   * L8: sign this browser's extension out (local only — the portal session
+   * is shared and stays signed in). Shown only while authed.
+   */
+  onSignOut?: () => void;
 }) {
   const {
     view,
@@ -55,6 +69,7 @@ export function HeaderBar(props: {
     presentationMode = "side_panel",
     streamingInBackground,
     onStop,
+    onSignOut,
   } = props;
   const status: ConnectionStatus = !online ? "offline" : authed ? "connected" : "signed-out";
 
@@ -291,6 +306,28 @@ export function HeaderBar(props: {
         >
           <RotateCcw size={14} aria-hidden />
         </button>
+        {authed && onSignOut && (
+          <button
+            type="button"
+            aria-label="Đăng xuất tiện ích"
+            title="Đăng xuất tiện ích trên trình duyệt này (trang chủ không bị đăng xuất)"
+            data-rh-sign-out=""
+            onClick={onSignOut}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 6,
+              borderRadius: 8,
+              border: "1px solid hsl(var(--rh-border))",
+              backgroundColor: "transparent",
+              color: "hsl(var(--rh-muted-foreground))",
+              cursor: "pointer",
+            }}
+          >
+            <LogOut size={14} aria-hidden />
+          </button>
+        )}
       </div>
     </header>
   );

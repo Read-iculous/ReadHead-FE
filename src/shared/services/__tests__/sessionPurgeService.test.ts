@@ -89,3 +89,46 @@ describe("purgeLocalSessionData (FR-ACC-04 handover)", () => {
     expect(keys.filter((key) => key.startsWith("readhead.chat."))).toHaveLength(0);
   });
 });
+
+describe("purgeLocalSessionData — L8 additions", () => {
+  it("also wipes the extension session secret, model picks, tab sessions and chat keys", async () => {
+    const storage = getStorageAdapter();
+    await storage.set(STORAGE_KEYS.extensionRefresh, "refresh-a");
+    await storage.set(STORAGE_KEYS.activeModel, { provider: "openai" });
+    await storage.set(STORAGE_KEYS.serverDefaultModel, { provider: "openai" });
+    await storage.set(`${STORAGE_KEYS.tabSessionPrefix}3`, { pages: [] });
+    await storage.set("readhead.chat.rs-orphan", { turns: [] });
+    localStorage.setItem(STORAGE_KEYS.masterEnabled, JSON.stringify(false));
+
+    await purgeLocalSessionData("logout");
+
+    const keys = await storage.keys();
+    expect(keys).not.toContain(STORAGE_KEYS.extensionRefresh);
+    expect(keys).not.toContain(STORAGE_KEYS.activeModel);
+    expect(keys).not.toContain(STORAGE_KEYS.serverDefaultModel);
+    expect(keys.some((key) => key.startsWith(STORAGE_KEYS.tabSessionPrefix))).toBe(false);
+    expect(keys).not.toContain("readhead.chat.rs-orphan");
+    expect(localStorage.getItem(STORAGE_KEYS.masterEnabled)).toBe("false"); // device-scoped
+  });
+
+  it("memoryOnly resets the in-memory stores and leaves storage to the worker", async () => {
+    const storage = getStorageAdapter();
+    await storage.set(STORAGE_KEYS.settings, { id: "new-account" });
+    useChatStore.setState({
+      conversations: { "rs-1": { conversationId: null, turns: [] } },
+      runningStreams: {},
+      busyModal: null,
+    });
+    useTabContextStore.setState({ tabId: 3, draft: "nháp" });
+    useSettingsStore.setState({ settings: { id: "old" } as never });
+
+    await purgeLocalSessionData("logout", { memoryOnly: true });
+
+    expect(useChatStore.getState().conversations).toEqual({});
+    expect(useTabContextStore.getState().tabId).toBeNull();
+    expect(useTabContextStore.getState().draft).toBe("");
+    expect(useSettingsStore.getState().settings).toBeNull();
+    // The worker's follow-up write (the new account's settings) survives.
+    await expect(storage.get(STORAGE_KEYS.settings)).resolves.toEqual({ id: "new-account" });
+  });
+});

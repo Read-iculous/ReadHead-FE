@@ -23,6 +23,7 @@ import {
   setTokens,
 } from "./tokenStore";
 import type { User } from "@/shared/types/auth";
+import { notifyExtensionLogout } from "./extensionHandoff";
 
 export type WebAuthStatus = "booting" | "authed" | "anon" | "bootFailed";
 
@@ -106,8 +107,11 @@ export const useWebAuthStore = create<WebAuthState>((set, get) => ({
   },
 
   async logout() {
+    const userId = get().user?.id ?? null;
     await tokenLogout();
     set({ status: "anon", user: null });
+    // L8: the extension shares this server session — sign it out too.
+    void notifyExtensionLogout(userId, "logout");
   },
 
   /**

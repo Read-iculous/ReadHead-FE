@@ -20,6 +20,7 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { completePortalLogin } from "@/web/auth/postLogin";
+import { notifyExtensionLogout } from "@/web/auth/extensionHandoff";
 import { AuthLanguageToggle } from "./AuthLanguageToggle";
 import { OAuthButtons } from "./OAuthButtons";
 
@@ -64,7 +65,11 @@ export function LoginPage(): ReactNode {
   // RequireAuth bounce mid-transition and overwrite the target URL (F-L8).
   const signOutPending = searchParams.get("signout") === "1";
   useEffect(() => {
-    if (signOutPending) forceSignOut();
+    if (!signOutPending) return;
+    // L8: the revoked session is the one the extension shares — sign it out.
+    const userId = useWebAuthStore.getState().user?.id ?? null;
+    forceSignOut();
+    if (userId) void notifyExtensionLogout(userId, "password-changed");
   }, [signOutPending, forceSignOut]);
 
   // F03-C6: a server-ended session (password change revoked it, ban, token

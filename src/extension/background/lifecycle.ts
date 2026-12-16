@@ -12,6 +12,8 @@ import { sendToTab } from "./messageBus";
 import type { MessageHandlers } from "./messageBus";
 import { handleReadingDwellTick } from "./readingHistoryRecorder";
 import { proxyApi } from "./apiProxy";
+import { refreshSettingsCache, relayPurgeToTabs } from "./accountSync";
+import { purgeSession as purgeTokenSession } from "@/shared/services/extensionTokenStore";
 import { enqueue as outboxEnqueue } from "@/shared/services/outboxQueue";
 import { spaMainWorldPatch } from "@/extension/content/spaMainWorldPatch";
 
@@ -124,8 +126,9 @@ export function registerCommandHandler(): void {
 export const BACKGROUND_ALARM = "readhead-background-sync";
 
 /**
- * Background sync heartbeat (FE-31 wires the real pull/push; the alarm
- * exists from FE-06 so the permission surface and scheduling are stable).
+ * Background sync heartbeat (every 15 min): refreshes the settings cache
+ * (L3). The alarm exists from FE-06 so the permission surface and
+ * scheduling are stable.
  * One-shot per worker boot: onInstalled schedules, top-level registers.
  */
 export async function ensureSyncAlarm(): Promise<void> {
@@ -138,8 +141,11 @@ export async function ensureSyncAlarm(): Promise<void> {
 export function registerAlarmHandler(): void {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name !== BACKGROUND_ALARM) return;
-    // FE-31: cloud sync pull/push from chrome.storage.local state.
-    console.info("[ReadHead] background sync tick");
+    // L3: the heartbeat pulls the server settings into the shared cache —
+    // content scripts and pages follow chrome.storage changes, so portal
+    // edits (blacklist, Privacy Mode, proactive…) apply with nothing open.
+    // Conversation/highlight sync stays with the panel's leader engine.
+    void refreshSettingsCache();
   });
 }
 
@@ -259,13 +265,11 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
      * content scripts (the panel/popup already received it via runtime
      * messaging). Best-effort — tabs without a listener are skipped.
      */
-    ACTION_PURGE_SESSION: async () => {
-      const tabs = await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] });
-      await Promise.allSettled(
-        tabs
-          .filter((tab) => tab.id !== undefined)
-          .map((tab) => sendToTab(tab.id as number, { type: "ACTION_PURGE_SESSION", reason: "logout" })),
-      );
+    ACTION_PURGE_SESSION: async (message) => {
+      // L8: a surface signed out ("Đăng xuất", session-ending error) — the
+      // worker's in-memory access token must not outlive it.
+      purgeTokenSession();
+      await relayPurgeToTabs(message.reason);
       return true;
     },
   };

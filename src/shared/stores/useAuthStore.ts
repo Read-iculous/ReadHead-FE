@@ -12,6 +12,8 @@
 import { create } from "zustand";
 import type { User } from "@/shared/types/auth";
 import { api } from "@/shared/services/apiClient";
+import { purgeSession as purgeTokenSession } from "@/shared/services/extensionTokenStore";
+import { STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { purgeSessionEverywhere } from "@/shared/services/sessionPurgeService";
 import {
   currentIdentity,
@@ -92,6 +94,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
   logout: async () => {
     await getIdentityStore().clear();
+    // L8: the extension's session secret goes too (local sign-out only —
+    // the server session is shared with the portal and stays alive there).
+    purgeTokenSession();
     set({ identity: null, user: null, isAuthenticated: false });
     // FE-17: full local purge + broadcast — user B must never see user A's
     // drafts, cached articles or conversations (FR-ACC-04). Identity is
@@ -99,6 +104,36 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     await purgeSessionEverywhere("logout");
   },
 }));
+
+/**
+ * L8: follow identity changes made by ANOTHER context — the worker signing
+ * the extension out (portal logout / password change / account deletion /
+ * "Đăng xuất" pressed in another surface) or switching accounts after a
+ * handoff. Without this, an open panel kept rendering the signed-in
+ * workspace from its in-memory state. Returns an unsubscribe function.
+ */
+export function watchIdentityChanges(): () => void {
+  if (typeof chrome === "undefined" || !chrome.storage?.onChanged) return () => undefined;
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string): void => {
+    if (area !== "local" || !changes[STORAGE_KEYS.auth]) return;
+    const next = changes[STORAGE_KEYS.auth].newValue as Identity | undefined;
+    const current = useAuthStore.getState().identity;
+    if (!next || typeof next.userId !== "string" || next.userId.length === 0) {
+      if (current) useAuthStore.setState({ identity: null, user: null, isAuthenticated: false });
+      return;
+    }
+    if (current?.userId === next.userId && current.apiOrigin === next.apiOrigin) return;
+    const switched = current !== null && current.userId !== next.userId;
+    useAuthStore.setState({
+      identity: next,
+      isAuthenticated: true,
+      ...(switched || !current ? { user: null } : {}),
+    });
+    void useAuthStore.getState().refreshUser().catch(() => undefined);
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}
 
 /** Imperative read for non-React code (apiClient catch paths, bootstraps). */
 export async function isSignedIn(): Promise<boolean> {

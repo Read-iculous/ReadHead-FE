@@ -72,7 +72,17 @@ export type ExtensionMessage =
   // FE-17 master purge: any surface → background → broadcast to ALL other
   // surfaces (Side Panel, popup, content scripts) to wipe per-user local
   // state instantly (multi-account handover, FR-ACC-04).
-  | { type: "ACTION_PURGE_SESSION"; reason: "logout" | "unauthorized" | "password-reset" }
+  | {
+      type: "ACTION_PURGE_SESSION";
+      reason: "logout" | "unauthorized" | "password-reset";
+      /**
+       * L8: the sender (the worker) already wiped the shared storage —
+       * receivers reset in-memory state only. Re-running the storage purge
+       * would race the worker's follow-up writes after an account switch
+       * (the new account's settings cache and refresh token).
+       */
+      storageDone?: boolean;
+    }
   // FE-37 token handoff: background (onMessageExternal) or the handoff.html
   // fallback page → every extension surface. Fired ONCE per successful
   // handoff (tokens stored + `GET /users/me` verified); the onboarding Auth

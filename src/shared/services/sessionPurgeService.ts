@@ -25,7 +25,7 @@ import { purgeAllDrafts, cancelPendingDraftSaves } from "./draftRecoveryService"
 import { purgeInflightRequests } from "./apiClient";
 import { clear as clearOutbox } from "./outboxQueue";
 import { sendMessage } from "@/extension/background/messageBus";
-import { useChatStore } from "@/shared/stores/useChatStore";
+import { CHAT_KEY_PREFIX, useChatStore } from "@/shared/stores/useChatStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 
@@ -53,7 +53,15 @@ async function purgeStorage(): Promise<void> {
             key === STORAGE_KEYS.syncCache ||
             // FE-35: the URL→conversation index is USER-SCOPED — an account
             // switch must never resume user A's conversations for user B.
-            key.startsWith("readhead.convindex."),
+            key.startsWith("readhead.convindex.") ||
+            // L8: the extension's session secret and per-user choices must
+            // not outlive the account — user B never inherits user A's
+            // refresh token, model pick or per-tab reading sessions.
+            key === STORAGE_KEYS.extensionRefresh ||
+            key === STORAGE_KEYS.activeModel ||
+            key === STORAGE_KEYS.serverDefaultModel ||
+            key.startsWith(STORAGE_KEYS.tabSessionPrefix) ||
+            key.startsWith(CHAT_KEY_PREFIX),
         )
         .map((key) => local.remove(key)),
     );
@@ -76,11 +84,33 @@ async function purgeStorage(): Promise<void> {
  * Run the full local purge. `reason` is informational (telemetry-safe).
  * Returns the number of drafts removed (diagnostics).
  */
-export async function purgeLocalSessionData(reason: PurgeReason = "logout"): Promise<number> {
+export async function purgeLocalSessionData(
+  reason: PurgeReason = "logout",
+  options: { memoryOnly?: boolean } = {},
+): Promise<number> {
   // 1. Abort everything in flight FIRST — no writes into cleared stores.
   stopAllStreamsSafe();
   purgeInflightRequests();
   cancelPendingDraftSaves();
+
+  if (options.memoryOnly) {
+    // L8: another context already wiped storage (worker-driven sign-out or
+    // account switch) — drop this context's in-memory copies only.
+    useChatStore.setState({ conversations: {}, runningStreams: {}, busyModal: null });
+    useTabContextStore.setState({
+      tabId: null,
+      readingSessionId: null,
+      pageUrl: null,
+      pageTitle: null,
+      article: null,
+      selection: null,
+      draft: "",
+      composerFocus: null,
+    });
+    useSettingsStore.setState({ settings: null, error: null });
+    console.info("[ReadHead] session purged (memory)", { reason });
+    return 0;
+  }
 
   // 2. Wipe stores (zustand + persisted keys).
   useChatStore.getState().purgeAll();

@@ -14,7 +14,15 @@ const { apiMock, purgeMock } = vi.hoisted(() => ({
 vi.mock("@/shared/services/apiClient", () => ({ api: apiMock }));
 vi.mock("@/shared/services/sessionPurgeService", () => ({ purgeSessionEverywhere: purgeMock }));
 
-import { useAuthStore, isSignedIn, setApiOriginOverride, resolvedApiOrigin } from "@/shared/stores/useAuthStore";
+import {
+  useAuthStore,
+  isSignedIn,
+  setApiOriginOverride,
+  resolvedApiOrigin,
+  watchIdentityChanges,
+} from "@/shared/stores/useAuthStore";
+import { getAccessToken, setHandoffTokens } from "@/shared/services/extensionTokenStore";
+import { STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { IDENTITY_KEY } from "@/shared/services/identity";
 
 const IDENTITY = { userId: "profile-123" };
@@ -64,6 +72,16 @@ describe("useAuthStore — remaining actions", () => {
     expect(purgeMock).toHaveBeenCalledWith("logout");
   });
 
+  it("logout also drops the extension token session (L8, local sign-out)", async () => {
+    useAuthStore.setState({ identity: IDENTITY, isAuthenticated: true });
+    purgeMock.mockResolvedValue(undefined);
+    setHandoffTokens("ext-access", "ext-refresh", 900);
+    await useAuthStore.getState().logout();
+    expect(getAccessToken()).toBeNull();
+    await vi.waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.extensionRefresh)).toBeNull());
+    expect(apiMock).not.toHaveBeenCalled(); // no server revoke — the portal shares the session
+  });
+
   it("imperative helpers read/write through the same identity store", async () => {
     await useAuthStore.getState().setIdentity({ ...IDENTITY }); // persists
     expect(await isSignedIn()).toBe(true);
@@ -73,5 +91,65 @@ describe("useAuthStore — remaining actions", () => {
     await setApiOriginOverride(null); // keeps the identity, drops the override
     expect(await isSignedIn()).toBe(true);
     expect(resolvedApiOrigin()).not.toBe("http://localhost:9000");
+  });
+});
+
+describe("watchIdentityChanges (L8)", () => {
+  type Listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => void;
+  let listeners: Listener[];
+
+  beforeEach(() => {
+    listeners = [];
+    vi.stubGlobal("chrome", {
+      storage: {
+        onChanged: {
+          addListener: (listener: Listener) => listeners.push(listener),
+          removeListener: (listener: Listener) => {
+            listeners = listeners.filter((candidate) => candidate !== listener);
+          },
+        },
+      },
+    });
+  });
+
+  function emit(newValue: unknown, area = "local"): void {
+    for (const listener of listeners) {
+      listener({ [STORAGE_KEYS.auth]: { newValue } }, area);
+    }
+  }
+
+  it("signs the surface out when another context removed the identity", () => {
+    useAuthStore.setState({ identity: IDENTITY, user: { id: "x" } as never, isAuthenticated: true });
+    const stop = watchIdentityChanges();
+    emit(undefined);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useAuthStore.getState().identity).toBeNull();
+    expect(useAuthStore.getState().user).toBeNull();
+    stop();
+    vi.unstubAllGlobals();
+  });
+
+  it("follows an account switch and re-fetches the profile", async () => {
+    useAuthStore.setState({ identity: IDENTITY, user: { id: "x" } as never, isAuthenticated: true });
+    apiMock.mockResolvedValue({ id: "user-b" });
+    const stop = watchIdentityChanges();
+    emit({ userId: "user-b" });
+    expect(useAuthStore.getState().identity?.userId).toBe("user-b");
+    await vi.waitFor(() => expect(useAuthStore.getState().user).toEqual({ id: "user-b" }));
+    stop();
+    vi.unstubAllGlobals();
+  });
+
+  it("ignores other storage areas, the same identity, and stops on unsubscribe", () => {
+    useAuthStore.setState({ identity: IDENTITY, isAuthenticated: true });
+    const stop = watchIdentityChanges();
+    emit(undefined, "session");
+    emit({ ...IDENTITY });
+    expect(useAuthStore.getState().identity).toEqual(IDENTITY);
+    expect(apiMock).not.toHaveBeenCalled();
+    stop();
+    emit(undefined);
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    vi.unstubAllGlobals();
   });
 });
