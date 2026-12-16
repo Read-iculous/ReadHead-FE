@@ -25,6 +25,7 @@ import {
 import { registerMessageBus } from "./messageBus";
 import { registerExternalHandoff } from "./externalHandoff";
 import { registerTabTracker } from "./tabTracker";
+import { registerTabSessionJanitor } from "./tabSessionJanitor";
 import { initDomainGate } from "./domainGate";
 import { initReadingHistoryRecorder } from "./readingHistoryRecorder";
 import { registerSseProxy } from "./apiProxy";
@@ -70,6 +71,10 @@ bootStep("session-access", () => void ensureSessionAccessLevel());
 
 // Tab context broadcasting (onActivated / onUpdated / onRemoved).
 bootStep("tab-tracker", () => registerTabTracker());
+
+// L6: per-tab reading sessions die with their tab even while no Side Panel
+// is open, and never survive a browser restart (tab ids are reused).
+bootStep("tab-sessions", () => registerTabSessionJanitor());
 
 // FE-16: blacklisted-domain toolbar badge (⊘ graying) per tab.
 bootStep("domain-gate", () => initDomainGate());

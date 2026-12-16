@@ -35,7 +35,14 @@
       "interrupted": "Connection interrupted — the part already received was saved.",
       "switchedSidePanel": "Switched to the Side Panel",
       "switchedBubble": "Switched to the bubble — the Side Panel stays open; close it anytime.",
-      "quizGenerateFailed": "Could not generate the quiz — check your connection and try again."
+      "quizGenerateFailed": "Could not generate the quiz — check your connection and try again.",
+      "sessionEnded": "Your session has ended — open the chat to sign in again.",
+      "accountSuspended": "Your account has been suspended — contact an administrator.",
+      "openSettings": "Open Settings",
+      "noKey": "No active API key for this provider.",
+      "keyInvalid": "Invalid API key — check it in Settings.",
+      "quota": "The API key's quota has been exceeded.",
+      "tabMismatch": "This conversation belongs to another page — try again on this page."
     },
     "updateBanner": {
       "text": "ReadHead was updated — reload this page.",

@@ -48,8 +48,6 @@ export type ExtensionMessage =
   // (isolated worlds cannot patch the page's history; inline script injection
   // violates the MV3 extension CSP — bug #9, real-stack E2E 2026-12-10).
   | { type: "INJECT_SPA_PATCH" }
-  // Content script → background: SPA navigation changed the page identity.
-  | { type: "TAB_URL_CHANGED"; tabId: number; url: string; title: string | null }
   // Content script → Side Panel: extraction payload (FE-08).
   | { type: "PAGE_CONTENT_EXTRACTED"; tabId: number; content: PageContent }
   // Popup → background: the "Open Side Panel" button (FE-15).
@@ -127,7 +125,6 @@ export function isExtensionMessage(value: unknown): value is ExtensionMessage {
   return (
     type === "READHEAD_ACTION" ||
     type === "INJECT_SPA_PATCH" ||
-    type === "TAB_URL_CHANGED" ||
     type === "PAGE_CONTENT_EXTRACTED" ||
     type === "OPEN_SIDE_PANEL" ||
     type === "TAB_CONTEXT_SWITCHED" ||

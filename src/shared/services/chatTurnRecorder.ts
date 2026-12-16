@@ -18,6 +18,7 @@
  */
 import type { Citation, StreamDoneMeta, StreamErrorData } from "@/shared/types/ai";
 import type { QuizTurnRef } from "@/shared/types/quiz";
+import { errorPolicyFor } from "@/shared/services/aiStreamPolicy";
 import { getStorageAdapter } from "@/shared/services/storageAdapter";
 import { CHAT_KEY_PREFIX, MAX_PERSISTED_TURNS, type ChatConversation, type ChatTurn } from "@/shared/stores/useChatStore";
 
@@ -190,6 +191,13 @@ export async function recordTurnEnd(
     }
     return next;
   });
+  if (patch.error && errorPolicyFor(patch.error.code) === "tab-mismatch") {
+    // Mirrors the panel's `detachConversation`: the stored thread belongs to
+    // ANOTHER page, so the next quick action must start a fresh one here
+    // instead of failing again forever. Done in this same read-modify-write
+    // so the turn's own settle can never resurrect the detached id.
+    conversation.conversationId = null;
+  }
   await writeConversation(sessionId, conversation);
 }
 

@@ -16,8 +16,9 @@
  * FE-08 stack:
  *  - DOMExtractor (readability + density fallback, 150-char protected gate)
  *  - SPA interceptor (History hooks + title observer, 250ms debounce):
- *    URL changes dismiss the bubble, notify the worker (TAB_URL_CHANGED)
- *    and re-extract + broadcast PAGE_CONTENT_EXTRACTED automatically
+ *    URL changes dismiss the bubble and re-extract + broadcast
+ *    PAGE_CONTENT_EXTRACTED automatically (the worker's tab tracker sees the
+ *    same navigation through tabs.onUpdated and re-keys the panel)
  *  - answers EXTRACT_PAGE_CONTENT requests from the Side Panel
  *  - cross-origin/sandboxed frames skip auto-extraction (guidance path)
  * FE-09 stack:
@@ -55,6 +56,8 @@ import type {
   ProactiveSuggestResponse,
 } from "@/shared/types/proactive";
 import { DwellTracker, dwellThresholdFor, type DwellPersistence, type DwellTick } from "./DwellTracker";
+import { ParagraphWatcher } from "./paragraphWatcher";
+import { isFrameEligible, whenFrameEligible } from "./frameEligibility";
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { initPortalHandshake } from "./portalHandshake";
@@ -70,6 +73,7 @@ import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
 import { mountContentToast, type ContentToastController } from "./contentToast";
 import {
+  abortQuickActions,
   createQuickActionRunner,
 } from "./quickActionRunner";
 import { mountQuickActionToast } from "./QuickActionToast";
@@ -92,6 +96,7 @@ import {
 } from "@/extension/background/messageBus";
 import { mountExtensionUpdateBanner } from "./updateBanner";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
+import { ActivationGate } from "./activationGate";
 import {
   createAdapterIdentityStore,
   setIdentityStore,
@@ -124,25 +129,42 @@ let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
 /** FE-36: dwell-triggered auto quiz generation (one per article per session). */
 let autoQuiz: ReturnType<typeof mountAutoQuizGenerator> | null = null;
 /**
- * FE-15/FE-41 device-local master switch. OFF detaches EVERY in-page
- * surface (typography reverts, chips/menus/prompt hide, tracker stops) and
- * gates all new in-page activity — the host page returns to pristine state
- * in < 200ms. ON re-attaches without a reload.
+ * FE-15/FE-41 device-local master switch × FE-16 domain privacy gate.
+ * - Master OFF detaches EVERY in-page surface (typography reverts,
+ *   chips/menus/prompt hide, tracker stops) and gates all new in-page
+ *   activity — the host page returns to pristine state in < 200ms. ON
+ *   re-attaches without a reload.
+ * - The domain gate is per-frame by construction: every content-script frame
+ *   checks its own `location.hostname`, so a blacklisted iframe origin gets
+ *   zero bubbles/chips even on an allowed top-level page (spec edge case).
+ * Both inputs are read and subscribed BEFORE the first boot decision, on
+ * every boot path (bug L2 — see activationGate.ts).
  */
-let masterEnabled = true;
-/**
- * FE-16 domain privacy gate — THIS FRAME's origin (top page or iframe) is
- * blacklisted. Per-frame by construction: every content-script frame checks
- * its own `location.hostname`, so a blacklisted iframe origin gets zero
- * bubbles/chips even on an allowed top-level page (spec edge case).
- */
-let domainBlocked = false;
-/** Booted surfaces? (boot is deferred for blacklisted frames — zero DOM). */
-let surfacesBooted = false;
+const gate = new ActivationGate({
+  readMaster: getMasterEnabled,
+  subscribeMaster: (listener) => {
+    subscribeMasterEnabled(listener);
+  },
+  readBlocked: async () => {
+    const patterns = await readBlacklistPatterns();
+    // F01-C10: null cache → fail closed (blocked until settings sync).
+    return patterns === null || isBlacklistedHost(location.hostname, patterns);
+  },
+  subscribeBlocked: (listener) => {
+    if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
+        listener();
+      });
+    }
+  },
+  boot: () => bootSurfaces(),
+  apply: () => applyActiveState(),
+});
 
 /** Effective extension activity for this frame (both gates ANDed). */
 function extensionActive(): boolean {
-  return masterEnabled && !domainBlocked;
+  return gate.active;
 }
 
 /** Apply the combined master+domain state to every live surface. */
@@ -168,10 +190,14 @@ function applyActiveState(): void {
     }
     // FE-34 re-attach: also revive a CLOSED-but-non-null controller — after
     // a master OFF→ON cycle a stale pointer must never suppress the mount.
-    if (surfacesBooted && (!chatBubble || !chatBubble.isMounted())) void mountChatBubble();
+    if (gate.isBooted && (!chatBubble || !chatBubble.isMounted())) void mountChatBubble();
     return;
   }
   // OFF / blocked — in-page teardown, synchronous, no BE dependency.
+  // L5: client-side AI requests are cancelled, not left running unseen.
+  abortQuickActions();
+  quickToastRef?.dismiss();
+  quizToastRef?.dismiss();
   renderer.revert();
   renderedProfile = null;
   chip?.hide();
@@ -180,6 +206,7 @@ function applyActiveState(): void {
   chatBubble = null;
   tracker?.stop();
   tracker = null;
+  paragraphWatcher.stop();
   quizPrompt?.resetForNavigation(location.href);
   highlightFeature?.teardownVisuals(); // FE-19: pristine host DOM (marks unwrapped)
 }
@@ -201,64 +228,6 @@ async function readBlacklistPatterns(): Promise<string[] | null> {
   } catch {
     return null; // storage error → fail closed
   }
-}
-
-/**
- * FE-16 domain gate: resolve this frame's blocked state from the cached
- * settings, subscribe for live changes. Returns whether the frame starts
- * BLOCKED (→ the caller skips surface boot entirely: zero DOM injection).
- */
-async function startDomainGate(): Promise<boolean> {
-  const patterns = await readBlacklistPatterns();
-  // F01-C10: null cache → fail closed (blocked until settings sync).
-  domainBlocked = patterns === null || isBlacklistedHost(location.hostname, patterns);
-  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
-      void reevaluateDomainGate();
-    });
-  }
-  return domainBlocked;
-}
-
-/** Live blacklist edits: boot surfaces on unblock, tear down on block. */
-async function reevaluateDomainGate(): Promise<void> {
-  const patterns = await readBlacklistPatterns();
-  const next = patterns === null || isBlacklistedHost(location.hostname, patterns);
-  if (next === domainBlocked) return;
-  domainBlocked = next;
-  if (domainBlocked) {
-    applyActiveState(); // tear down live surfaces, host page pristine
-    return;
-  }
-  if (!surfacesBooted) {
-    bootSurfaces(); // was inert at boot — inject now (domain unblocked)
-  } else {
-    applyActiveState(); // re-attach without reload
-  }
-}
-
-/** Boot-time read + live subscription (popup toggles apply instantly). */
-function startMasterGate(): void {
-  void getMasterEnabled().then((value) => {
-    // BUG (owner validation 2026-12-13): the resolved value was never
-    // assigned, so a page loaded while OFF ran applyActiveState() with the
-    // default `true` — the ACTIVE branch mounted every surface while the
-    // switch said OFF (spec: pristine page), and the redundant call raced
-    // bootSurfaces' in-flight bubble mount (orphaned controllers).
-    masterEnabled = value;
-    if (!value) applyActiveState();
-  });
-  subscribeMasterEnabled((enabled) => {
-    masterEnabled = enabled;
-    if (enabled && !surfacesBooted && !domainBlocked) {
-      // The frame booted inert (deferred boot) — turning ON revives the
-      // full stack WITHOUT a reload (mirrors reevaluateDomainGate).
-      bootSurfaces();
-      return;
-    }
-    applyActiveState();
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -347,8 +316,7 @@ type DwellTrackerStateFromStorage = Parameters<
 function proactiveGate(): boolean {
   const settings = proactiveGateState.settings;
   return (
-    masterEnabled && // FE-41: extension off → zero proactive surfaces
-    !domainBlocked && // FE-16: blacklisted frame → zero proactive surfaces
+    gate.active && // FE-41 extension off / FE-16 blacklisted frame → zero proactive surfaces
     proactiveGateState.online &&
     proactiveGateState.authed &&
     !!settings &&
@@ -484,36 +452,17 @@ function ensureDwellTracker(): void {
 
 /** Threshold (seconds) the live tracker was created with. */
 let dwellThreshold = 0;
-/** The active-paragraph resolver registers once per frame. */
-let paragraphObserverWired = false;
+/**
+ * Active-paragraph resolver (L7): re-scans late-rendered prose, falls back to
+ * prose paragraphs outside page chrome when there is no article/main, and is
+ * reset on SPA navigation.
+ */
+const paragraphWatcher = new ParagraphWatcher({
+  onActive: (text, element) => tracker?.setActiveParagraph(text, element),
+});
 
-/** Active-paragraph resolver: highest visible ratio among prose paragraphs. */
 function wireParagraphObserver(): void {
-  if (paragraphObserverWired || typeof IntersectionObserver === "undefined") {
-    return;
-  }
-  paragraphObserverWired = true;
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLElement>("article p, main p"),
-  );
-  const observer = new IntersectionObserver(
-    (entries) => {
-      let best: { ratio: number; element: HTMLElement; text: string } | null = null;
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        if (best && entry.intersectionRatio <= best.ratio) continue;
-        const element = entry.target as HTMLElement;
-        best = {
-          ratio: entry.intersectionRatio,
-          element,
-          text: element.textContent ?? "",
-        };
-      }
-      if (best) tracker?.setActiveParagraph(best.text, best.element);
-    },
-    { threshold: [0.25, 0.5, 0.75] },
-  );
-  for (const paragraph of candidates) observer.observe(paragraph);
+  paragraphWatcher.start();
 }
 
 /**
@@ -579,7 +528,7 @@ function startQuizPrompt(): void {
         // RESTORE the same quiz (cache restore wins, QuizCard discipline) —
         // one API call, identical questions, no double generation race.
         const quiz = useQuizStore.getState();
-        const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+        const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId, location.href);
         await quiz.loadFromCache(tabId, sessionId);
         await quiz.generate({
           pageUrl: pageIdentityKey(location.href),
@@ -632,7 +581,11 @@ function startAutoQuizGenerator(quizToast: QuizToastController): void {
       void (async () => {
         try {
           const tabId = await resolveTabId();
-          const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId ?? -1);
+          const sessionId = await getOrCreateTabSessionId(
+            getStorageAdapter(),
+            tabId ?? -1,
+            location.href,
+          );
           const settings = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
           // Privacy Mode: no persisted chat trail (the quiz itself lives in
           // Redis ~30 min per contract §2.5).
@@ -808,6 +761,13 @@ function startPresentationModeWatcher(): void {
   });
 }
 
+/** Page identity seen by the SPA interceptor (fragment-free, F11-C9). */
+let lastPageKey = pageIdentityKey(location.href);
+
+/** FE-33/FE-36 result toasts — mounted in bootSurfaces, dismissed on teardown. */
+let quickToastRef: { dismiss: () => void } | null = null;
+let quizToastRef: { dismiss: () => void } | null = null;
+
 /** FE-33 runner — created once per frame in bootSurfaces (needs the overlay). */
 let runQuickAction: ((action: Exclude<ReadHeadAction, "chat">, text: string) => Promise<void>) | null =
   null;
@@ -863,24 +823,29 @@ async function init(): Promise<void> {
   installGlobalErrorTelemetry("content");
   void initTelemetryPrivacyGate();
 
-  // FE-16: resolve the frame's blacklist state BEFORE mounting anything —
-  // a blacklisted origin (top page OR iframe) keeps the content script
-  // completely inert and the host DOM pristine.
-  if (await startDomainGate()) {
-    console.debug("[ReadHead] blacklisted origin — content script inert (FE-16)");
-    // Live subscription stays armed: removing the domain from the blacklist
-    // boots the surfaces without a reload.
+  // FE-41 + FE-16: resolve BOTH gates before mounting anything — a switched-
+  // off extension or a blacklisted origin (top page OR iframe) keeps the
+  // content script completely inert and the host DOM pristine. The live
+  // subscriptions stay armed: turning ON / removing the domain from the
+  // blacklist boots the surfaces without a reload.
+  // K5: ad slots / widgets / pixels (tiny subframes) never mount the stack;
+  // a subframe that grows to a readable size boots at that moment.
+  if (!isFrameEligible()) {
+    whenFrameEligible(() => void startActivationGate());
     return;
   }
-  startMasterGate(); // armed regardless — teardown must apply once booted
-  bootSurfaces();
+  await startActivationGate();
 }
 
-/** Mount the full in-page stack. Runs at most once per frame. */
-function bootSurfaces(): void {
-  if (surfacesBooted) return;
-  surfacesBooted = true;
+async function startActivationGate(): Promise<void> {
+  await gate.start();
+  if (!gate.isBooted) {
+    console.debug("[ReadHead] extension off or origin blocked — content script inert");
+  }
+}
 
+/** Mount the full in-page stack. The activation gate calls it once per frame. */
+function bootSurfaces(): void {
   const { shadow } = attachOverlay();
 
   menu = mountFloatingMenu({
@@ -914,6 +879,8 @@ function bootSurfaces(): void {
     shadow,
     onViewInConversation: () => void openChatSurface(),
   });
+  quickToastRef = quickToast;
+  quizToastRef = quizToast;
   runQuickAction = createQuickActionRunner({
     resolveTabId,
     getPageContent: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
@@ -1012,6 +979,10 @@ function bootSurfaces(): void {
     },
     onUrlChange: (url) => {
       menu?.dismiss();
+      // L5: a quick action belongs to the page it was asked on — cancel it
+      // on a real page change (a fragment-only jump keeps the same page).
+      if (pageIdentityKey(url) !== lastPageKey) abortQuickActions();
+      lastPageKey = pageIdentityKey(url);
       cachedExtraction = null;
       renderer.revert();
       renderedProfile = null;
@@ -1025,11 +996,11 @@ function bootSurfaces(): void {
       // the per-article hint cap resets.
       chip?.hide();
       tracker?.resetForNavigation(pageUrl);
+      paragraphWatcher.reset(); // L7: observe the new page's paragraphs
       // FE-13: a new article becomes eligible for the completion prompt again.
       quizPrompt?.resetForNavigation(pageUrl);
       // FE-19: drop stale marks + re-hydrate highlights for the new page.
       void highlightFeature?.resetForNavigation(pageUrl);
-      void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url: pageUrl, title: document.title || null });
       void extractAndBroadcast();
     },
   });
@@ -1057,6 +1028,7 @@ function bootSurfaces(): void {
     ACTION_PURGE_SESSION: async () => {
       tracker?.stop();
       tracker = null;
+      paragraphWatcher.stop();
       chip?.dismiss();
       // FE-19: wipe marks + records + persisted anchors (multi-account
       // handover — never leak user A's highlights into user B's session).

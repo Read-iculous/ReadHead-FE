@@ -10,9 +10,12 @@
  * Session storage note (spec deviation, documented): ADR-12's "UUIDv4 in
  * tab sessionStorage" is not reachable from a panel document (the tab's
  * sessionStorage belongs to the host page origin and has no chrome API).
- * The registry therefore lives in `chrome.storage.session` keyed by tabId —
- * identical lifetime semantics (dies with the browser session and on tab
- * close via `handleTabRemoved`), readable from every extension context.
+ * The registry lives in the shared storage adapter keyed by tabId, with ONE
+ * session per page of that tab (see shared/services/tabSession.ts): a link
+ * followed in the same tab activates a fresh session, so the BE never sees
+ * one reading session continue a conversation from another page_url
+ * (`TAB_CONTEXT_MISMATCH`). The service worker cleans records on tab close
+ * and at boot, so they die with the tab even while the panel is closed.
  *
  * Rapid-switch races are guarded by a monotonic requestId: an activation
  * whose async session lookup completes AFTER a newer activation is dropped
@@ -24,7 +27,11 @@ import {
   getStorageAdapter,
   type KvStorage,
 } from "@/shared/services/storageAdapter";
-import { getOrCreateTabSessionId, tabSessionKey } from "@/shared/services/tabSession";
+import {
+  dropTabSessions,
+  forgetTabPageSession,
+  getOrCreateTabSessionId,
+} from "@/shared/services/tabSession";
 
 export interface TabView {
   tabId: number;
@@ -65,10 +72,6 @@ export class TabIsolationCoordinator {
     return this.current;
   }
 
-  private sessionKey(tabId: number): string {
-    return tabSessionKey(tabId);
-  }
-
   /**
    * Switch the panel to a tab. Safe to call for every broadcast — the
    * requestId guard makes stale completions no-ops. Resolves with the view
@@ -83,13 +86,13 @@ export class TabIsolationCoordinator {
 
     // Async session lookup is where races happen — anything completing
     // after a newer activate() call must not touch the view.
-    const sessionId = await this.getOrCreateSessionId(tabId);
-    if (requestId !== this.requestId) return null;
-
     // F11-C9: every panel-side consumer of view.pageUrl (stream payload,
     // conversation resumption lookup, composer draft key) keys on page
     // IDENTITY — chrome.tabs hands us the raw href including any fragment.
     const pageUrl = pageIdentityKey(rawPageUrl);
+    const sessionId = await this.getOrCreateSessionId(tabId, pageUrl);
+    if (requestId !== this.requestId) return null;
+
     const view: TabView = {
       tabId,
       requestId,
@@ -104,25 +107,28 @@ export class TabIsolationCoordinator {
   }
 
   /**
-   * HeaderBar "clear conversation": drops the tab's session id and
+   * HeaderBar "clear conversation": drops the current page's session id and
    * re-activates the same tab with a fresh one (clean timeline re-key).
    */
   async clearConversation(): Promise<TabView | null> {
     if (!this.current) return null;
     const { tabId, pageUrl, pageTitle } = this.current;
-    await this.storage.remove(this.sessionKey(tabId));
+    await forgetTabPageSession(this.storage, tabId, pageUrl);
     return this.activate(tabId, pageUrl, pageTitle);
   }
 
-  /** Tab closed → its session id dies with it (storage.session hygiene). */
+  /**
+   * Tab closed → its sessions die with it. The service worker does the same
+   * (it also runs while the panel is closed); a double drop is harmless.
+   */
   async handleTabRemoved(tabId: number): Promise<void> {
-    await this.storage.remove(this.sessionKey(tabId));
+    await dropTabSessions(this.storage, tabId);
     if (this.current?.tabId === tabId) this.current = null;
   }
 
-  private async getOrCreateSessionId(tabId: number): Promise<UUID> {
+  private async getOrCreateSessionId(tabId: number, pageUrl: string): Promise<UUID> {
     // Shared registry (FE-33): the content-script quick-action runner
-    // resolves the SAME id through `getOrCreateTabSessionId`.
-    return getOrCreateTabSessionId(this.storage, tabId, this.uuid);
+    // resolves the SAME id for the same page through `getOrCreateTabSessionId`.
+    return getOrCreateTabSessionId(this.storage, tabId, pageUrl, this.uuid);
   }
 }

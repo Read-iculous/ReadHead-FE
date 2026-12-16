@@ -3,7 +3,11 @@
  * toast contract for in-page quick actions (Spec v2 §3.3).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createQuickActionRunner } from "@/extension/content/quickActionRunner";
+import {
+  abortQuickActions,
+  createQuickActionRunner,
+  toastErrorFor,
+} from "@/extension/content/quickActionRunner";
 import type { QuickActionToastController } from "@/extension/content/QuickActionToast";
 import type { QuizToastController, QuizToastState } from "@/extension/content/QuizToast";
 import { setStorageAdapter, type KvStorage } from "@/shared/services/storageAdapter";
@@ -45,7 +49,7 @@ vi.mock("@/shared/services/masterSwitch", () => ({
 
 const tabSessionIdMock = vi.fn();
 vi.mock("@/shared/services/tabSession", () => ({
-  getOrCreateTabSessionId: () => tabSessionIdMock(),
+  getOrCreateTabSessionId: (...args: unknown[]) => tabSessionIdMock(...args),
 }));
 
 // ---------------------------------------------------------------------------
@@ -456,6 +460,138 @@ describe("quick-action error paths", () => {
 
     await run("explain", "đoạn");
     expect(deps.purgeSession).toHaveBeenCalledWith("unauthorized");
+  });
+
+  it("L4: a session-revoked stream error settles the toast (never an endless spinner)", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockImplementation((_payload, _signal, onEvent) => {
+      onEvent({ type: "error", data: { code: "USER_SUSPENDED", detail: "bị khóa" } });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("error");
+    expect(last.errorDetail).toMatch(/khóa/);
+  });
+
+  it("L4: a 401 at the handshake settles the toast with the sign-in hint", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const { ApiError } = await import("@/shared/services/apiClient");
+    streamAIMock.mockRejectedValue(
+      new ApiError(401, { code: "UNAUTHORIZED", detail: "User-ID access is disabled" }),
+    );
+
+    await run("explain", "đoạn");
+
+    expect(deps.purgeSession).toHaveBeenCalledWith("unauthorized");
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("error");
+    expect(last.errorDetail).toMatch(/đăng nhập/);
+  });
+
+  it("L5: abortQuickActions cancels a running stream; partial text settles", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    let seenSignal: AbortSignal | null = null;
+    streamAIMock.mockImplementation((_payload, signal: AbortSignal, onEvent) => {
+      seenSignal = signal;
+      onEvent({ type: "token", data: { content: "Phần đầu", index: 0 } });
+      return new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        );
+      });
+    });
+
+    const pending = run("explain", "đoạn");
+    await vi.waitFor(() => expect(seenSignal).not.toBeNull());
+    expect(seenSignal!.aborted).toBe(false);
+
+    abortQuickActions();
+    await pending;
+
+    expect(seenSignal!.aborted).toBe(true);
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("done");
+    expect(last.text).toBe("Phần đầu");
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record!.turns[1].text).toBe("Phần đầu");
+  });
+
+  it("G3: NO_ACTIVE_API_KEY shows reader copy + the open-settings action", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const { ApiError } = await import("@/shared/services/apiClient");
+    streamAIMock.mockRejectedValue(
+      new ApiError(400, {
+        code: "NO_ACTIVE_API_KEY",
+        detail: "Configure an active key for the selected provider",
+      }),
+    );
+
+    await run("explain", "đoạn");
+
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("error");
+    expect(last.errorDetail).not.toMatch(/Configure an active key/);
+    expect(last.errorDetail).toMatch(/API key/);
+    expect(last.errorAction).toBe("open-settings");
+  });
+
+  it("G3: toastErrorFor maps key/quota codes and keeps unmapped details", () => {
+    expect(toastErrorFor("UPSTREAM_KEY_INVALID", "bad key").errorAction).toBe("open-settings");
+    expect(toastErrorFor("UPSTREAM_QUOTA_EXCEEDED", "quota").errorAction).toBe("open-settings");
+    expect(toastErrorFor("TAB_CONTEXT_MISMATCH", "Page URL does not match").errorDetail).not.toMatch(
+      /Page URL/,
+    );
+    expect(toastErrorFor("CONVERSATION_BUSY", "Đang có turn khác")).toEqual({
+      errorDetail: "Đang có turn khác",
+      errorAction: null,
+    });
+    expect(toastErrorFor("SOMETHING", null).errorDetail).toBe("SOMETHING");
+  });
+
+  it("L1: the session is resolved for THIS page of the tab", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockResolvedValue(undefined);
+
+    await run("explain", "đoạn");
+    expect(tabSessionIdMock).toHaveBeenCalledWith(expect.anything(), 4242, location.href);
+  });
+
+  it("TAB_CONTEXT_MISMATCH detaches the stale conversation so the next action starts fresh", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const sessionId = "5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99";
+    const { getStorageAdapter } = await import("@/shared/services/storageAdapter");
+    await getStorageAdapter().set(`${CHAT_KEY_PREFIX}${sessionId}`, {
+      conversationId: "conv-other-page",
+      turns: [],
+    });
+    streamAIMock.mockImplementationOnce((_payload, _signal, onEvent) => {
+      onEvent({
+        type: "error",
+        data: { code: "TAB_CONTEXT_MISMATCH", detail: "Page URL does not match the conversation" },
+      });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+    await vi.waitFor(async () => {
+      expect((await readConversation(sessionId))!.conversationId).toBeNull();
+    });
+    // The failed turn stays for context.
+    expect((await readConversation(sessionId))!.turns[1].error?.code).toBe("TAB_CONTEXT_MISMATCH");
+
+    streamAIMock.mockResolvedValueOnce(undefined);
+    await run("explain", "đoạn");
+    const payload = streamAIMock.mock.calls[1][0] as { conversation_id?: string | null };
+    expect(payload.conversation_id ?? null).toBeNull();
   });
 
   it("handshake ApiError → error recorded + toast", async () => {

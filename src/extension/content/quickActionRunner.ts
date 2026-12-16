@@ -21,6 +21,8 @@
  *    the selection staged as the page draft (Spec v2 §3.3).
  *  - Closing/replacing the toast NEVER cancels the stream (background-tab
  *    rule); the runner keeps recording through generation-guarded updates.
+ *    Only `abortQuickActions()` cancels: master switch OFF, domain block,
+ *    SPA navigation (bug L5).
  */
 import { ApiError } from "@/shared/services/apiClient";
 import {
@@ -69,6 +71,67 @@ function userTurnLabel(action: ReadHeadAction, selected: string): string {
   return `${label}: "${snippet}"`;
 }
 
+/**
+ * Toast copy for session-ending codes (bug L4): the purge protocol signs the
+ * reader out, so the toast must say why instead of spinning forever.
+ */
+function sessionEndedDetail(code: string): string {
+  return code === "USER_SUSPENDED"
+    ? translate("extension.toast.accountSuspended", {
+        defaultValue: "Tài khoản đã bị khóa — liên hệ quản trị viên.",
+      })
+    : translate("extension.toast.sessionEnded", {
+        defaultValue: "Phiên đăng nhập đã hết — hãy mở khung chat để đăng nhập lại.",
+      });
+}
+
+/**
+ * G3: reader-facing toast copy for a stream/handshake error — the same
+ * ERROR_POLICY mapping the chat surface uses, instead of the raw (English)
+ * backend `detail`. Unmapped codes keep the backend detail as before.
+ */
+export function toastErrorFor(
+  code: string,
+  detail: string | null | undefined,
+): Pick<QuickActionToastState, "errorDetail" | "errorAction"> {
+  switch (errorPolicyFor(code)) {
+    case "no-key":
+      return {
+        errorDetail: translate("extension.toast.noKey", {
+          defaultValue: "Chưa có API key đang bật cho provider này.",
+        }),
+        errorAction: "open-settings",
+      };
+    case "key-invalid":
+      return {
+        errorDetail: translate("extension.toast.keyInvalid", {
+          defaultValue: "API key không hợp lệ — kiểm tra lại trong Cài đặt.",
+        }),
+        errorAction: "open-settings",
+      };
+    case "quota":
+      return {
+        errorDetail: translate("extension.toast.quota", {
+          defaultValue: "Đã vượt hạn mức của API key.",
+        }),
+        errorAction: "open-settings",
+      };
+    case "tab-mismatch":
+      return {
+        errorDetail: translate("extension.toast.tabMismatch", {
+          defaultValue: "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này.",
+        }),
+        errorAction: null,
+      };
+    default:
+      return {
+        errorDetail:
+          detail || code || translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" }),
+        errorAction: null,
+      };
+  }
+}
+
 async function readSettings(): Promise<Settings | null> {
   try {
     return await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
@@ -114,6 +177,20 @@ export interface QuickActionRunnerDeps {
    * here (single slot, like the quick-action toast).
    */
   quizToast: QuizToastController;
+}
+
+/**
+ * In-flight quick-action streams of this frame (bug L5). The master switch
+ * OFF, a domain block and an SPA navigation must cancel client-side AI
+ * requests (shared-backend guide: "hủy các request AI phía client đang
+ * chạy") — a throwaway signal made every stream unstoppable.
+ */
+const activeRuns = new Set<AbortController>();
+
+/** Cancel every running quick-action stream (partial text settles quietly). */
+export function abortQuickActions(): void {
+  for (const controller of activeRuns) controller.abort();
+  activeRuns.clear();
 }
 
 export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
@@ -197,7 +274,9 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     }
 
     const tabId = (await deps.resolveTabId()) ?? -1;
-    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+    // L1: one reading session per PAGE of the tab — a link followed in the
+    // same tab never continues the previous page's conversation.
+    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId, location.href);
     const privacyMode = settings?.privacy_mode_enabled === true;
     const conversationId = privacyMode ? null : await loadConversationId(sessionId);
     const activeModel = await readActiveModel(settings);
@@ -242,6 +321,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
         text,
         errorDetail: null,
         messageId: null,
+        errorAction: null,
         ...state,
       });
     };
@@ -254,8 +334,10 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
       turnIds = await recordTurnStart(sessionId, userTurnLabel(action, selected));
     }
 
+    const controller = new AbortController();
+    activeRuns.add(controller);
     try {
-      await streamAI(payload, new AbortController().signal, (event: StreamEvent) => {
+      await streamAI(payload, controller.signal, (event: StreamEvent) => {
         if (event.type === "token") {
           text += event.data.content;
           push({});
@@ -301,11 +383,13 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, error: event.data });
         }
         if (errorPolicyFor(event.data.code) === "session-purge") {
-          // Session revoked: mirror the panel's purge protocol (FE-17).
+          // Session revoked: mirror the panel's purge protocol (FE-17) and
+          // SETTLE the toast — never leave it spinning (bug L4).
+          push({ status: "error", errorDetail: sessionEndedDetail(event.data.code) });
           void deps.purgeSession("unauthorized");
           return;
         }
-        push({ status: "error", errorDetail: event.data.detail || event.data.code });
+        push({ status: "error", ...toastErrorFor(event.data.code, event.data.detail) });
       });
     } catch (error) {
       if (error instanceof ApiError) {
@@ -316,10 +400,11 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
           });
         }
         if (errorPolicyFor(error.code) === "session-purge") {
+          push({ status: "error", errorDetail: sessionEndedDetail(error.code) });
           void deps.purgeSession("unauthorized");
           return;
         }
-        push({ status: "error", errorDetail: error.message });
+        push({ status: "error", ...toastErrorFor(error.code, error.message) });
         return;
       }
       if (error instanceof StreamInterruptedError) {
@@ -341,6 +426,8 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
         void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, settled: true });
       }
       push({ status: "done", messageId: null });
+    } finally {
+      activeRuns.delete(controller);
     }
   };
 
@@ -408,7 +495,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     }
 
     const tabId = (await deps.resolveTabId()) ?? -1;
-    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId, location.href);
     const settings = await readSettings();
     // Privacy Mode: no persisted trail — the toast still answers, the chat
     // card is skipped (the quiz itself lives in Redis ~30 min per contract).
