@@ -15,6 +15,10 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
     setupFiles: ["src/tests/setup.ts"],
+    // jsdom suites are CPU-heavy: one worker per core starves the event loop
+    // on small machines and makes unrelated files time out at random. Half the
+    // cores keeps the run stable locally and still parallel on CI.
+    maxWorkers: "50%",
     coverage: {
       provider: "v8",
       // FE-23 acceptance: coverage ≥80% applies to SERVICES, UTILITIES and
