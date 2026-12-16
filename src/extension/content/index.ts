@@ -92,6 +92,7 @@ import {
 } from "@/extension/background/messageBus";
 import { mountExtensionUpdateBanner } from "./updateBanner";
 import { getMasterEnabled, subscribeMasterEnabled } from "@/shared/services/masterSwitch";
+import { ActivationGate } from "./activationGate";
 import {
   createAdapterIdentityStore,
   setIdentityStore,
@@ -124,25 +125,42 @@ let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
 /** FE-36: dwell-triggered auto quiz generation (one per article per session). */
 let autoQuiz: ReturnType<typeof mountAutoQuizGenerator> | null = null;
 /**
- * FE-15/FE-41 device-local master switch. OFF detaches EVERY in-page
- * surface (typography reverts, chips/menus/prompt hide, tracker stops) and
- * gates all new in-page activity — the host page returns to pristine state
- * in < 200ms. ON re-attaches without a reload.
+ * FE-15/FE-41 device-local master switch × FE-16 domain privacy gate.
+ * - Master OFF detaches EVERY in-page surface (typography reverts,
+ *   chips/menus/prompt hide, tracker stops) and gates all new in-page
+ *   activity — the host page returns to pristine state in < 200ms. ON
+ *   re-attaches without a reload.
+ * - The domain gate is per-frame by construction: every content-script frame
+ *   checks its own `location.hostname`, so a blacklisted iframe origin gets
+ *   zero bubbles/chips even on an allowed top-level page (spec edge case).
+ * Both inputs are read and subscribed BEFORE the first boot decision, on
+ * every boot path (bug L2 — see activationGate.ts).
  */
-let masterEnabled = true;
-/**
- * FE-16 domain privacy gate — THIS FRAME's origin (top page or iframe) is
- * blacklisted. Per-frame by construction: every content-script frame checks
- * its own `location.hostname`, so a blacklisted iframe origin gets zero
- * bubbles/chips even on an allowed top-level page (spec edge case).
- */
-let domainBlocked = false;
-/** Booted surfaces? (boot is deferred for blacklisted frames — zero DOM). */
-let surfacesBooted = false;
+const gate = new ActivationGate({
+  readMaster: getMasterEnabled,
+  subscribeMaster: (listener) => {
+    subscribeMasterEnabled(listener);
+  },
+  readBlocked: async () => {
+    const patterns = await readBlacklistPatterns();
+    // F01-C10: null cache → fail closed (blocked until settings sync).
+    return patterns === null || isBlacklistedHost(location.hostname, patterns);
+  },
+  subscribeBlocked: (listener) => {
+    if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
+        listener();
+      });
+    }
+  },
+  boot: () => bootSurfaces(),
+  apply: () => applyActiveState(),
+});
 
 /** Effective extension activity for this frame (both gates ANDed). */
 function extensionActive(): boolean {
-  return masterEnabled && !domainBlocked;
+  return gate.active;
 }
 
 /** Apply the combined master+domain state to every live surface. */
@@ -168,7 +186,7 @@ function applyActiveState(): void {
     }
     // FE-34 re-attach: also revive a CLOSED-but-non-null controller — after
     // a master OFF→ON cycle a stale pointer must never suppress the mount.
-    if (surfacesBooted && (!chatBubble || !chatBubble.isMounted())) void mountChatBubble();
+    if (gate.isBooted && (!chatBubble || !chatBubble.isMounted())) void mountChatBubble();
     return;
   }
   // OFF / blocked — in-page teardown, synchronous, no BE dependency.
@@ -201,64 +219,6 @@ async function readBlacklistPatterns(): Promise<string[] | null> {
   } catch {
     return null; // storage error → fail closed
   }
-}
-
-/**
- * FE-16 domain gate: resolve this frame's blocked state from the cached
- * settings, subscribe for live changes. Returns whether the frame starts
- * BLOCKED (→ the caller skips surface boot entirely: zero DOM injection).
- */
-async function startDomainGate(): Promise<boolean> {
-  const patterns = await readBlacklistPatterns();
-  // F01-C10: null cache → fail closed (blocked until settings sync).
-  domainBlocked = patterns === null || isBlacklistedHost(location.hostname, patterns);
-  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
-      void reevaluateDomainGate();
-    });
-  }
-  return domainBlocked;
-}
-
-/** Live blacklist edits: boot surfaces on unblock, tear down on block. */
-async function reevaluateDomainGate(): Promise<void> {
-  const patterns = await readBlacklistPatterns();
-  const next = patterns === null || isBlacklistedHost(location.hostname, patterns);
-  if (next === domainBlocked) return;
-  domainBlocked = next;
-  if (domainBlocked) {
-    applyActiveState(); // tear down live surfaces, host page pristine
-    return;
-  }
-  if (!surfacesBooted) {
-    bootSurfaces(); // was inert at boot — inject now (domain unblocked)
-  } else {
-    applyActiveState(); // re-attach without reload
-  }
-}
-
-/** Boot-time read + live subscription (popup toggles apply instantly). */
-function startMasterGate(): void {
-  void getMasterEnabled().then((value) => {
-    // BUG (owner validation 2026-12-13): the resolved value was never
-    // assigned, so a page loaded while OFF ran applyActiveState() with the
-    // default `true` — the ACTIVE branch mounted every surface while the
-    // switch said OFF (spec: pristine page), and the redundant call raced
-    // bootSurfaces' in-flight bubble mount (orphaned controllers).
-    masterEnabled = value;
-    if (!value) applyActiveState();
-  });
-  subscribeMasterEnabled((enabled) => {
-    masterEnabled = enabled;
-    if (enabled && !surfacesBooted && !domainBlocked) {
-      // The frame booted inert (deferred boot) — turning ON revives the
-      // full stack WITHOUT a reload (mirrors reevaluateDomainGate).
-      bootSurfaces();
-      return;
-    }
-    applyActiveState();
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -347,8 +307,7 @@ type DwellTrackerStateFromStorage = Parameters<
 function proactiveGate(): boolean {
   const settings = proactiveGateState.settings;
   return (
-    masterEnabled && // FE-41: extension off → zero proactive surfaces
-    !domainBlocked && // FE-16: blacklisted frame → zero proactive surfaces
+    gate.active && // FE-41 extension off / FE-16 blacklisted frame → zero proactive surfaces
     proactiveGateState.online &&
     proactiveGateState.authed &&
     !!settings &&
@@ -863,24 +822,19 @@ async function init(): Promise<void> {
   installGlobalErrorTelemetry("content");
   void initTelemetryPrivacyGate();
 
-  // FE-16: resolve the frame's blacklist state BEFORE mounting anything —
-  // a blacklisted origin (top page OR iframe) keeps the content script
-  // completely inert and the host DOM pristine.
-  if (await startDomainGate()) {
-    console.debug("[ReadHead] blacklisted origin — content script inert (FE-16)");
-    // Live subscription stays armed: removing the domain from the blacklist
-    // boots the surfaces without a reload.
-    return;
+  // FE-41 + FE-16: resolve BOTH gates before mounting anything — a switched-
+  // off extension or a blacklisted origin (top page OR iframe) keeps the
+  // content script completely inert and the host DOM pristine. The live
+  // subscriptions stay armed: turning ON / removing the domain from the
+  // blacklist boots the surfaces without a reload.
+  await gate.start();
+  if (!gate.isBooted) {
+    console.debug("[ReadHead] extension off or origin blocked — content script inert");
   }
-  startMasterGate(); // armed regardless — teardown must apply once booted
-  bootSurfaces();
 }
 
-/** Mount the full in-page stack. Runs at most once per frame. */
+/** Mount the full in-page stack. The activation gate calls it once per frame. */
 function bootSurfaces(): void {
-  if (surfacesBooted) return;
-  surfacesBooted = true;
-
   const { shadow } = attachOverlay();
 
   menu = mountFloatingMenu({
