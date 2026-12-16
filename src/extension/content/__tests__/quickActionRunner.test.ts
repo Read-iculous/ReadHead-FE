@@ -3,7 +3,7 @@
  * toast contract for in-page quick actions (Spec v2 §3.3).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createQuickActionRunner } from "@/extension/content/quickActionRunner";
+import { abortQuickActions, createQuickActionRunner } from "@/extension/content/quickActionRunner";
 import type { QuickActionToastController } from "@/extension/content/QuickActionToast";
 import type { QuizToastController, QuizToastState } from "@/extension/content/QuizToast";
 import { setStorageAdapter, type KvStorage } from "@/shared/services/storageAdapter";
@@ -487,6 +487,35 @@ describe("quick-action error paths", () => {
     const last = toastRef.states.at(-1)!;
     expect(last.status).toBe("error");
     expect(last.errorDetail).toMatch(/đăng nhập/);
+  });
+
+  it("L5: abortQuickActions cancels a running stream; partial text settles", async () => {
+    const { deps, toastRef } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    let seenSignal: AbortSignal | null = null;
+    streamAIMock.mockImplementation((_payload, signal: AbortSignal, onEvent) => {
+      seenSignal = signal;
+      onEvent({ type: "token", data: { content: "Phần đầu", index: 0 } });
+      return new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        );
+      });
+    });
+
+    const pending = run("explain", "đoạn");
+    await vi.waitFor(() => expect(seenSignal).not.toBeNull());
+    expect(seenSignal!.aborted).toBe(false);
+
+    abortQuickActions();
+    await pending;
+
+    expect(seenSignal!.aborted).toBe(true);
+    const last = toastRef.states.at(-1)!;
+    expect(last.status).toBe("done");
+    expect(last.text).toBe("Phần đầu");
+    const record = await readConversation("5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99");
+    expect(record!.turns[1].text).toBe("Phần đầu");
   });
 
   it("handshake ApiError → error recorded + toast", async () => {

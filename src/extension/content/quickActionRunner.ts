@@ -21,6 +21,8 @@
  *    the selection staged as the page draft (Spec v2 §3.3).
  *  - Closing/replacing the toast NEVER cancels the stream (background-tab
  *    rule); the runner keeps recording through generation-guarded updates.
+ *    Only `abortQuickActions()` cancels: master switch OFF, domain block,
+ *    SPA navigation (bug L5).
  */
 import { ApiError } from "@/shared/services/apiClient";
 import {
@@ -128,6 +130,20 @@ export interface QuickActionRunnerDeps {
    * here (single slot, like the quick-action toast).
    */
   quizToast: QuizToastController;
+}
+
+/**
+ * In-flight quick-action streams of this frame (bug L5). The master switch
+ * OFF, a domain block and an SPA navigation must cancel client-side AI
+ * requests (shared-backend guide: "hủy các request AI phía client đang
+ * chạy") — a throwaway signal made every stream unstoppable.
+ */
+const activeRuns = new Set<AbortController>();
+
+/** Cancel every running quick-action stream (partial text settles quietly). */
+export function abortQuickActions(): void {
+  for (const controller of activeRuns) controller.abort();
+  activeRuns.clear();
 }
 
 export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
@@ -268,8 +284,10 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
       turnIds = await recordTurnStart(sessionId, userTurnLabel(action, selected));
     }
 
+    const controller = new AbortController();
+    activeRuns.add(controller);
     try {
-      await streamAI(payload, new AbortController().signal, (event: StreamEvent) => {
+      await streamAI(payload, controller.signal, (event: StreamEvent) => {
         if (event.type === "token") {
           text += event.data.content;
           push({});
@@ -358,6 +376,8 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
         void recordTurnEnd(sessionId, turnIds.assistantTurnId, { text, settled: true });
       }
       push({ status: "done", messageId: null });
+    } finally {
+      activeRuns.delete(controller);
     }
   };
 

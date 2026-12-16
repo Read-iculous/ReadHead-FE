@@ -70,6 +70,7 @@ import { attachOverlay } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
 import { mountContentToast, type ContentToastController } from "./contentToast";
 import {
+  abortQuickActions,
   createQuickActionRunner,
 } from "./quickActionRunner";
 import { mountQuickActionToast } from "./QuickActionToast";
@@ -190,6 +191,10 @@ function applyActiveState(): void {
     return;
   }
   // OFF / blocked — in-page teardown, synchronous, no BE dependency.
+  // L5: client-side AI requests are cancelled, not left running unseen.
+  abortQuickActions();
+  quickToastRef?.dismiss();
+  quizToastRef?.dismiss();
   renderer.revert();
   renderedProfile = null;
   chip?.hide();
@@ -767,6 +772,13 @@ function startPresentationModeWatcher(): void {
   });
 }
 
+/** Page identity seen by the SPA interceptor (fragment-free, F11-C9). */
+let lastPageKey = pageIdentityKey(location.href);
+
+/** FE-33/FE-36 result toasts — mounted in bootSurfaces, dismissed on teardown. */
+let quickToastRef: { dismiss: () => void } | null = null;
+let quizToastRef: { dismiss: () => void } | null = null;
+
 /** FE-33 runner — created once per frame in bootSurfaces (needs the overlay). */
 let runQuickAction: ((action: Exclude<ReadHeadAction, "chat">, text: string) => Promise<void>) | null =
   null;
@@ -868,6 +880,8 @@ function bootSurfaces(): void {
     shadow,
     onViewInConversation: () => void openChatSurface(),
   });
+  quickToastRef = quickToast;
+  quizToastRef = quizToast;
   runQuickAction = createQuickActionRunner({
     resolveTabId,
     getPageContent: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
@@ -966,6 +980,10 @@ function bootSurfaces(): void {
     },
     onUrlChange: (url) => {
       menu?.dismiss();
+      // L5: a quick action belongs to the page it was asked on — cancel it
+      // on a real page change (a fragment-only jump keeps the same page).
+      if (pageIdentityKey(url) !== lastPageKey) abortQuickActions();
+      lastPageKey = pageIdentityKey(url);
       cachedExtraction = null;
       renderer.revert();
       renderedProfile = null;
