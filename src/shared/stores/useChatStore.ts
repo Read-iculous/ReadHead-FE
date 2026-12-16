@@ -63,6 +63,12 @@ export interface ChatTurn {
    * `GET /quiz/{quiz_id}` (quiz history). Never sent to BE.
    */
   quiz?: QuizTurnRef;
+  /**
+   * L9: the turn was recorded by an in-page quick action (Explain/Summarize/
+   * Translate…). Its "question" is a display label, not a chat prompt, so
+   * the panel offers no Retry for it.
+   */
+  origin?: "quick-action";
 }
 
 export interface ChatConversation {

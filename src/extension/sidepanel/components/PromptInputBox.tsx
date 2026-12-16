@@ -10,16 +10,31 @@ import { Eye, Send } from "lucide-react";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { MAX_USER_PROMPT_CHARS } from "@/extension/sidepanel/streamRunner";
 import { deleteDraft, scheduleDraftSave } from "@/shared/services/draftRecoveryService";
+import { isImeComposing } from "@/shared/utils/keyboard";
 
 export const ASK_ABOUT_PAGE_PROMPT = "Giải thích nội dung trang này";
 
+export interface ComposerSubmitHooks {
+  /** G1: call as soon as the turn is accepted (stream `start`). */
+  onStarted: () => void;
+}
+
 export function PromptInputBox(props: {
   disabled?: boolean;
+  /**
+   * G1: an answer is streaming for this session — Send is locked (a second
+   * send would only hit 409 CONVERSATION_BUSY) but typing stays possible.
+   */
+  busy?: boolean;
   privacyMode: boolean;
-  /** Returns whether the turn actually started — only then is the draft consumed. */
-  onSubmit: (prompt: string) => boolean | Promise<boolean>;
+  /**
+   * Returns whether the turn actually started — only then is the draft
+   * consumed. `hooks.onStarted` lets the caller consume it at stream start
+   * instead of when the whole answer has arrived.
+   */
+  onSubmit: (prompt: string, hooks: ComposerSubmitHooks) => boolean | Promise<boolean>;
 }) {
-  const { disabled, privacyMode, onSubmit } = props;
+  const { disabled, busy, privacyMode, onSubmit } = props;
   const draft = useTabContextStore((state) => state.draft);
   const setDraft = useTabContextStore((state) => state.setDraft);
   const composerFocus = useTabContextStore((state) => state.composerFocus);
@@ -59,19 +74,28 @@ export function PromptInputBox(props: {
 
   const submit = useCallback(() => {
     const text = draft.trim();
-    if (!text || disabled) return;
+    if (!text || disabled || busy) return;
     // F04-C7 (validation 14/12): the draft is consumed ONLY when the turn
     // actually starts streaming. A blocked turn (preflight, 422 validation,
     // master off, busy) keeps the composer + persisted draft intact — the
     // user edits and re-sends instead of retyping from scratch.
-    const consumed = onSubmit(text);
-    void (async () => {
-      if (!(await Promise.resolve(consumed))) return;
+    // G1: consumed at stream START (not when the answer ends), and only if
+    // the composer still holds the sent text — anything typed meanwhile is
+    // the reader's next question and must survive.
+    let consumed = false;
+    const consume = (): void => {
+      if (consumed) return;
+      consumed = true;
+      if (useTabContextStore.getState().draft.trim() !== text) return;
       setDraft("");
       // FE-17: the draft was consumed by the send — remove the saved copy.
       if (pageUrl) void deleteDraft(pageUrl);
-    })();
-  }, [draft, disabled, onSubmit, setDraft, pageUrl]);
+    };
+    const started = onSubmit(text, { onStarted: consume });
+    void Promise.resolve(started).then((ok) => {
+      if (ok) consume();
+    });
+  }, [draft, disabled, busy, onSubmit, setDraft, pageUrl]);
 
   return (
     <div
@@ -99,7 +123,8 @@ export function PromptInputBox(props: {
             placeholder="Hỏi về bài đọc…"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              // G2: Enter while an IME is composing commits the word — never send.
+              if (event.key === "Enter" && !event.shiftKey && !isImeComposing(event)) {
                 event.preventDefault();
                 submit();
               }
@@ -126,7 +151,8 @@ export function PromptInputBox(props: {
           data-rh-composer-send=""
           aria-label="Gửi"
           onClick={submit}
-          disabled={disabled || draft.trim().length === 0}
+          disabled={disabled || busy || draft.trim().length === 0}
+          title={busy ? "Đang trả lời — chờ xong rồi gửi tiếp" : undefined}
           className="mb-5 inline-flex items-center justify-center rounded-full bg-primary p-2 text-primary-foreground disabled:opacity-40"
         >
           <Send size={14} aria-hidden />

@@ -41,6 +41,16 @@ function baseTurn(overrides: Partial<ChatTurn> = {}): ChatTurn {
   };
 }
 
+function userTurn(id: string, text: string, overrides: Partial<ChatTurn> = {}): ChatTurn {
+  return baseTurn({ id, role: "user", text, ...overrides });
+}
+
+function seedConversation(turns: ChatTurn[]): void {
+  useChatStore.setState({
+    conversations: { "session-1": { conversationId: "c-1", turns } },
+  });
+}
+
 beforeEach(() => {
   document.body.innerHTML = "";
   useChatStore.setState({ conversations: {}, runningStreams: {}, busyModal: null });
@@ -106,14 +116,9 @@ describe("ChatMessageItem — distinct state notices (FE-12 AC)", () => {
   });
 
   it("silent disconnect → interrupted badge with a working Retry", () => {
-    render(
-      <ChatMessageItem
-        turn={baseTurn({ interrupted: true, text: "một phần phản hồi" })}
-        sessionId="session-1"
-        tabId={7}
-        retryParams={RETRY_PARAMS}
-      />,
-    );
+    const turn = baseTurn({ interrupted: true, text: "một phần phản hồi" });
+    seedConversation([userTurn("q-1", "câu hỏi"), turn]);
+    render(<ChatMessageItem turn={turn} sessionId="session-1" tabId={7} retryParams={RETRY_PARAMS} />);
     expect(screen.getByText(/Mất kết nối/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Thử lại/ })).toBeTruthy();
   });
@@ -213,5 +218,38 @@ describe("ChatMessageItem — tokens, citations & badges", () => {
       />,
     );
     expect(screen.getByText(/Không lưu \(Privacy\)/)).toBeTruthy();
+  });
+});
+
+describe("ChatMessageItem — Retry targets the right question (L9)", () => {
+  const failed = (id: string) =>
+    baseTurn({ id, error: { code: "UPSTREAM_AI_ERROR", detail: "Upstream lỗi" } });
+
+  it("an OLDER failed answer retries ITS question, not the latest one", async () => {
+    const { retryTurn } = await import("@/extension/sidepanel/streamRunner");
+    const oldAnswer = failed("a-1");
+    seedConversation([
+      userTurn("q-1", "câu hỏi cũ"),
+      oldAnswer,
+      userTurn("q-2", "câu hỏi mới nhất"),
+      baseTurn({ id: "a-2", text: "ok" }),
+    ]);
+    render(<ChatMessageItem turn={oldAnswer} sessionId="session-1" tabId={7} retryParams={RETRY_PARAMS} />);
+    fireEvent.click(screen.getByRole("button", { name: /Thử lại/ }));
+    expect(retryTurn).toHaveBeenCalledWith(
+      RETRY_PARAMS,
+      expect.objectContaining({ id: "q-1", text: "câu hỏi cũ" }),
+    );
+  });
+
+  it("quick-action answers offer no Retry (their label is not a chat prompt)", () => {
+    const answer = failed("a-1");
+    seedConversation([
+      userTurn("q-1", 'Giải thích: "đoạn văn"', { origin: "quick-action" }),
+      answer,
+    ]);
+    render(<ChatMessageItem turn={answer} sessionId="session-1" tabId={7} retryParams={RETRY_PARAMS} />);
+    expect(screen.getByText(/Upstream lỗi/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Thử lại/ })).toBeNull();
   });
 });

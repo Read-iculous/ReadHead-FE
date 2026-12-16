@@ -16,7 +16,13 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { portalUrl } from "@/shared/services/config";
 import { useChatStore, type ChatTurn } from "@/shared/stores/useChatStore";
 import type { ErrorPolicyKind } from "@/extension/sidepanel/streamRunner";
-import { errorPolicyFor, retryTurn, copyTurnText, type RunTurnParams } from "@/extension/sidepanel/streamRunner";
+import {
+  errorPolicyFor,
+  questionForAnswer,
+  retryTurn,
+  copyTurnText,
+  type RunTurnParams,
+} from "@/extension/sidepanel/streamRunner";
 import { MarkdownViewer } from "./MarkdownViewer";
 import { CitationPill } from "./CitationPill";
 import { FeedbackWidget } from "./FeedbackWidget";
@@ -26,7 +32,7 @@ function openPortalSettings(): void {
 }
 
 /** Error banner row per ERROR_POLICY — text kept, action varies. */
-function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: () => void }) {
+function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: (() => void) | null }) {
   const policy: ErrorPolicyKind | null = turn.error ? errorPolicyFor(turn.error.code) : null;
   if (!turn.error || !policy) return null;
 
@@ -54,7 +60,9 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: () => void }) {
             <ShieldOff size={12} aria-hidden /> Không lưu được — nội dung chưa được lưu trên máy chủ.
           </span>
           <div className="mt-1 flex gap-2">
-            <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            {retry && (
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            )}
           </div>
         </div>
       );
@@ -71,7 +79,9 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: () => void }) {
             <button type="button" onClick={openPortalSettings} className="underline">
               Mở Cài đặt (vault)
             </button>
-            <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            {retry && (
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            )}
           </span>
         </ErrorBanner>
       );
@@ -80,7 +90,9 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: () => void }) {
     default:
       return (
         <ErrorBanner title={turn.error.detail || "Đã xảy ra lỗi."} description={`Mã: ${turn.error.code}`}>
-          <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+          {retry && (
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            )}
         </ErrorBanner>
       );
   }
@@ -122,19 +134,20 @@ function ChatMessageItemImpl(props: {
     });
   }, [turn.text]);
 
-  // Retry re-streams from the START with the same prompt — the preceding
-  // user turn's text (BE creates a NEW message; the old partial stays).
-  const retry = useCallback(() => {
+  // L9: Retry re-streams the question THIS answer belongs to — the user turn
+  // right before it, not the latest one (BE creates a NEW message; the old
+  // partial stays). Quick-action answers have no replayable question: their
+  // Retry is hidden (the in-page action is re-run from the page).
+  const canRetry = useChatStore(
+    (state) =>
+      !isUser && questionForAnswer(state.conversations[sessionId]?.turns ?? [], turn.id) !== null,
+  );
+  const retryAction = useCallback(() => {
     const turns = useChatStore.getState().getConversation(sessionId).turns;
-    let prompt = "";
-    for (let i = turns.length - 1; i >= 0; i -= 1) {
-      if (turns[i].role === "user") {
-        prompt = turns[i].text;
-        break;
-      }
-    }
-    void retryTurn({ ...retryParams, prompt });
-  }, [retryParams, sessionId]);
+    const question = questionForAnswer(turns, turn.id);
+    if (question) void retryTurn(retryParams, question);
+  }, [retryParams, sessionId, turn.id]);
+  const retry = canRetry ? retryAction : null;
 
   return (
     <article
@@ -207,7 +220,9 @@ function ChatMessageItemImpl(props: {
             <div data-rh-notice="interrupted" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
               <PauseCircle size={11} aria-hidden />
               Mất kết nối trước khi phản hồi hoàn tất.
+              {retry && (
               <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+            )}
             </div>
           )}
           {turn.notSaved && (

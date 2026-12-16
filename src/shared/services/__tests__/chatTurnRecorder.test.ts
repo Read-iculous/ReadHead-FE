@@ -54,7 +54,13 @@ describe("recordTurnStart (FE-33)", () => {
     const record = await readRecord("sess-1");
     expect(record).not.toBeNull();
     expect(record!.turns).toHaveLength(2);
-    expect(record!.turns[0]).toMatchObject({ role: "user", text: 'Giải thích: "đoạn văn"', streaming: false });
+    // L9: the question is a task label — marked so the panel offers no chat Retry.
+    expect(record!.turns[0]).toMatchObject({
+      role: "user",
+      text: 'Giải thích: "đoạn văn"',
+      streaming: false,
+      origin: "quick-action",
+    });
     expect(record!.turns[1]).toMatchObject({ id: ids.assistantTurnId, role: "assistant", text: "", streaming: true });
   });
 

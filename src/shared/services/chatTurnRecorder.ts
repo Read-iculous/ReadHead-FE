@@ -81,6 +81,7 @@ export async function recordTurnStart(
     createdAt: now,
     streaming: false,
     citations: [],
+    origin: "quick-action", // L9: a task label, not a replayable chat prompt
   };
   const assistantTurn: ChatTurn = {
     id: newTurnId(),

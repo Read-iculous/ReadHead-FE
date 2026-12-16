@@ -9,6 +9,7 @@ import {
   buildStreamPayload,
   errorPolicyFor,
   resolveCitation,
+  retryTurn,
   runTurn,
   stopStream,
 } from "@/extension/sidepanel/streamRunner";
@@ -20,6 +21,7 @@ import {
 } from "@/shared/stores/useChatStore";
 import { StreamInterruptedError } from "@/shared/services/sseStreamReader";
 import type { StreamEvent } from "@/shared/types/ai";
+import type { ChatTurn } from "@/shared/stores/useChatStore";
 
 const streamAIMock = vi.fn<(payload: unknown, signal: AbortSignal, onEvent: (e: StreamEvent) => void) => Promise<void>>();
 
@@ -386,5 +388,110 @@ describe("runTurn return contract (F04-C7)", () => {
     }));
     await expect(runTurn({ ...PARAMS })).resolves.toBe(false);
     expect(streamAIMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("runTurn while an answer streams (G1)", () => {
+  it("onStarted fires once at the start event, long before the stream ends", async () => {
+    const onStarted = vi.fn();
+    let release!: () => void;
+    streamAIMock.mockImplementation(async (_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c-g1" } } as StreamEvent);
+      onEvent({ type: "start", data: { conversation_id: "c-g1" } } as StreamEvent);
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    const pending = runTurn({ ...PARAMS, onStarted });
+    await vi.waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
+    release();
+    await expect(pending).resolves.toBe(true);
+    expect(onStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second send for the same session is refused while the first streams", async () => {
+    let release!: () => void;
+    streamAIMock.mockImplementation(async (_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c-g1" } } as StreamEvent);
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    const first = runTurn({ ...PARAMS });
+    await vi.waitFor(() => expect(streamAIMock).toHaveBeenCalledTimes(1));
+    await expect(runTurn({ ...PARAMS, prompt: "gửi trùng" })).resolves.toBe(false);
+    expect(streamAIMock).toHaveBeenCalledTimes(1);
+    const turns = useChatStore.getState().conversations["session-1"].turns;
+    expect(turns.filter((turn) => turn.role === "user")).toHaveLength(1);
+    release();
+    await first;
+  });
+});
+
+describe("retryTurn (L9)", () => {
+  const turn = (id: string, role: "user" | "assistant", text: string): ChatTurn => ({
+    id,
+    role,
+    text,
+    createdAt: "2026-12-08T00:00:00Z",
+    streaming: false,
+    citations: [],
+  });
+  const { prompt: _prompt, ...retryParams } = PARAMS;
+  void _prompt;
+
+  it("retrying the latest question re-sends it WITHOUT a duplicate question bubble", async () => {
+    const question = turn("q-1", "user", "Câu hỏi gốc");
+    useChatStore.setState({
+      conversations: {
+        "session-1": { conversationId: "c-1", turns: [question, turn("a-1", "assistant", "")] },
+      },
+    });
+    streamAIMock.mockImplementation(async () => undefined);
+    await retryTurn(retryParams, question);
+
+    const payload = streamAIMock.mock.calls[0][0] as { user_prompt?: string };
+    expect(payload.user_prompt).toBe("Câu hỏi gốc");
+    const turns = useChatStore.getState().conversations["session-1"].turns;
+    expect(turns.map((t) => t.role)).toEqual(["user", "assistant", "assistant"]);
+  });
+
+  it("retrying an OLDER question sends THAT question and repeats it above the new answer", async () => {
+    const old = turn("q-1", "user", "Câu hỏi cũ");
+    useChatStore.setState({
+      conversations: {
+        "session-1": {
+          conversationId: "c-1",
+          turns: [old, turn("a-1", "assistant", ""), turn("q-2", "user", "Câu mới"), turn("a-2", "assistant", "ok")],
+        },
+      },
+    });
+    streamAIMock.mockImplementation(async () => undefined);
+    await retryTurn(retryParams, old);
+
+    const payload = streamAIMock.mock.calls[0][0] as { user_prompt?: string };
+    expect(payload.user_prompt).toBe("Câu hỏi cũ");
+    const turns = useChatStore.getState().conversations["session-1"].turns;
+    expect(turns.slice(-2).map((t) => [t.role, t.text])).toEqual([
+      ["user", "Câu hỏi cũ"],
+      ["assistant", ""],
+    ]);
+  });
+
+  it("Privacy Mode: the retried question is the prompt, never also history", async () => {
+    const question = turn("q-2", "user", "Câu hỏi riêng tư");
+    useChatStore.setState({
+      conversations: {
+        "session-1": {
+          conversationId: null,
+          turns: [turn("q-1", "user", "trước đó"), turn("a-1", "assistant", "đáp"), question, turn("a-2", "assistant", "")],
+        },
+      },
+    });
+    streamAIMock.mockImplementation(async () => undefined);
+    await retryTurn({ ...retryParams, privacyMode: true }, question);
+
+    const payload = streamAIMock.mock.calls[0][0] as { ephemeral_history?: Array<{ content: string }> };
+    expect(payload.ephemeral_history?.map((m) => m.content)).toEqual(["trước đó", "đáp"]);
   });
 });

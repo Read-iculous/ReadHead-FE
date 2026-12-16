@@ -25,7 +25,10 @@ import { HeaderBar } from "@/extension/sidepanel/components/HeaderBar";
 import { translate } from "@/shared/i18n";
 import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
 import { MessageList } from "@/extension/sidepanel/components/MessageList";
-import { PromptInputBox } from "@/extension/sidepanel/components/PromptInputBox";
+import {
+  PromptInputBox,
+  type ComposerSubmitHooks,
+} from "@/extension/sidepanel/components/PromptInputBox";
 import { ConversationBusyModal } from "@/extension/sidepanel/components/ConversationBusyModal";
 import { ConversationHistoryDrawer } from "@/extension/sidepanel/components/ConversationHistoryDrawer";
 import { ConversationThread } from "@/extension/sidepanel/components/ConversationThread";
@@ -603,7 +606,7 @@ export function SidePanelApp() {
   );
 
   const handleSubmit = useCallback(
-    (prompt: string): boolean | Promise<boolean> => {
+    (prompt: string, hooks?: ComposerSubmitHooks): boolean | Promise<boolean> => {
       if (!masterEnabled) return false; // FE-41: extension off → no new AI turns
       const current = coordinatorRef.current?.view;
       if (!current) return false;
@@ -620,6 +623,7 @@ export function SidePanelApp() {
         model: activeModelModel,
         privacyMode,
         onTabMismatch: handleTabMismatch,
+        onStarted: hooks?.onStarted,
       });
     },
     [article?.textContent, activeModelProvider, activeModelModel, privacyMode, masterEnabled, handleTabMismatch],
@@ -753,6 +757,7 @@ export function SidePanelApp() {
             />
             <PromptInputBox
               disabled={!masterEnabled}
+              busy={activeStreamForView}
               privacyMode={privacyMode}
               onSubmit={handleSubmit}
             />
