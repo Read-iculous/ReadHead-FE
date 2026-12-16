@@ -9,7 +9,7 @@ This document catalogues all operational edge cases, real-world failure scenario
 - **Risk**: The extension retains stale article context and sends outdated page text or mismatched `page_url` to the backend.
 - **Resolution**:
   - The Content Script intercepts `popstate`, `hashchange`, and uses a `MutationObserver` on `document.title` and `location.href`.
-  - When a URL path change is detected, the Content Script invalidates the local article cache, re-invokes `DOMExtractor`, and dispatches an internal `TAB_URL_CHANGED` event to the Background Worker to reset the active `conversation_id`.
+  - When a URL path change is detected, the Content Script invalidates the local article cache and re-invokes `DOMExtractor`. Chrome reports the same History-API navigation to the worker through `tabs.onUpdated` (`changeInfo.url`), which re-keys the panel; the reading session is per (tab, page) (ADR-12 amendment, 2026-12-16), so the new page resolves its own session and never continues the previous page's `conversation_id`. (The former `TAB_URL_CHANGED` message had no receiver and was removed.)
 
 ---
 

@@ -20,8 +20,10 @@ export const STORAGE_KEYS = {
   tabContext: "readhead_tabcontext",
   /** Per-tab article DOM-snapshot cache: `readhead.article.<tabKey>`. */
   articlePrefix: "readhead.article.",
-  /** FE-11 per-tab reading session registry: `readhead.tabsession.<tabId>`. */
+  /** FE-11 per-tab, per-page reading session registry: `readhead.tabsession.<tabId>`. */
   tabSessionPrefix: "readhead.tabsession.",
+  /** Per-session persisted chat timeline: `readhead.chat.<readingSessionId>`. */
+  chatPrefix: "readhead.chat.",
   /** FE-11 active model selection for subsequent prompts. */
   activeModel: "readhead_active_model",
   /**

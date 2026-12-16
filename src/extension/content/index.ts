@@ -16,8 +16,9 @@
  * FE-08 stack:
  *  - DOMExtractor (readability + density fallback, 150-char protected gate)
  *  - SPA interceptor (History hooks + title observer, 250ms debounce):
- *    URL changes dismiss the bubble, notify the worker (TAB_URL_CHANGED)
- *    and re-extract + broadcast PAGE_CONTENT_EXTRACTED automatically
+ *    URL changes dismiss the bubble and re-extract + broadcast
+ *    PAGE_CONTENT_EXTRACTED automatically (the worker's tab tracker sees the
+ *    same navigation through tabs.onUpdated and re-keys the panel)
  *  - answers EXTRACT_PAGE_CONTENT requests from the Side Panel
  *  - cross-origin/sandboxed frames skip auto-extraction (guidance path)
  * FE-09 stack:
@@ -543,7 +544,7 @@ function startQuizPrompt(): void {
         // RESTORE the same quiz (cache restore wins, QuizCard discipline) —
         // one API call, identical questions, no double generation race.
         const quiz = useQuizStore.getState();
-        const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+        const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId, location.href);
         await quiz.loadFromCache(tabId, sessionId);
         await quiz.generate({
           pageUrl: pageIdentityKey(location.href),
@@ -596,7 +597,11 @@ function startAutoQuizGenerator(quizToast: QuizToastController): void {
       void (async () => {
         try {
           const tabId = await resolveTabId();
-          const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId ?? -1);
+          const sessionId = await getOrCreateTabSessionId(
+            getStorageAdapter(),
+            tabId ?? -1,
+            location.href,
+          );
           const settings = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
           // Privacy Mode: no persisted chat trail (the quiz itself lives in
           // Redis ~30 min per contract §2.5).
@@ -1001,7 +1006,6 @@ function bootSurfaces(): void {
       quizPrompt?.resetForNavigation(pageUrl);
       // FE-19: drop stale marks + re-hydrate highlights for the new page.
       void highlightFeature?.resetForNavigation(pageUrl);
-      void sendMessage({ type: "TAB_URL_CHANGED", tabId: cachedTabId ?? -1, url: pageUrl, title: document.title || null });
       void extractAndBroadcast();
     },
   });

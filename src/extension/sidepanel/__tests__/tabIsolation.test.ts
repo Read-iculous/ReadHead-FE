@@ -1,6 +1,7 @@
 /**
  * Tab Isolation Coordinator tests (FE-11) — rapid-tab-switch requestId
- * guard, session re-keying (same tab keeps its id, tabs never share),
+ * guard, session re-keying (same page of a tab keeps its id, another page
+ * or another tab never shares it),
  * welcome-view fallback for history-less tabs, clear-conversation re-key
  * and tab-removed cleanup. Storage is an injectable in-memory fake with
  * manually-gated reads — no fake timers.
@@ -137,6 +138,33 @@ describe("TabIsolationCoordinator — session re-keying (ADR-12)", () => {
     // Back to tab 1: its original session id is still there.
     const back = await coordinator.activate(1, URL_A, null);
     expect(back?.readingSessionId).toBe(first?.readingSessionId);
+  });
+
+  it("L1: navigating the SAME tab to another page activates a fresh session", async () => {
+    const { storage } = makeStorage();
+    const coordinator = new TabIsolationCoordinator({ storage, uuid: makeUuids() });
+
+    const onA = await coordinator.activate(1, URL_A, "A");
+    const onB = await coordinator.activate(1, URL_B, "B");
+    expect(onB?.readingSessionId).not.toBe(onA?.readingSessionId);
+    // A fragment jump is the same page — no re-key.
+    const anchor = await coordinator.activate(1, `${URL_B}#part-2`, "B");
+    expect(anchor?.readingSessionId).toBe(onB?.readingSessionId);
+    // Back to page A in the same tab → its own session (and thread) again.
+    const back = await coordinator.activate(1, URL_A, "A");
+    expect(back?.readingSessionId).toBe(onA?.readingSessionId);
+  });
+
+  it("clearConversation re-keys only the current page of the tab", async () => {
+    const { storage } = makeStorage();
+    const coordinator = new TabIsolationCoordinator({ storage, uuid: makeUuids() });
+    const onA = await coordinator.activate(1, URL_A, null);
+    const onB = await coordinator.activate(1, URL_B, null);
+
+    const cleared = await coordinator.clearConversation();
+    expect(cleared?.readingSessionId).not.toBe(onB?.readingSessionId);
+    const back = await coordinator.activate(1, URL_A, null);
+    expect(back?.readingSessionId).toBe(onA?.readingSessionId);
   });
 
   it("persisted ids survive coordinator recreation (panel reopened)", async () => {

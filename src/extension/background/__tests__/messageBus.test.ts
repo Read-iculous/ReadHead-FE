@@ -334,7 +334,6 @@ describe("ExtensionMessage contract", () => {
   it("type guard accepts every declared variant and rejects foreign shapes", () => {
     const messages: ExtensionMessage[] = [
       { type: "READHEAD_ACTION", action: "explain", selectedText: "s", pageUrl: "https://a", tabId: 1 },
-      { type: "TAB_URL_CHANGED", tabId: 1, url: "https://a", title: null },
       { type: "PAGE_CONTENT_EXTRACTED", tabId: 1, content: { url: "u", title: "t", text: "x", selection: "s", truncated: false } },
       { type: "OPEN_SIDE_PANEL", tabId: 2 },
       { type: "TAB_CONTEXT_SWITCHED", context: { tabId: 2, url: "https://a", title: "T" } },

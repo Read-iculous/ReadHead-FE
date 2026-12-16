@@ -113,7 +113,7 @@ describe("threshold gating", () => {
   it("F11-C9: fragment ticks continue the SAME page's bucket (no split)", async () => {
     const recorder = makeRecorder();
     await recorder.handleTick(tick({ seconds: 4 }));
-    // Anchor jump — the tabs observer fires TAB_URL_CHANGED with the fragment.
+    // Anchor jump — the tabs observer reports a URL carrying the fragment.
     await recorder.handleTabUrlChanged(1, "https://example.com/article#section-2");
     // …and the content probe may emit a delta carrying the fragment too.
     await recorder.handleTick(tick({ url: "https://example.com/article#section-2", seconds: 5 }));

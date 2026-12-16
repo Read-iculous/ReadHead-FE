@@ -274,7 +274,9 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     }
 
     const tabId = (await deps.resolveTabId()) ?? -1;
-    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+    // L1: one reading session per PAGE of the tab — a link followed in the
+    // same tab never continues the previous page's conversation.
+    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId, location.href);
     const privacyMode = settings?.privacy_mode_enabled === true;
     const conversationId = privacyMode ? null : await loadConversationId(sessionId);
     const activeModel = await readActiveModel(settings);
@@ -493,7 +495,7 @@ export function createQuickActionRunner(deps: QuickActionRunnerDeps) {
     }
 
     const tabId = (await deps.resolveTabId()) ?? -1;
-    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId);
+    const sessionId = await getOrCreateTabSessionId(getStorageAdapter(), tabId, location.href);
     const settings = await readSettings();
     // Privacy Mode: no persisted trail — the toast still answers, the chat
     // card is skipped (the quiz itself lives in Redis ~30 min per contract).

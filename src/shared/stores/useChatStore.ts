@@ -16,7 +16,7 @@ import { create } from "zustand";
 import type { Citation, StreamDoneMeta, StreamErrorData } from "@/shared/types/ai";
 import type { UUID } from "@/shared/types/api";
 import type { QuizTurnRef } from "@/shared/types/quiz";
-import { getStorageAdapter } from "@/shared/services/storageAdapter";
+import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 
 export const MAX_PERSISTED_TURNS = 100;
 /** Contract §2.4: ephemeral_history ≤ 10 messages, ≤ 16 KB UTF-8 serialized. */
@@ -118,7 +118,7 @@ export interface ChatState {
 
 const INITIAL_CONVERSATION: ChatConversation = { conversationId: null, turns: [] };
 
-export const CHAT_KEY_PREFIX = "readhead.chat.";
+export const CHAT_KEY_PREFIX = STORAGE_KEYS.chatPrefix;
 
 /**
  * F03-C5 crash recovery (validated real-stack 2026-12-15): a turn persisted

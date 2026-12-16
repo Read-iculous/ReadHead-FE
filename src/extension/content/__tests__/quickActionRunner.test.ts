@@ -49,7 +49,7 @@ vi.mock("@/shared/services/masterSwitch", () => ({
 
 const tabSessionIdMock = vi.fn();
 vi.mock("@/shared/services/tabSession", () => ({
-  getOrCreateTabSessionId: () => tabSessionIdMock(),
+  getOrCreateTabSessionId: (...args: unknown[]) => tabSessionIdMock(...args),
 }));
 
 // ---------------------------------------------------------------------------
@@ -553,6 +553,45 @@ describe("quick-action error paths", () => {
       errorAction: null,
     });
     expect(toastErrorFor("SOMETHING", null).errorDetail).toBe("SOMETHING");
+  });
+
+  it("L1: the session is resolved for THIS page of the tab", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    streamAIMock.mockResolvedValue(undefined);
+
+    await run("explain", "đoạn");
+    expect(tabSessionIdMock).toHaveBeenCalledWith(expect.anything(), 4242, location.href);
+  });
+
+  it("TAB_CONTEXT_MISMATCH detaches the stale conversation so the next action starts fresh", async () => {
+    const { deps } = makeDeps();
+    const run = createQuickActionRunner(deps);
+    const sessionId = "5d3f2a10-7b6c-4e2e-9c2f-3f5a6b7c8d99";
+    const { getStorageAdapter } = await import("@/shared/services/storageAdapter");
+    await getStorageAdapter().set(`${CHAT_KEY_PREFIX}${sessionId}`, {
+      conversationId: "conv-other-page",
+      turns: [],
+    });
+    streamAIMock.mockImplementationOnce((_payload, _signal, onEvent) => {
+      onEvent({
+        type: "error",
+        data: { code: "TAB_CONTEXT_MISMATCH", detail: "Page URL does not match the conversation" },
+      });
+      return Promise.resolve();
+    });
+
+    await run("explain", "đoạn");
+    await vi.waitFor(async () => {
+      expect((await readConversation(sessionId))!.conversationId).toBeNull();
+    });
+    // The failed turn stays for context.
+    expect((await readConversation(sessionId))!.turns[1].error?.code).toBe("TAB_CONTEXT_MISMATCH");
+
+    streamAIMock.mockResolvedValueOnce(undefined);
+    await run("explain", "đoạn");
+    const payload = streamAIMock.mock.calls[1][0] as { conversation_id?: string | null };
+    expect(payload.conversation_id ?? null).toBeNull();
   });
 
   it("handshake ApiError → error recorded + toast", async () => {
