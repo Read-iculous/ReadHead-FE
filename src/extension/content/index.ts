@@ -56,6 +56,7 @@ import type {
   ProactiveSuggestResponse,
 } from "@/shared/types/proactive";
 import { DwellTracker, dwellThresholdFor, type DwellPersistence, type DwellTick } from "./DwellTracker";
+import { ParagraphWatcher } from "./paragraphWatcher";
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { initPortalHandshake } from "./portalHandshake";
@@ -204,6 +205,7 @@ function applyActiveState(): void {
   chatBubble = null;
   tracker?.stop();
   tracker = null;
+  paragraphWatcher.stop();
   quizPrompt?.resetForNavigation(location.href);
   highlightFeature?.teardownVisuals(); // FE-19: pristine host DOM (marks unwrapped)
 }
@@ -449,36 +451,17 @@ function ensureDwellTracker(): void {
 
 /** Threshold (seconds) the live tracker was created with. */
 let dwellThreshold = 0;
-/** The active-paragraph resolver registers once per frame. */
-let paragraphObserverWired = false;
+/**
+ * Active-paragraph resolver (L7): re-scans late-rendered prose, falls back to
+ * prose paragraphs outside page chrome when there is no article/main, and is
+ * reset on SPA navigation.
+ */
+const paragraphWatcher = new ParagraphWatcher({
+  onActive: (text, element) => tracker?.setActiveParagraph(text, element),
+});
 
-/** Active-paragraph resolver: highest visible ratio among prose paragraphs. */
 function wireParagraphObserver(): void {
-  if (paragraphObserverWired || typeof IntersectionObserver === "undefined") {
-    return;
-  }
-  paragraphObserverWired = true;
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLElement>("article p, main p"),
-  );
-  const observer = new IntersectionObserver(
-    (entries) => {
-      let best: { ratio: number; element: HTMLElement; text: string } | null = null;
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        if (best && entry.intersectionRatio <= best.ratio) continue;
-        const element = entry.target as HTMLElement;
-        best = {
-          ratio: entry.intersectionRatio,
-          element,
-          text: element.textContent ?? "",
-        };
-      }
-      if (best) tracker?.setActiveParagraph(best.text, best.element);
-    },
-    { threshold: [0.25, 0.5, 0.75] },
-  );
-  for (const paragraph of candidates) observer.observe(paragraph);
+  paragraphWatcher.start();
 }
 
 /**
@@ -1002,6 +985,7 @@ function bootSurfaces(): void {
       // the per-article hint cap resets.
       chip?.hide();
       tracker?.resetForNavigation(pageUrl);
+      paragraphWatcher.reset(); // L7: observe the new page's paragraphs
       // FE-13: a new article becomes eligible for the completion prompt again.
       quizPrompt?.resetForNavigation(pageUrl);
       // FE-19: drop stale marks + re-hydrate highlights for the new page.
@@ -1033,6 +1017,7 @@ function bootSurfaces(): void {
     ACTION_PURGE_SESSION: async () => {
       tracker?.stop();
       tracker = null;
+      paragraphWatcher.stop();
       chip?.dismiss();
       // FE-19: wipe marks + records + persisted anchors (multi-account
       // handover — never leak user A's highlights into user B's session).
