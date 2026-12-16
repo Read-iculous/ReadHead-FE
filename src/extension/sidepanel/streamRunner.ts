@@ -106,6 +106,12 @@ export interface RunTurnParams {
    * the panel adds the header cleanup + toast.
    */
   onTabMismatch?: (conversationId: string | null) => void;
+  /**
+   * G1: fired once, on the stream's `start` event — the turn is accepted
+   * and the composer may clear the sent text NOW instead of after the whole
+   * answer (the returned promise only resolves when the stream ends).
+   */
+  onStarted?: () => void;
 }
 
 /**
@@ -190,6 +196,9 @@ export async function runTurn(params: RunTurnParams): Promise<boolean> {
   // FE-41 master switch: no NEW AI turns while the extension is off —
   // covers every entry point (composer submit, Retry, quick pills).
   if (!(await getMasterEnabled())) return false;
+  // G1: one stream per session — a second Enter/Retry while the answer is
+  // still streaming would only earn 409 CONVERSATION_BUSY (and a stray row).
+  if (aborters.has(params.sessionId)) return false;
   const chat = useChatStore.getState();
   // Snapshot PRIOR turns for Privacy-Mode ephemeral history BEFORE this
   // turn's user+assistant rows are appended.
@@ -234,7 +243,10 @@ export async function runTurn(params: RunTurnParams): Promise<boolean> {
   let started = false;
   try {
     await streamAI(payload, controller.signal, (event: StreamEvent) => {
-      if (event.type === "start") started = true;
+      if (event.type === "start" && !started) {
+        started = true;
+        params.onStarted?.();
+      }
       handleStreamEvent(params.sessionId, assistant.id, event, params);
     });
   } catch (error) {

@@ -1,6 +1,7 @@
 /**
  * PromptInputBox tests (F04-C7 — validation 14/12): the composer consumes
- * the draft ONLY when `onSubmit` resolves true (the turn really started).
+ * the draft ONLY when the turn really started — at stream start via
+ * `hooks.onStarted` (G1) or when `onSubmit` resolves true.
  * A blocked turn (preflight, BE 422 handshake, master off) keeps BOTH the
  * composer text and the persisted draft so the user edits and re-sends.
  * draftRecoveryService is mocked — no storage involved.
@@ -104,6 +105,57 @@ describe("PromptInputBox IME composition (G2)", () => {
     const node = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
     fireEvent.change(node, { target: { value: "xin chào" } });
     fireEvent.keyDown(node, { key: "Enter" });
-    expect(onSubmit).toHaveBeenCalledWith("xin chào");
+    expect(onSubmit).toHaveBeenCalledWith("xin chào", expect.objectContaining({ onStarted: expect.any(Function) }));
+  });
+});
+
+describe("PromptInputBox while the answer streams (G1)", () => {
+  it("clears the sent question at stream START, not when the answer ends", async () => {
+    let finish!: (ok: boolean) => void;
+    const onSubmit = vi.fn(
+      (_prompt: string, hooks: { onStarted: () => void }) =>
+        new Promise<boolean>((resolve) => {
+          hooks.onStarted(); // `start` event arrives…
+          finish = resolve; // …the answer keeps streaming
+        }),
+    );
+    render(<PromptInputBox privacyMode={false} onSubmit={onSubmit} />);
+    typeAndSubmit();
+    await act(async () => undefined);
+    expect(useTabContextStore.getState().draft).toBe("");
+    expect(deleteDraftMock).toHaveBeenCalledWith(TAB_PAGE_URL);
+    await act(async () => finish(true));
+    expect(deleteDraftMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("text typed while the answer streams survives the end of the stream", async () => {
+    let finish!: (ok: boolean) => void;
+    const onSubmit = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = resolve; // no start yet — the composer still holds the text
+        }),
+    );
+    render(<PromptInputBox privacyMode={false} onSubmit={onSubmit} />);
+    typeAndSubmit();
+    const node = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+    fireEvent.change(node, { target: { value: "câu hỏi tiếp theo" } });
+    await act(async () => finish(true));
+    expect(useTabContextStore.getState().draft).toBe("câu hỏi tiếp theo");
+    expect(deleteDraftMock).not.toHaveBeenCalled();
+  });
+
+  it("busy → Send is locked (Enter and the button), typing still works", () => {
+    const onSubmit = vi.fn(() => true);
+    render(<PromptInputBox privacyMode={false} busy onSubmit={onSubmit} />);
+    const node = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+    expect(node.disabled).toBe(false);
+    fireEvent.change(node, { target: { value: "gõ trước câu sau" } });
+    fireEvent.keyDown(node, { key: "Enter" });
+    const send = screen.getByRole("button", { name: "Gửi" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.click(send);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(useTabContextStore.getState().draft).toBe("gõ trước câu sau");
   });
 });

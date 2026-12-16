@@ -388,3 +388,41 @@ describe("runTurn return contract (F04-C7)", () => {
     expect(streamAIMock).not.toHaveBeenCalled();
   });
 });
+
+describe("runTurn while an answer streams (G1)", () => {
+  it("onStarted fires once at the start event, long before the stream ends", async () => {
+    const onStarted = vi.fn();
+    let release!: () => void;
+    streamAIMock.mockImplementation(async (_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c-g1" } } as StreamEvent);
+      onEvent({ type: "start", data: { conversation_id: "c-g1" } } as StreamEvent);
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    const pending = runTurn({ ...PARAMS, onStarted });
+    await vi.waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
+    release();
+    await expect(pending).resolves.toBe(true);
+    expect(onStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second send for the same session is refused while the first streams", async () => {
+    let release!: () => void;
+    streamAIMock.mockImplementation(async (_payload, _signal, onEvent) => {
+      onEvent({ type: "start", data: { conversation_id: "c-g1" } } as StreamEvent);
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    const first = runTurn({ ...PARAMS });
+    await vi.waitFor(() => expect(streamAIMock).toHaveBeenCalledTimes(1));
+    await expect(runTurn({ ...PARAMS, prompt: "gửi trùng" })).resolves.toBe(false);
+    expect(streamAIMock).toHaveBeenCalledTimes(1);
+    const turns = useChatStore.getState().conversations["session-1"].turns;
+    expect(turns.filter((turn) => turn.role === "user")).toHaveLength(1);
+    release();
+    await first;
+  });
+});
+
