@@ -112,6 +112,12 @@ export interface RunTurnParams {
    * answer (the returned promise only resolves when the stream ends).
    */
   onStarted?: () => void;
+  /**
+   * L9: Retry of an answer whose question is ALREADY in the feed — the id
+   * of that user turn. When it is the last user turn, no duplicate question
+   * bubble is added; Privacy-Mode history stops before it either way.
+   */
+  retryOfUserTurnId?: string;
 }
 
 /**
@@ -201,8 +207,13 @@ export async function runTurn(params: RunTurnParams): Promise<boolean> {
   if (aborters.has(params.sessionId)) return false;
   const chat = useChatStore.getState();
   // Snapshot PRIOR turns for Privacy-Mode ephemeral history BEFORE this
-  // turn's user+assistant rows are appended.
-  const priorTurns = chat.getConversation(params.sessionId).turns;
+  // turn's user+assistant rows are appended. A Retry (L9) stops before the
+  // retried question: it is re-sent as the prompt, never as history too.
+  const allTurns = chat.getConversation(params.sessionId).turns;
+  const retryIndex = params.retryOfUserTurnId
+    ? allTurns.findIndex((turn) => turn.id === params.retryOfUserTurnId)
+    : -1;
+  const priorTurns = retryIndex >= 0 ? allTurns.slice(0, retryIndex) : allTurns;
 
   // ---- FE-16 pre-flight (BEFORE any turn row or network request) --------
   const gate = await gateOutboundRequest(params, priorTurns);
@@ -210,7 +221,11 @@ export async function runTurn(params: RunTurnParams): Promise<boolean> {
   // -----------------------------------------------------------------------
 
   // User turn FIRST (chronological feed), then the streaming assistant row.
-  chat.addUserTurn(params.sessionId, params.prompt, params.privacyMode);
+  // L9: retrying the LATEST question reuses its bubble (no duplicate); an
+  // older one is repeated so the new answer still sits under its question.
+  const lastUserTurn = [...allTurns].reverse().find((turn) => turn.role === "user");
+  const reuseQuestion = retryIndex >= 0 && lastUserTurn?.id === params.retryOfUserTurnId;
+  if (!reuseQuestion) chat.addUserTurn(params.sessionId, params.prompt, params.privacyMode);
   const assistant = chat.addAssistantTurn(params.sessionId, params.privacyMode);
 
   // Privacy Mode: client-owned multi-turn context (contract §2.4).
@@ -461,8 +476,33 @@ export async function resolveCitation(
 }
 
 /** Retry re-streams from the START — a NEW assistant turn, old kept (§7). */
-export async function retryTurn(params: RunTurnParams): Promise<boolean> {
-  return runTurn(params); // identical request; new message id from BE start
+/**
+ * L9: Retry the answer to ONE specific question — the user turn right before
+ * the failed answer, not simply the latest question in the conversation.
+ * Same request again (BE creates a new message; the failed one stays).
+ */
+export async function retryTurn(
+  params: Omit<RunTurnParams, "prompt" | "retryOfUserTurnId">,
+  userTurn: Pick<ChatTurn, "id" | "text">,
+): Promise<boolean> {
+  return runTurn({ ...params, prompt: userTurn.text, retryOfUserTurnId: userTurn.id });
+}
+
+/**
+ * L9: the question an assistant turn answers — the closest user turn BEFORE
+ * it. Null when the answer came from an in-page quick action (the panel
+ * cannot replay that task: it carried task + selected_text, not a prompt).
+ */
+export function questionForAnswer(
+  turns: ChatTurn[],
+  assistantTurnId: string,
+): ChatTurn | null {
+  const index = turns.findIndex((turn) => turn.id === assistantTurnId);
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (turns[i].role !== "user") continue;
+    return turns[i].origin === "quick-action" ? null : turns[i];
+  }
+  return null;
 }
 
 /** Copy rescue for PERSISTENCE_FAILED ("Not saved" — BE holds no copy). */
