@@ -25,6 +25,11 @@ Different environments are managed via `.env.development`, `.env.production`, an
 - Never bake private backend API keys or master credentials into `VITE_` environment variables.
 - All `VITE_` variables are inlined into client JS bundles during build time and are publicly inspectable.
 
+## Per-environment builds (K4, 2026-12-16)
+- The API and portal origins are inlined at build time — into the bundles **and** into the extension manifest (`externally_connectable`, token-handoff page). Each target therefore gets its own build from its own `.env.<mode>` file.
+- `npm run build:staging` / `npm run build:prod` (extension) and `npm run build:web:staging` / `npm run build:web:prod` (portal) first run `scripts/check-build-env.mjs <mode>`, which loads the same files Vite does and **refuses the build** unless `VITE_API_BASE_URL` and `VITE_WEB_PORTAL_URL` are set to real http(s) origins (not localhost). Plain `npm run build` keeps the local-development behaviour.
+- Tests do not read any `.env`: `vitest.config.ts` pins fixed, non-secret values for every `VITE_*` variable the code reads (override per test with `vi.stubEnv`).
+
 
 ## Extension integration baseline (2026-12-05)
 

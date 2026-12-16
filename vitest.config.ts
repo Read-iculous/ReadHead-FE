@@ -15,6 +15,22 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
     setupFiles: ["src/tests/setup.ts"],
+    // jsdom suites are CPU-heavy: one worker per core starves the event loop
+    // on small machines and makes unrelated files time out at random. Half the
+    // cores keeps the run stable locally and still parallel on CI.
+    maxWorkers: "50%",
+    // K4: tests never depend on a developer's `.env` — a fresh clone without
+    // one used to fail the popup/OAuth suites. Fixed, non-secret values for
+    // every VITE_* variable the code reads; a test that needs another value
+    // overrides it with vi.stubEnv.
+    env: {
+      VITE_API_BASE_URL: "http://localhost:8000",
+      VITE_AI_STREAM_ENDPOINT: "/api/v1/ai/stream",
+      VITE_WEB_PORTAL_URL: "http://localhost:5174",
+      VITE_ENABLE_ANALYTICS: "false",
+      VITE_GOOGLE_CLIENT_ID: "test-google-client-id.apps.googleusercontent.com",
+      VITE_GITHUB_CLIENT_ID: "test-github-client-id",
+    },
     coverage: {
       provider: "v8",
       // FE-23 acceptance: coverage ≥80% applies to SERVICES, UTILITIES and
