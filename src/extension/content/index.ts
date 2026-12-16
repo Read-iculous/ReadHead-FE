@@ -57,6 +57,7 @@ import type {
 } from "@/shared/types/proactive";
 import { DwellTracker, dwellThresholdFor, type DwellPersistence, type DwellTick } from "./DwellTracker";
 import { ParagraphWatcher } from "./paragraphWatcher";
+import { isFrameEligible, whenFrameEligible } from "./frameEligibility";
 import { mountProactiveHintChip, type ProactiveChipController } from "./ProactiveHintChip";
 import { installSpaInterceptor } from "./spaInterceptor";
 import { initPortalHandshake } from "./portalHandshake";
@@ -827,6 +828,16 @@ async function init(): Promise<void> {
   // content script completely inert and the host DOM pristine. The live
   // subscriptions stay armed: turning ON / removing the domain from the
   // blacklist boots the surfaces without a reload.
+  // K5: ad slots / widgets / pixels (tiny subframes) never mount the stack;
+  // a subframe that grows to a readable size boots at that moment.
+  if (!isFrameEligible()) {
+    whenFrameEligible(() => void startActivationGate());
+    return;
+  }
+  await startActivationGate();
+}
+
+async function startActivationGate(): Promise<void> {
   await gate.start();
   if (!gate.isBooted) {
     console.debug("[ReadHead] extension off or origin blocked — content script inert");
