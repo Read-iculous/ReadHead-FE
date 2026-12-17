@@ -47,6 +47,7 @@ import { useNetworkStore } from "@/shared/stores/useNetworkStore";
 import { useAuthStore, watchIdentityChanges } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { useTabContextStore } from "@/shared/stores/useTabContextStore";
+import { getSessionStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { markOnboardingCompleted, readOnboardingState } from "@/shared/services/onboardingState";
 import { isExtension } from "@/shared/services/config";
 import {
@@ -340,11 +341,31 @@ export function SidePanelApp() {
       // race — a prompt opening a CLOSED panel — just work: the card
       // appears as soon as that tab's view activates.
       if (message.type === "QUIZ_OPEN_REQUESTED") {
+        // F-QUIZ-COLD-OPEN: the live broadcast won the race — consume the
+        // pending flag so a later panel boot never re-opens a stale card.
+        void getSessionStorageAdapter().remove(STORAGE_KEYS.pendingQuizOpen).catch(() => undefined);
+        // The quiz card replaces any open conversation thread — a card hidden
+        // behind a thread is indistinguishable from "no questions generated".
+        setThread(null);
         setQuizUi((prev) => ({
           tabId: message.tabId,
           open: true,
           token: prev.tabId === message.tabId && prev.open ? prev.token : prev.token + 1,
         }));
+      }
+      // FE-08/F-QUIZ-COLD-OPEN: the content script's own extraction broadcast.
+      // The panel's pull (extractArticleIntoContext) races content-script
+      // boot on fresh navigations — TAB_CONTEXT_SWITCHED fires before the
+      // content script can answer, the pull fails, and `article` stayed null
+      // FOREVER (no retry). The broadcast lands after boot and heals it.
+      if (message.type === "PAGE_CONTENT_EXTRACTED") {
+        const current = coordinatorRef.current?.view;
+        if (current && message.tabId === current.tabId) {
+          void useTabContextStore.getState().setArticle({
+            textContent: message.content.text,
+            extractedAt: new Date().toISOString(),
+          });
+        }
       }
       // FE-17: another surface ran the master purge (popup logout, 401 in a
       // content-adjacent context) — mirror it locally; the sign-in view
@@ -444,6 +465,37 @@ export function SidePanelApp() {
   // ---------------------------------------------------------------------------
   const [historyOpen, setHistoryOpen] = useState(false);
   const [thread, setThread] = useState<{ conversationId: string; title: string } | null>(null);
+  /**
+   * F-QUIZ-COLD-OPEN: drain the worker's pending quiz-open flag at mount.
+   * The live `QUIZ_OPEN_REQUESTED` broadcast races this panel document's
+   * cold boot — `sidePanel.open()` resolves while the module graph is still
+   * loading, so the broadcast can land before this listener exists and is
+   * LOST (chip click → panel opens → no quiz card). The worker persists the
+   * request in session storage first; a fresh (≤5 min old) flag re-opens
+   * the card here. Always consumed (removed) — never re-drains later boots.
+   */
+  useEffect(() => {
+    void (async () => {
+      try {
+        const pending = await getSessionStorageAdapter().get<{
+          tabId: number;
+          requestedAt: number;
+        }>(STORAGE_KEYS.pendingQuizOpen);
+        if (!pending || typeof pending.tabId !== "number") return;
+        await getSessionStorageAdapter().remove(STORAGE_KEYS.pendingQuizOpen);
+        if (Date.now() - (pending.requestedAt ?? 0) > 300_000) return; // stale
+        setThread(null); // the card replaces any open thread
+        setQuizUi((prev) => ({
+          tabId: pending.tabId,
+          open: true,
+          token: prev.tabId === pending.tabId && prev.open ? prev.token : prev.token + 1,
+        }));
+      } catch {
+        // Non-extension context (web preview/tests) or storage hiccup — skip.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** Transient panel toast (bind outcomes, active-conversation deletion). */
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);

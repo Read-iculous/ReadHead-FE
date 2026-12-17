@@ -48,6 +48,10 @@ function renderHome(initialPath = "/"): void {
 }
 
 beforeEach(() => {
+  // The connected-once flag (rh.web.extension_handoff_sent) persists in
+  // jsdom across tests — every test below exercises the FIRST-visit flow,
+  // so the storage must start clean.
+  localStorage.clear();
   mocks.detectExtension.mockReset().mockResolvedValue("extid");
   mocks.sendTokenHandoff.mockReset().mockResolvedValue(true);
   useWebAuthStore.setState({
@@ -122,12 +126,24 @@ describe("HomePage — Help Center (FE-38 §3)", () => {
     const button = await screen.findByRole("button", { name: "Kết nối với extension" });
     expect(mocks.sendTokenHandoff).not.toHaveBeenCalled(); // detection ≠ delivery
     await user.click(button);
-    await screen.findByText(/Extension đã nhận và xác thực/);
+    // Owner UX 2026-12-16: on success the card collapses immediately into
+    // the slim "Đã kết nối" row (and is remembered for future visits).
+    expect(await screen.findByText("Đã kết nối")).toBeTruthy();
     expect(mocks.sendTokenHandoff).toHaveBeenCalledWith("extid", {
       access_token: "access-1",
       refresh_token: "refresh-1",
       expires_in: 3600,
     });
+  });
+
+  it("collapses the connect card to a connected row once the handoff succeeded (owner UX 2026-12-16)", async () => {
+    localStorage.setItem("rh.web.extension_handoff_sent", "1");
+    renderHome();
+    expect(await screen.findByText("Đã kết nối")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Kết nối với extension" })).toBeNull();
+    expect(mocks.sendTokenHandoff).not.toHaveBeenCalled(); // remembered ≠ auto-handoff
+    // A manual re-send stays available (token expiry / reinstall edge case).
+    expect(screen.getByRole("button", { name: "Gửi lại phiên kết nối" })).toBeTruthy();
   });
 
   it("offers the handoff.html fallback when direct delivery fails", async () => {

@@ -200,7 +200,7 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
         },
         {
           onColorChange: (color) => void handleColorChange(item.id, color),
-          onNoteSave: (note) => void handleNoteSave(item.id, note),
+          onNoteSave: (note) => handleNoteSave(item.id, note),
           onDelete: () => void handleDelete(item.id),
           onDismiss: () => {
             openId = null;
@@ -211,7 +211,12 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     });
   }
 
-  /** Click delegation — open the popover on any host-page mark click. */
+  /**
+   * Click delegation — open the popover on any host-page mark click.
+   * Marks live in the HOST DOM (not the overlay), so this runs after the
+   * outside-dismiss below: a mark click dismisses then reopens on the
+   * clicked highlight (net effect: switches the popover to that mark).
+   */
   function handleMarkClick(event: MouseEvent): void {
     const target = event.target as Element | null;
     if (!target || typeof target.closest !== "function") return;
@@ -223,6 +228,21 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     event.stopPropagation();
     const item = records.get(id);
     if (item) showPopoverFor(item, false);
+  }
+
+  /**
+   * Outside-dismiss (user report 2026-12-16): the popover used to stay open
+   * forever after typing a note — only Escape closed it, and even Escape died
+   * once the focus had moved to the page body. Any pointerdown OUTSIDE our
+   * overlay UI closes the popover; the pending note is flushed by the
+   * popover's unmount flush (F-NOTE-1 machinery).
+   */
+  function handleOutsidePointerDown(event: PointerEvent): void {
+    if (!openId) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest("readhead-overlay-root")) return;
+    openId = null;
+    popover.hide();
   }
 
   async function applyEdit(id: string, patch: { user_note?: string | null; color?: HighlightColor }): Promise<void> {
@@ -263,9 +283,8 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     void applyEdit(id, { color });
   };
 
-  const handleNoteSave = (id: string, note: string): void => {
-    void applyEdit(id, { user_note: note.trim() === "" ? null : note });
-  };
+  const handleNoteSave = (id: string, note: string): Promise<void> =>
+    applyEdit(id, { user_note: note.trim() === "" ? null : note });
 
   async function handleDelete(id: string): Promise<void> {
     const current = records.get(id);
@@ -291,6 +310,7 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
   // -------------------------------------------------------------------------
 
   document.addEventListener("click", handleMarkClick, true);
+  document.addEventListener("pointerdown", handleOutsidePointerDown, true);
   void fetchAndApply();
 
   return {

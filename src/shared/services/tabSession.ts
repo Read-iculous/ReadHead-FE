@@ -26,6 +26,7 @@
  * service, never panel code (layering: content → shared only).
  */
 import type { UUID } from "@/shared/types/api";
+import { randomUUID } from "@/shared/utils/uuid";
 import { STORAGE_KEYS, type KvStorage } from "@/shared/services/storageAdapter";
 import { pageIdentityKey } from "@/shared/services/pageIdentity";
 
@@ -95,7 +96,8 @@ export async function getOrCreateTabSessionId(
   storage: KvStorage,
   tabId: number,
   pageUrl: string,
-  uuid: () => UUID = () => crypto.randomUUID(),
+  // F04: crypto.randomUUID is secure-context-only — http:// pages crash here.
+  uuid: () => UUID = randomUUID,
 ): Promise<UUID> {
   const pageKey = pageIdentityKey(pageUrl);
   const record = await readRecord(storage, tabId);

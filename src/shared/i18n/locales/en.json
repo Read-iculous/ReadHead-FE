@@ -437,6 +437,7 @@
       "connectSent": "The extension received and verified your session. Open the Side Panel to start reading.",
       "connectFallback": "Could not hand the session over directly — open the extension's connect page to finish (it closes the tab once done).",
       "connectFallbackAction": "Finish connecting",
+      "connectResend": "Re-send connection",
       "searchAria": "Search help",
       "searchLabel": "Search the docs",
       "searchPlaceholder": "Search the guides — e.g. install, BYOK, dyslexia…",

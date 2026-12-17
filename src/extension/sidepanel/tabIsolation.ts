@@ -22,6 +22,7 @@
  * and never overwrites the view (FE-10 AC "stale tab context" guard).
  */
 import type { UUID } from "@/shared/types/api";
+import { randomUUID } from "@/shared/utils/uuid";
 import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import {
   getStorageAdapter,
@@ -64,7 +65,7 @@ export class TabIsolationCoordinator {
 
   constructor(options: TabIsolationOptions = {}) {
     this.storage = options.storage ?? getStorageAdapter();
-    this.uuid = options.uuid ?? (() => crypto.randomUUID());
+    this.uuid = options.uuid ?? randomUUID;
     this.onActivate = options.onActivate ?? (() => undefined);
   }
 

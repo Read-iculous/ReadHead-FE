@@ -206,4 +206,69 @@ describe("HighlightPopover — Escape dismiss & focus restore (unchanged behavio
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(trigger);
   });
+
+  it("Escape works even when the focus has moved OUTSIDE the popover (outside-click path)", () => {
+    const onDismiss = vi.fn();
+    const props = baseProps();
+    props.onDismiss = onDismiss;
+    const { container } = render(<HighlightPopover {...props} />);
+    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    // Real flow: the user clicks the page body — focus lands there, and the
+    // old div-level keydown handler never fired again (dead Escape).
+    (document.body as HTMLElement).focus();
+    expect(document.activeElement).not.toBe(dialog.querySelector("textarea"));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    // Exactly once — the div-level duplicate handler is gone.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("HighlightPopover — delete flushes a pending note first (version race)", () => {
+  it("Xóa awaits the pending note save BEFORE calling onDelete", async () => {
+    let resolveSave: (() => void) | undefined;
+    const onNoteSave = vi.fn(
+      () => new Promise<void>((resolve) => { resolveSave = resolve; }),
+    );
+    const onDelete = vi.fn();
+    const props = baseProps();
+    props.onNoteSave = onNoteSave;
+    props.onDelete = onDelete;
+    const { container } = render(<HighlightPopover {...props} />);
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+
+    // Typed but NOT yet saved (inside the 700ms debounce window).
+    fireEvent.change(textarea, { target: { value: "ghi chú chưa lưu" } });
+    fireEvent.click(container.querySelector("[data-rh-highlight-delete]") as HTMLElement);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // The save was dispatched first; delete waits for it to settle.
+    expect(onNoteSave).toHaveBeenCalledTimes(1);
+    expect(onNoteSave).toHaveBeenCalledWith("ghi chú chưa lưu");
+    expect(onDelete).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveSave?.();
+      await Promise.resolve();
+    });
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("Xóa with an unchanged note calls onDelete immediately", async () => {
+    const onNoteSave = vi.fn();
+    const onDelete = vi.fn();
+    const props = baseProps();
+    props.onNoteSave = onNoteSave;
+    props.onDelete = onDelete;
+    const { container } = render(<HighlightPopover {...props} />);
+    fireEvent.click(container.querySelector("[data-rh-highlight-delete]") as HTMLElement);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onNoteSave).not.toHaveBeenCalled();
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
 });

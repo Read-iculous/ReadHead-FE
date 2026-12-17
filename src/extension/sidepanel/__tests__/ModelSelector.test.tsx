@@ -62,8 +62,56 @@ describe("resolveModelOptions (FE-11)", () => {
     expect(options).toEqual([MODEL_CATALOG[0], MODEL_CATALOG[2]]);
   });
 
-  it("ignores custom keys (portal-managed surface)", () => {
+  it("ignores custom keys in the static catalog (no canonical model string)", () => {
     expect(resolveModelOptions([keyMeta("custom", true)])).toEqual([]);
+  });
+});
+
+describe("ModelSelector custom provider (BE-33/F-MODEL-1)", () => {
+  it("offers the custom model when a key is active and the store selected it", async () => {
+    apiMock.mockResolvedValueOnce([
+      keyMeta("gemini", true),
+      keyMeta("custom", true),
+    ] as never);
+    useActiveModelStore.setState({ provider: "custom", model: "GLM-5.3-Flash" });
+    render(<ModelSelector />);
+    await act(flush);
+
+    const select = screen.getByLabelText("Chọn model AI") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(values).toContain("GLM-5.3-Flash");
+    const customOption = Array.from(select.options).find(
+      (option) => option.value === "GLM-5.3-Flash",
+    );
+    expect(customOption?.textContent).toContain("Custom");
+    // The active selection has a key → no false no-key warning.
+    expect(document.querySelector("[data-rh-model-warning]")).toBeNull();
+  });
+
+  it("offers the BE default custom model from settings (F-MODEL-1)", async () => {
+    apiMock.mockResolvedValueOnce([keyMeta("custom", true)] as never);
+    useSettingsStore.setState({
+      settings: {
+        default_provider: "custom",
+        default_model: "GLM-5.3-Flash",
+      } as Settings,
+    });
+    render(<ModelSelector />);
+    await act(flush);
+
+    const select = screen.getByLabelText("Chọn model AI") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(values).toContain("GLM-5.3-Flash");
+  });
+
+  it("keeps the no-key warning when the custom key is inactive", async () => {
+    apiMock.mockResolvedValueOnce([keyMeta("custom", false)] as never);
+    useActiveModelStore.setState({ provider: "custom", model: "GLM-5.3-Flash" });
+    render(<ModelSelector />);
+    await act(flush);
+
+    const warning = screen.getByText(/Không có key Custom đang hoạt động/);
+    expect(warning).toBeTruthy();
   });
 });
 

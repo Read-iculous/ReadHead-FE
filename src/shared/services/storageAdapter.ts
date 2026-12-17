@@ -22,6 +22,13 @@ export const STORAGE_KEYS = {
   articlePrefix: "readhead.article.",
   /** FE-11 per-tab, per-page reading session registry: `readhead.tabsession.<tabId>`. */
   tabSessionPrefix: "readhead.tabsession.",
+  /**
+   * F-QUIZ-COLD-OPEN: the worker's OPEN_QUIZ_PANEL persists a pending open
+   * here BEFORE the runtime broadcast — the broadcast races the panel's cold
+   * boot (the QUIZ_OPEN_REQUESTED listener may not exist yet), so the panel
+   * drains this flag at mount. Session-scoped: dies with the browser.
+   */
+  pendingQuizOpen: "readhead.pendingQuizOpen",
   /** Per-session persisted chat timeline: `readhead.chat.<readingSessionId>`. */
   chatPrefix: "readhead.chat.",
   /** FE-11 active model selection for subsequent prompts. */

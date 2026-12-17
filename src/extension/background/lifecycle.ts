@@ -15,6 +15,7 @@ import { proxyApi } from "./apiProxy";
 import { refreshSettingsCache, relayPurgeToTabs } from "./accountSync";
 import { purgeSession as purgeTokenSession } from "@/shared/services/extensionTokenStore";
 import { enqueue as outboxEnqueue } from "@/shared/services/outboxQueue";
+import { STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { spaMainWorldPatch } from "@/extension/content/spaMainWorldPatch";
 
 /** Schemes a content script can never be injected into. */
@@ -250,6 +251,21 @@ export function backgroundMessageHandlers(): Partial<MessageHandlers> {
      * the failure is logged, never thrown.
      */
     OPEN_QUIZ_PANEL: async (message) => {
+      // F-QUIZ-COLD-OPEN: persist the pending open BEFORE the broadcast —
+      // `QUIZ_OPEN_REQUESTED` races the panel's cold boot (sidePanel.open
+      // resolves while the panel document is still loading, so the runtime
+      // message can land before the panel's listener exists and is lost).
+      // The panel drains this session flag at mount, closing the race.
+      try {
+        await chrome.storage.session.set({
+          [STORAGE_KEYS.pendingQuizOpen]: {
+            tabId: message.tabId,
+            requestedAt: Date.now(),
+          },
+        });
+      } catch {
+        // Session storage hiccup → the live broadcast below still works.
+      }
       try {
         await chrome.sidePanel.open({ tabId: message.tabId });
       } catch (error) {
