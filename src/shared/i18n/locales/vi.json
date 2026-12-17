@@ -370,6 +370,7 @@
       "usageChartAria": "Biểu đồ AI usage",
       "usageTitle": "AI usage — tokens theo {{unit}}",
       "unitDay": "ngày",
+      "unitWeek": "tuần",
       "unitMonth": "tháng",
       "usageToggleAria": "Chu kỳ biểu đồ AI usage",
       "usageEmpty": "Chưa có dữ liệu sử dụng AI (No usage data).",

@@ -2,8 +2,8 @@
  * Web dashboard analytics contracts (FE-20) — backend-contract §2.6/§2.8
  * shapes for the overview cards. Metric → endpoint mapping is explicit
  * (nothing is derived client-side from paginated lists):
- *   - AI usage chart      → GET /users/me/usage?period=day|month
- *   - Quiz progress chart → GET /quiz/stats?from&to
+ *   - AI usage chart      → GET /users/me/usage?period=day|week|month|hour
+ *   - Quiz progress chart → GET /quiz/stats?from&to&bucket=day|hour
  *   - Quiz history table  → GET /quiz
  *   - Articles/week, total reading time, top domains, recent documents
  *                         → GET /reading/history/stats?from&to
@@ -12,7 +12,9 @@
  */
 import type { ISODateTime, UUID } from "./api";
 
-/** `GET /users/me/usage` — one row per (day, provider, model). */
+/** `GET /users/me/usage` — one row per (day, provider, model). In `hour`
+ * mode the row is per (UTC hour, provider, model) and `date` carries the
+ * ISO UTC hour (owner request 2026-12-16, last-24-hours chart). */
 export interface UsageItem {
   date: string;
   provider: string;
@@ -22,8 +24,10 @@ export interface UsageItem {
   output_tokens: number;
 }
 
+export type UsagePeriod = "day" | "week" | "month" | "hour";
+
 export interface UsageResponse {
-  period: "day" | "month";
+  period: UsagePeriod;
   items: UsageItem[];
 }
 

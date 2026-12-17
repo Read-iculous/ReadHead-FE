@@ -23,7 +23,7 @@ import {
 import { ApiError } from "@/shared/services/apiClient";
 import { adoptOAuthTokens, useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { safeInternalRedirect } from "@/web/guards/RequireAuth";
-import { formatTokens, groupUsageByPeriod } from "@/web/pages/dashboard/OverviewPage";
+import { formatTokens, groupUsageByPeriod } from "@/web/pages/dashboard/usageChart";
 import { buildJson, buildMarkdown, buildPrintableHtml, type ExportBundle } from "@/web/services/exportNotesBundle";
 import { accountChangeMessage, authFlowMessage, toApiErrorView } from "@/web/lib/errorMessages";
 // errorMessages resolves through i18next — initialize the shared instance.
@@ -170,7 +170,7 @@ describe("groupUsageByPeriod (F08)", () => {
     ]);
   });
 
-  it("folds unknown providers into Other and buckets months as YYYY-MM", () => {
+  it("folds unknown providers into Other and always renders 12 monthly buckets (owner 2026-12-16)", () => {
     const grouped = groupUsageByPeriod(
       [
         { date: "2026-11-30", provider: "mystery", model: "m", request_count: 1, input_tokens: 7, output_tokens: 0 },
@@ -178,10 +178,13 @@ describe("groupUsageByPeriod (F08)", () => {
       ],
       "month",
     );
-    expect(grouped).toEqual([
-      { bucket: "2026-11", Gemini: 0, OpenAI: 0, Claude: 0, Other: 7 },
-      { bucket: "2026-12", Gemini: 0, OpenAI: 0, Claude: 9, Other: 0 },
-    ]);
+    // Owner request 2026-12-16: month mode always returns the 12 calendar
+    // months ending the current one, oldest → newest, 0-filled.
+    expect(grouped).toHaveLength(12);
+    const byBucket = new Map(grouped.map((bucket) => [bucket.bucket, bucket]));
+    expect(byBucket.get("2026-11")).toEqual({ bucket: "2026-11", Gemini: 0, OpenAI: 0, Claude: 0, Other: 7 });
+    expect(byBucket.get("2026-12")).toEqual({ bucket: "2026-12", Gemini: 0, OpenAI: 0, Claude: 9, Other: 0 });
+    expect(grouped[11].bucket).toBe(new Date().toISOString().slice(0, 7)); // newest = current month
   });
 
   it("formats tokens as K/M (F08-C6)", () => {
