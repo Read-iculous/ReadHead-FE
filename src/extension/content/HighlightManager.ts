@@ -308,12 +308,18 @@ export class HighlightManager {
     // Normalize whitespace WITH position mapping so snippets match across
     // reformatted HTML (context-hash discipline, FE-19 edge case).
     const norm = normalizeWhitespace(fullText);
-    // Map normalized index → raw index.
+    // Map normalized index → raw index. The mapping array MUST stay aligned
+    // with `norm`: normalizeWhitespace() TRIMS leading/trailing runs and
+    // collapses interior runs to ONE space, so a whitespace run only gets an
+    // entry when it sits BETWEEN two pushed characters (F-HYD-1: a leading
+    // run — e.g. "<body>\n<div" — used to push an entry and shifted every
+    // hydrated range one character left on real pages).
     const normToRaw: number[] = [];
     for (let i = 0; i < fullText.length; ) {
       if (/\s/.test(fullText[i])) {
+        const runStart = i;
         while (i < fullText.length && /\s/.test(fullText[i])) i += 1;
-        normToRaw.push(i === fullText.length ? i - 1 : i);
+        if (normToRaw.length > 0 && i < fullText.length) normToRaw.push(runStart);
       } else {
         normToRaw.push(i);
         i += 1;

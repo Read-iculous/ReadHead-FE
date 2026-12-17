@@ -171,6 +171,27 @@ describe("anchor + context-hash matching", () => {
     expect(found).toBeTruthy();
     expect(found!.range.toString().replace(/\s+/g, " ").trim()).toBe("target passage");
   });
+
+  // F-HYD-1 (real-stack E2E 2026-12-17): a LEADING whitespace text node
+  // ("<body>\n<article>") used to push an extra normToRaw entry and shift
+  // EVERY re-hydrated range one character left (mark covered the previous
+  // element's last char and missed the snippet's last char).
+  it("keeps hydration boundaries exact when the document text starts with whitespace", () => {
+    document.body.appendChild(document.createTextNode("\n"));
+    const h2 = document.createElement("h2");
+    h2.textContent = "Tiêu đề bài A";
+    const p = document.createElement("p");
+    p.textContent = "kim chỉ delete C03 xóa từ popover.";
+    document.body.append(h2, p);
+    const applied = manager.applyHighlight(
+      highlightItem({ highlighted_text: "kim chỉ delete C03" }),
+      null,
+    );
+    expect(applied).toBe(true);
+    const mark = document.querySelector<HTMLElement>("mark");
+    expect(mark?.textContent).toBe("kim chỉ delete C03"); // no "A" prefix, no missing last char
+    expect(p.textContent).toBe("kim chỉ delete C03 xóa từ popover.");
+  });
 });
 
 describe("stale anchor (highlight no longer on page)", () => {
