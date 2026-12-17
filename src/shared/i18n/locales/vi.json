@@ -436,6 +436,7 @@
       "connectSent": "Extension đã nhận và xác thực phiên đăng nhập. Mở Side Panel để bắt đầu đọc.",
       "connectFallback": "Không gửi được phiên trực tiếp — mở trang kết nối của extension để hoàn tất (nó tự đóng tab sau khi nhận).",
       "connectFallbackAction": "Hoàn tất kết nối",
+      "connectResend": "Gửi lại phiên kết nối",
       "searchAria": "Tìm kiếm trợ giúp",
       "searchLabel": "Tìm kiếm tài liệu",
       "searchPlaceholder": "Tìm hướng dẫn — ví dụ: cài đặt, BYOK, dyslexia…",

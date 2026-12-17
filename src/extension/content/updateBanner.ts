@@ -24,11 +24,25 @@ import { translate } from "@/shared/i18n";
 
 export const UPDATE_BANNER_ATTR = "data-rh-update-banner";
 
+/**
+ * Dismissal memory at DOCUMENT level (user report 2026-12-16: the banner
+ * "keeps coming back"). Dead content-script generations keep failing their
+ * periodic guarded calls (dwell beacons, sync flushes) for as long as the tab
+ * lives, and a tab that survived several extension reloads hosts SEVERAL dead
+ * generations — each with its own module state. A module-level flag cannot
+ * stop generation B from re-mounting what the user dismissed for generation
+ * A. `documentElement` carries the memory instead: shared by every
+ * generation, cleared by a real navigation (a fresh page gets a working
+ * context and never needs the banner anyway).
+ */
+const DISMISSED_ATTR = "data-rh-update-banner-dismissed";
+
 /** Top-frame only — an iframe's banner would duplicate the page-level one. */
 export function mountExtensionUpdateBanner(doc: Document = document): void {
   try {
     if (window.top !== window.self) return;
     if (doc.querySelector(`[${UPDATE_BANNER_ATTR}]`)) return; // idempotent
+    if (doc.documentElement.hasAttribute(DISMISSED_ATTR)) return; // user closed it
 
     const banner = doc.createElement("div");
     banner.setAttribute(UPDATE_BANNER_ATTR, "");
@@ -50,7 +64,10 @@ export function mountExtensionUpdateBanner(doc: Document = document): void {
     dismiss.type = "button";
     dismiss.setAttribute("aria-label", translate("extension.updateBanner.dismiss", { defaultValue: "Đóng" }));
     dismiss.textContent = "✕";
-    dismiss.addEventListener("click", () => banner.remove());
+    dismiss.addEventListener("click", () => {
+      doc.documentElement.setAttribute(DISMISSED_ATTR, "");
+      banner.remove();
+    });
 
     banner.style.cssText = [
       "position:fixed",

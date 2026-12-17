@@ -22,6 +22,7 @@ function removeAllBanners(): void {
   document
     .querySelectorAll(`[${UPDATE_BANNER_ATTR}]`)
     .forEach((el) => el.remove());
+  document.documentElement.removeAttribute("data-rh-update-banner-dismissed");
 }
 
 describe("updateBanner (F03-C1, §10.1)", () => {
@@ -69,6 +70,20 @@ describe("updateBanner (F03-C1, §10.1)", () => {
     mountExtensionUpdateBanner();
     const buttons = banner()?.querySelectorAll("button");
     (buttons?.[1] as HTMLButtonElement | undefined)?.click();
+
+    expect(banner()).toBeNull();
+  });
+
+  it("stays dismissed — later failing calls never re-mount it (user report 2026-12-16)", () => {
+    mountExtensionUpdateBanner();
+    const buttons = banner()?.querySelectorAll("button");
+    (buttons?.[1] as HTMLButtonElement | undefined)?.click();
+    expect(banner()).toBeNull();
+
+    // Dead content-script generations keep failing guarded calls (dwell
+    // beacons, sync flushes) — every failure re-invokes the mount handler.
+    mountExtensionUpdateBanner();
+    mountExtensionUpdateBanner();
 
     expect(banner()).toBeNull();
   });

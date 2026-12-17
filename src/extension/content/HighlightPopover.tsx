@@ -53,7 +53,8 @@ export interface HighlightPopoverProps {
   /** Live bounding rect of the anchor `<mark>` (captured at attach time). */
   anchorRect: DOMRect | null;
   onColorChange: (color: HighlightColor) => void;
-  onNoteSave: (note: string) => void;
+  /** May return a promise — the delete button awaits a pending save first. */
+  onNoteSave: (note: string) => void | Promise<void>;
   onDelete: () => void;
   onDismiss: () => void;
 }
@@ -76,18 +77,25 @@ export function HighlightPopover({
   // on blur silently lost typed notes (bug F-NOTE-1). Notes now save debounced
   // while typing AND flush on unmount; savedRef also makes StrictMode's
   // mount→unmount→mount cycle a no-op.
+  //
+  // Delete (user report 2026-12-16): clicking Xóa while a typed note is still
+  // in its 700ms debounce window PATCHes (version bump) and DELETEs with the
+  // STALE base version — the DELETE 409s, the server record survives and the
+  // highlight resurrects on the next page load. The delete flushes the pending
+  // note FIRST and waits for it before calling onDelete.
   const noteRef = useRef(note);
   const savedRef = useRef(item.user_note ?? "");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onNoteSaveRef = useRef(onNoteSave);
+  const onDeleteRef = useRef(onDelete);
+  const onDismissRef = useRef(onDismiss);
   useEffect(() => {
     // Latest-callback ref — assigned in an effect, never during render
     // (react-hooks/refs).
     onNoteSaveRef.current = onNoteSave;
+    onDeleteRef.current = onDelete;
+    onDismissRef.current = onDismiss;
   });
-  // Restore focus to the element focused before the popover opened — captured
-  // once via lazy state initializer (idempotent under StrictMode re-renders).
-  const [restoreFocusElement] = useState(() => document.activeElement);
 
   /** Save immediately, cancelling any pending debounce. No-op when unchanged. */
   const saveNoteNow = (value: string): void => {
@@ -115,6 +123,30 @@ export function HighlightPopover({
     }, NOTE_SAVE_DEBOUNCE_MS);
   };
 
+  /** Flush a pending typed note, resolving when the save has been dispatched. */
+  const flushPendingNote = (): Promise<void> => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    const pending = noteRef.current;
+    if (pending === savedRef.current) return Promise.resolve();
+    const value = pending;
+    return Promise.resolve(onNoteSaveRef.current(value)).then(() => {
+      savedRef.current = value;
+    });
+  };
+
+  /**
+   * Xóa click — flush the pending note BEFORE deleting. The note PATCH bumps
+   * the server `version`; a DELETE raced against it uses the stale base
+   * version, 409s, and the server record survives (the highlight resurrects
+   * on the next page load while the local mark is already gone).
+   */
+  const handleDeleteClick = (): void => {
+    void flushPendingNote().then(() => onDeleteRef.current());
+  };
+
   // Unmount flush (Escape / hide / delete): no blur fires when the focused
   // textarea is removed from the DOM — flush any unsaved note here instead.
   useEffect(
@@ -132,12 +164,27 @@ export function HighlightPopover({
     [],
   );
 
-  /** Escape closes AND restores the element focused before the popover opened. */
-  const dismissAndRestore = (): void => {
-    const previous = restoreFocusElement;
-    onDismiss();
-    if (previous instanceof HTMLElement) previous.focus?.();
-  };
+  // Restore focus to the element focused before the popover opened — captured
+  // once via lazy state initializer (idempotent under StrictMode re-renders).
+  const [restoreFocusElement] = useState(() => document.activeElement);
+
+  /**
+   * Escape closes AND restores the element focused before the popover opened.
+   * Listener lives on the DOCUMENT (capture): after an outside click the focus
+   * is on the page body, so a keydown handler on the popover div never fires
+   * and Escape appeared dead (user report 2026-12-16).
+   */
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onDismissRef.current();
+      const previous = restoreFocusElement;
+      if (previous instanceof HTMLElement) previous.focus?.();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [restoreFocusElement]);
 
   // Position near the mark, clamped to the viewport.
   const style: React.CSSProperties = anchorRect
@@ -155,12 +202,6 @@ export function HighlightPopover({
       role="dialog"
       aria-label={`Ghi chú highlight — màu ${COLOR_LABEL[item.color]}`}
       data-rh-highlight-popover=""
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          dismissAndRestore();
-        }
-      }}
       style={{
         ...style,
         width: "280px",
@@ -259,7 +300,7 @@ export function HighlightPopover({
         <button
           type="button"
           data-rh-highlight-delete=""
-          onClick={onDelete}
+          onClick={handleDeleteClick}
           style={{
             display: "inline-flex",
             alignItems: "center",

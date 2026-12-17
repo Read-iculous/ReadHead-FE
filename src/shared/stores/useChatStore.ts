@@ -17,6 +17,7 @@ import type { Citation, StreamDoneMeta, StreamErrorData } from "@/shared/types/a
 import type { UUID } from "@/shared/types/api";
 import type { QuizTurnRef } from "@/shared/types/quiz";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { randomUUID } from "@/shared/utils/uuid";
 
 export const MAX_PERSISTED_TURNS = 100;
 /** Contract §2.4: ephemeral_history ≤ 10 messages, ≤ 16 KB UTF-8 serialized. */
@@ -150,7 +151,7 @@ function chatKey(sessionId: string): string {
 }
 
 function newTurnId(): string {
-  return crypto.randomUUID();
+  return randomUUID();
 }
 
 export const useChatStore = create<ChatState>()((set, get) => {

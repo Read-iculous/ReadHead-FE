@@ -7,8 +7,11 @@
  * No-key warning (FE-11 edge case): selecting a provider whose key is
  * missing or inactive shows "Không có key <Provider> đang hoạt động…" with an
  * [Mở] deep link — Spec v2 has no Options page, BYOK lives on the Web
- * Portal /settings. Custom (OpenAI-compatible) keys are a portal-managed
- * surface (FE-25/FE-18) and intentionally not selectable here.
+ * Portal /settings. Custom (OpenAI-compatible, BE-33) has NO canonical model
+ * string — its option materializes from the ACTIVE key + the model string
+ * already chosen on the portal (store selection / BE default, F-MODEL-1),
+ * so a tested working custom model (e.g. GLM via token-api.fpt.ai) is
+ * visible AND selectable here instead of provoking a false no-key warning.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
@@ -59,12 +62,23 @@ export function ModelSelector() {
   const serverDefaultProvider = useSettingsStore((s) => s.settings?.default_provider ?? null);
   const serverDefaultModel = useSettingsStore((s) => s.settings?.default_model ?? "");
   const [options, setOptions] = useState<ModelOption[] | null>(null); // null = loading
+  /**
+   * Providers with an ACTIVE key (BE-33/F-QUIZ-followup): the merge step must
+   * key on real keys, not on the static catalog — `custom` has no catalog
+   * entry yet owns a working key + model string (settings.default_model).
+   */
+  const [activeProviders, setActiveProviders] = useState<Set<string> | null>(null);
   const [failed, setFailed] = useState(false);
   // Mirror for the poll gate — avoids a stale closure inside the interval.
   const staleRef = useRef(true);
   useEffect(() => {
-    staleRef.current = options === null || options.length === 0 || failed;
-  }, [options, failed]);
+    staleRef.current =
+      options === null ||
+      failed ||
+      // Custom-only accounts: catalog options stay empty but a key EXISTS —
+      // the merged list is non-empty, so keep polling only when truly empty.
+      (options.length === 0 && (activeProviders?.size ?? 0) === 0);
+  }, [options, activeProviders, failed]);
 
   useEffect(() => {
     void hydrate();
@@ -78,6 +92,9 @@ export function ModelSelector() {
         const keys = await api<ApiKeyMeta[]>("/api-keys");
         if (!cancelled) {
           setOptions(resolveModelOptions(keys));
+          setActiveProviders(
+            new Set(keys.filter((key) => key.is_active).map((key) => key.provider)),
+          );
           setFailed(false);
         }
       } catch {
@@ -134,21 +151,23 @@ export function ModelSelector() {
   // A provider WITHOUT a key keeps the FE-11 warning path — never silently
   // offered here.
   const selectOptions = useMemo(() => {
-    if (options === null) return null;
+    if (options === null || activeProviders === null) return null;
     const merged = [...options];
     const addIfNew = (optionProvider: Provider, optionModel: string, label: string): void => {
       if (!merged.some((option) => option.model === optionModel)) {
         merged.push({ provider: optionProvider, model: optionModel, label });
       }
     };
-    const providerOffered = options.some((option) => option.provider === provider);
+    // BE-33/F-MODEL-1: an active KEY is the gate — not a catalog presence.
+    // Custom never sits in MODEL_CATALOG, but its working key + the chosen
+    // model string (store selection or BE default) make it a real option.
+    const hasActiveKey = (candidate: string): boolean => activeProviders.has(candidate);
+    const providerOffered = hasActiveKey(provider);
     if (providerOffered) {
       addIfNew(provider, model, PROVIDER_LABEL[provider] ?? provider);
     }
     if (serverDefaultProvider && serverDefaultModel) {
-      const defaultOffered = options.some(
-        (option) => option.provider === serverDefaultProvider,
-      );
+      const defaultOffered = hasActiveKey(serverDefaultProvider);
       if (defaultOffered) {
         addIfNew(
           serverDefaultProvider,
@@ -158,7 +177,7 @@ export function ModelSelector() {
       }
     }
     return merged;
-  }, [options, provider, model, serverDefaultProvider, serverDefaultModel]);
+  }, [options, activeProviders, provider, model, serverDefaultProvider, serverDefaultModel]);
   const missingKey =
     selectOptions !== null && !selectOptions.some((option) => option.provider === selected.provider);
 

@@ -21,6 +21,7 @@ import type { QuizTurnRef } from "@/shared/types/quiz";
 import { errorPolicyFor } from "@/shared/services/aiStreamPolicy";
 import { getStorageAdapter } from "@/shared/services/storageAdapter";
 import { CHAT_KEY_PREFIX, MAX_PERSISTED_TURNS, type ChatConversation, type ChatTurn } from "@/shared/stores/useChatStore";
+import { randomUUID } from "@/shared/utils/uuid";
 
 /** Validity guard: a corrupt/foreign record is treated as empty. */
 function isConversation(value: unknown): value is ChatConversation {
@@ -55,7 +56,7 @@ async function writeConversation(sessionId: string, conversation: ChatConversati
 }
 
 function newTurnId(): string {
-  return crypto.randomUUID();
+  return randomUUID();
 }
 
 export interface QuickActionTurnIds {

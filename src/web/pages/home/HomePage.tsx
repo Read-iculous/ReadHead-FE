@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { ArrowRight, CheckCircle2, Search } from "lucide-react";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { DOC_ARTICLES, DOCS_VERSION } from "@/web/docs/articles";
@@ -37,6 +38,27 @@ import { getAccessToken, getRefreshToken } from "@/web/auth/tokenStore";
 
 type ConnectPhase = "idle" | "not-installed" | "sent" | "fallback";
 
+// Owner UX (2026-12-16): once the token handoff succeeded, remember it so the
+// connect card collapses to a slim "connected" row on future visits — the
+// big button only returns when the extension disappears (reinstall case).
+const HANDOFF_SENT_KEY = "rh.web.extension_handoff_sent";
+
+function readHandoffSent(): boolean {
+  try {
+    return localStorage.getItem(HANDOFF_SENT_KEY) === "1";
+  } catch {
+    return false; // private mode — the card behaves exactly as before
+  }
+}
+
+function markHandoffSent(): void {
+  try {
+    localStorage.setItem(HANDOFF_SENT_KEY, "1");
+  } catch {
+    // storage unavailable — nothing to persist, card just stays visible
+  }
+}
+
 export function HomePage(): ReactNode {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -48,6 +70,7 @@ export function HomePage(): ReactNode {
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
   const [extensionId, setExtensionId] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(true);
+  const [alreadyConnected, setAlreadyConnected] = useState(readHandoffSent);
 
   // Bundled docs are vi/en objects — pick the variant matching ui_language.
   const docsLang: DocsLang = i18n.language?.startsWith("en") ? "en" : "vi";
@@ -96,6 +119,8 @@ export function HomePage(): ReactNode {
       expires_in: 3600,
     });
     if (sent) {
+      markHandoffSent();
+      setAlreadyConnected(true);
       setConnectPhase("sent");
       return;
     }
@@ -110,22 +135,24 @@ export function HomePage(): ReactNode {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 p-6" data-rh-home>
+    <div className="mx-auto max-w-4xl space-y-8 px-6 pb-16 pt-4" data-rh-home>
+      <PortalNav />
       <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold">{t("web.home.title")}</h1>
+          <h1 className="bg-gradient-to-r from-foreground via-foreground to-primary bg-clip-text text-2xl font-bold tracking-tight text-transparent">
+            {t("web.home.title")}
+          </h1>
           {role === "admin" ? (
             <Button variant="outline" size="sm" onClick={() => navigate("/admin")}>
               {t("web.home.adminPanel")}
             </Button>
           ) : null}
         </div>
-        <PortalNav />
       </header>
 
       {drift && !driftDismissed ? (
         <div
-          className="flex items-start justify-between gap-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
+          className="flex items-start justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-3.5 text-sm"
           role="status"
         >
           <p>{t("web.home.driftNotice")}</p>
@@ -145,8 +172,34 @@ export function HomePage(): ReactNode {
         </div>
       ) : null}
 
-      {/* FE-37 connect card (§3: nút "Kết nối extension" trên Trang chủ) */}
-      <section className="rounded-md border p-4" aria-label={t("web.home.connectTitle")} data-rh-home-connect>
+      {/* FE-37 connect card (§3: nút "Kết nối extension" trên Trang chủ).
+          After a successful handoff (remembered in localStorage) the card
+          collapses to a slim connected row — owner UX, 2026-12-16. */}
+      {alreadyConnected && extensionId ? (
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm"
+          aria-label={t("web.home.connectTitle")}
+          data-rh-home-connect
+        >
+          <p className="flex items-center gap-2 font-medium text-primary" role="status">
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            {t("web.home.connectBadge")}
+          </p>
+          <button
+            type="button"
+            className="text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
+            onClick={() => void onConnect()}
+            data-rh-home-connect-button=""
+          >
+            {t("web.home.connectResend")}
+          </button>
+        </div>
+      ) : (
+      <section
+        className="rounded-xl border border-primary/25 bg-gradient-to-br from-primary/12 via-primary/5 to-transparent p-5 shadow-sm"
+        aria-label={t("web.home.connectTitle")}
+        data-rh-home-connect
+      >
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold">{t("web.home.connectTitle")}</h2>
           {connectPhase === "sent" ? <Badge>{t("web.home.connectBadge")}</Badge> : null}
@@ -185,27 +238,31 @@ export function HomePage(): ReactNode {
           </div>
         ) : null}
       </section>
+      )}
 
       {/* Search (full-text over the bundled docs) */}
       <section aria-label={t("web.home.searchAria")} className="space-y-3">
-        <input
-          type="search"
-          aria-label={t("web.home.searchLabel")}
-          placeholder={t("web.home.searchPlaceholder")}
-          className="w-full rounded-md border bg-background p-3 text-sm"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <input
+            type="search"
+            aria-label={t("web.home.searchLabel")}
+            placeholder={t("web.home.searchPlaceholder")}
+            className="w-full rounded-xl border border-input bg-card py-3 pl-10 pr-4 text-sm shadow-sm transition-colors placeholder:text-muted-foreground/70 hover:border-primary/40 focus:border-primary"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
         {results !== null ? (
           results.length === 0 ? (
-            <p className="rounded-md border p-3 text-sm text-muted-foreground" data-rh-search-empty>
+            <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground" data-rh-search-empty>
               {t("web.home.searchEmpty")}
             </p>
           ) : (
             <ul className="space-y-2">
               {results.map((hit) => (
-                <li key={hit.article.id} className="rounded-md border p-3 text-sm">
-                  <Link to={`/docs/${hit.article.id}`} className="font-medium text-primary underline">
+                <li key={hit.article.id} className="rounded-xl border bg-card p-4 text-sm shadow-sm transition-colors hover:border-primary/40">
+                  <Link to={`/docs/${hit.article.id}`} className="font-medium text-primary hover:underline">
                     {hit.article.title[docsLang]}
                   </Link>
                   <p className="mt-1 text-xs text-muted-foreground">{hit.article.summary?.[docsLang] ?? ""}</p>
@@ -218,29 +275,32 @@ export function HomePage(): ReactNode {
 
       {/* Guidance cards — bundled docs, offline-first (FE-22) */}
       <section aria-label={t("web.home.guidesAria")} className="space-y-3">
-        <h2 className="text-base font-semibold">{t("web.home.guidesTitle")}</h2>
+        <h2 className="text-base font-semibold tracking-tight">{t("web.home.guidesTitle")}</h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {DOC_ARTICLES.map((article) => (
             <Link
               key={article.id}
               to={`/docs/${article.id}`}
-              className="rounded-md border p-4 text-sm transition-colors hover:bg-muted/40"
+              className="group rounded-xl border bg-card p-4 text-sm shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md hover:shadow-primary/5"
               data-rh-help-card={article.id}
             >
               <p className="font-medium text-foreground">{article.title[docsLang]}</p>
               <p className="mt-1 text-xs text-muted-foreground">{article.summary?.[docsLang] ?? ""}</p>
-              <p className="mt-2 text-xs text-primary">{t("web.home.readArticle")}</p>
+              <p className="mt-2.5 flex items-center gap-1 text-xs font-medium text-primary">
+                {t("web.home.readArticle")}
+                <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+              </p>
             </Link>
           ))}
         </div>
         <p className="text-xs text-muted-foreground">{t("web.home.bundleNote", { version: DOCS_VERSION })}</p>
       </section>
 
-      <section aria-label={t("web.home.privacyTitle")} className="rounded-md border p-4 text-sm">
-        <h2 className="text-base font-semibold">{t("web.home.privacyTitle")}</h2>
+      <section aria-label={t("web.home.privacyTitle")} className="rounded-xl border border-dashed p-5 text-sm">
+        <h2 className="text-base font-semibold tracking-tight">{t("web.home.privacyTitle")}</h2>
         <p className="mt-1 text-muted-foreground">
           {t("web.home.privacyBody")}{" "}
-          <Link to="/docs/troubleshooting#doc-troubleshooting-privacy-features" className="text-primary underline">
+          <Link to="/docs/troubleshooting#doc-troubleshooting-privacy-features" className="text-primary underline underline-offset-2 hover:text-primary/80">
             {t("web.home.privacyLink")}
           </Link>
           .
