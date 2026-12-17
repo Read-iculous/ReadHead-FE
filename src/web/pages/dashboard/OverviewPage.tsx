@@ -9,21 +9,10 @@
  * Export → GET /users/me/export (GDPR bundle; 429 → disabled button with
  * countdown). Clear-all-history requires a confirm click.
  */
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip as ChartTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
@@ -42,7 +31,14 @@ import { exportNotes, ExportSourcesFailed, type ExportFormat, type ExportSourceF
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
 import { PortalNav } from "@/web/pages/PortalNav";
-import type { UsageItem } from "@/shared/types/analytics";
+import { groupUsageByPeriod } from "./usageChart";
+
+// Owner feedback 2026-12-16 ("load siêu chậm từ lúc thêm biểu đồ"): recharts
+// is a ~6 MB dev chunk that used to sit in the initial page graph. Lazy-loading
+// the two chart cards keeps the dashboard's first paint on the fast path —
+// metrics, top domains, recent docs and history render immediately, charts
+// stream in right after. Same UI, same hooks (data is passed down as props).
+const DashboardCharts = lazy(() => import("./DashboardCharts"));
 
 /** "Xh Ym" duration formatter (F06-C4 boundary contract) — exported for tests. */
 export function formatDuration(totalSeconds: number): string {
@@ -56,53 +52,6 @@ export function formatDuration(totalSeconds: number): string {
     minutes = 0;
   }
   return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
-}
-
-/** F08: provider normalization — BE rows are per (day, provider, model); the
- * chart stacks three named providers (spec §4.2) and folds the rest into
- * "Other" so an unknown provider can never silently drop out of the chart. */
-export type UsageProviderKey = "Gemini" | "OpenAI" | "Claude" | "Other";
-export function providerKey(provider: string): UsageProviderKey {
-  const p = provider.toLowerCase();
-  if (p.includes("gemini") || p.includes("google")) return "Gemini";
-  if (p.includes("openai") || p.includes("gpt")) return "OpenAI";
-  if (p.includes("claude") || p.includes("anthropic")) return "Claude";
-  return "Other";
-}
-
-/** F08-C6: readable axis/tooltip labels — 12_500 → "12.5K", 10_400_000 → "10.4M". */
-export function formatTokens(n: number): string {
-  if (n >= 1_000_000) {
-    const m = n / 1_000_000;
-    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
-  }
-  if (n >= 1_000) {
-    const k = n / 1_000;
-    return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
-  }
-  return String(n);
-}
-
-export interface UsageBucket {
-  bucket: string;
-  Gemini: number;
-  OpenAI: number;
-  Claude: number;
-  Other: number;
-}
-
-/** F08: group usage rows into stacked provider buckets — one bar per day
- * (`period=day`) or per month (`period=month`, key `YYYY-MM`); each stack
- * segment sums `input_tokens + output_tokens` across that provider's models. */
-export function groupUsageByPeriod(items: UsageItem[], period: "day" | "month"): UsageBucket[] {
-  const byBucket = new Map<string, UsageBucket>();
-  for (const item of items) {
-    const key = period === "month" ? item.date.slice(0, 7) : item.date;
-    const bucket = byBucket.get(key) ?? { bucket: key, Gemini: 0, OpenAI: 0, Claude: 0, Other: 0 };
-    bucket[providerKey(item.provider)] += (item.input_tokens ?? 0) + (item.output_tokens ?? 0);
-    byBucket.set(key, bucket);
-  }
-  return [...byBucket.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
 }
 
 function MetricCard({
@@ -177,7 +126,11 @@ export function OverviewPage(): ReactNode {
 
   // F08: day/month toggle — each period is its own react-query cache entry,
   // so rapid toggling never shows stale data for the wrong tab.
-  const [usagePeriod, setUsagePeriod] = useState<"day" | "month">("day");
+  // Owner request 2026-12-16: ONE shared Ngày/Tuần/Tháng toggle drives BOTH
+  // the AI-usage and quiz charts — Ngày → hourly LINE (rolling 24h),
+  // Tuần → daily BARS (7 days), Tháng → monthly BARS (12 months).
+  const [usagePeriod, setUsagePeriod] = useState<"day" | "week" | "month">("day");
+  const queryClient = useQueryClient();
   const stats = useQuery({
     queryKey: ["web", "reading-stats", rangeFrom, rangeTo],
     queryFn: () => {
@@ -188,23 +141,35 @@ export function OverviewPage(): ReactNode {
   });
   const usage = useQuery({
     queryKey: ["web", "usage", usagePeriod],
+    // Owner feedback 2026-12-16: toggles felt slow because every click
+    // refetched (default staleTime 0). Cache each window for a minute and
+    // keep the previous chart on screen while a new window loads.
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
     queryFn: () => {
-      // F08-C1: BE defaults day→today-only / month→current-month, which gives
-      // a single-bar chart; pass an explicit window so the toggle is
-      // meaningful (day = 30 days, month = 12 months, BE ceiling 366 days).
+      // Ngày → BE `period=hour`: hourly rows for the rolling last 24 hours
+      // (no window — the BE derives it). Tuần/Tháng → daily rows over an
+      // explicit window the FE groups itself (BE ceiling 366 days).
+      if (usagePeriod === "day") return fetchUsage("hour");
       const to = new Date().toISOString().slice(0, 10);
-      const span = usagePeriod === "day" ? 29 : 364;
+      const span = usagePeriod === "week" ? 6 : 364;
       const from = new Date(new Date().getTime() - span * 86_400_000).toISOString().slice(0, 10);
       return fetchUsage(usagePeriod, from, to);
     },
   });
   const quiz = useQuery({
-    queryKey: ["web", "quiz-stats"],
+    queryKey: ["web", "quiz-stats", usagePeriod],
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
     queryFn: () => {
-      // F06-C1: /quiz/stats REQUIRES from & to (BE Query(...) required) —
-      // same 7-UTC-day default as the stats cards.
-      const fallback = defaultRange();
-      return fetchQuizStats(fallback.from, fallback.to);
+      // Same shared window as the usage chart (F06-C1: /quiz/stats REQUIRES
+      // from & to for daily buckets; bucket=hour ignores them and returns
+      // the rolling last 24 hours server-side).
+      if (usagePeriod === "day") return fetchQuizStats(undefined, undefined, "hour");
+      const to = new Date().toISOString().slice(0, 10);
+      const span = usagePeriod === "week" ? 6 : 364;
+      const from = new Date(new Date().getTime() - span * 86_400_000).toISOString().slice(0, 10);
+      return fetchQuizStats(from, to);
     },
   });
   const insights = useQuery({
@@ -229,8 +194,11 @@ export function OverviewPage(): ReactNode {
     mutationFn: clearAllHistory,
     onSuccess: () => {
       setConfirmClear(false);
-      void stats.refetch();
-      void insights.refetch();
+      // Owner bug report 2026-12-16: refetching only stats/insights left the
+      // HistoryPanel list (separate ["web","history",…] query) stale until a
+      // manual reload. Invalidate the whole ["web"] tree instead — same
+      // convention the Privacy Center wipes already follow.
+      void queryClient.invalidateQueries({ queryKey: ["web"] });
       toast({ variant: "success", title: t("web.dashboard.clearHistoryDone") });
     },
     onError: (error: unknown) => {
@@ -259,8 +227,69 @@ export function OverviewPage(): ReactNode {
     }
   }
 
-  const usageChart = useMemo(() => groupUsageByPeriod(usage.data?.items ?? [], usagePeriod), [usage.data, usagePeriod]);
-  const quizChart = quiz.data?.days ?? [];
+  const usageChart = useMemo(
+    () => groupUsageByPeriod(usage.data?.items ?? [], usagePeriod === "day" ? "hour" : usagePeriod),
+    [usage.data, usagePeriod],
+  );
+  // Owner request 2026-12-16: the quiz chart ALWAYS renders its full point
+  // set — 24 hourly (line, 0-filled so the line runs unbroken), 7 daily /
+  // 12 monthly (0-filled bars). Tháng
+  // folds the BE's daily rows with an attempts-weighted average (a plain
+  // mean would let a 1-attempt day shout as loud as a 20-attempt day).
+  const quizChart = useMemo(() => {
+    const days = quiz.data?.days ?? [];
+    const now = new Date();
+    if (usagePeriod === "day") {
+      const byHour = new Map(days.map((d) => [d.date.slice(0, 13), d]));
+      const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
+      for (let i = 23; i >= 0; i--) {
+        const iso = new Date(now.getTime() - i * 3_600_000).toISOString();
+        const hit = byHour.get(iso.slice(0, 13));
+        out.push({
+          date: `${iso.slice(11, 13)}h`,
+          attempts: hit?.attempts ?? 0,
+          // Owner 2026-12-16 follow-up: hours with no submissions count as 0
+          // (NOT `null`) so the line runs unbroken 0→0→0 across the day —
+          // gaps read as "chart broken", a 0 stretch reads as "no activity".
+          // BE `avg_score` is a 0–1 ratio — ×100 to plot on the 0–100 axis.
+          avg_score: hit ? hit.avg_score * 100 : 0,
+        });
+      }
+      return out;
+    }
+    if (usagePeriod === "week") {
+      const byDay = new Map(days.map((d) => [d.date.slice(0, 10), d]));
+      const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
+      for (let i = 6; i >= 0; i--) {
+        const day = new Date(now.getTime() - i * 86_400_000).toISOString().slice(0, 10);
+        const hit = byDay.get(day);
+        // 0–1 ratio → ×100 for the 0–100 axis.
+        out.push({ date: day.slice(5), attempts: hit?.attempts ?? 0, avg_score: hit ? hit.avg_score * 100 : 0 });
+      }
+      return out;
+    }
+    const byMonth = new Map<string, { attempts: number; weighted: number }>();
+    for (const day of days) {
+      const key = day.date.slice(0, 7);
+      const acc = byMonth.get(key) ?? { attempts: 0, weighted: 0 };
+      acc.attempts += day.attempts;
+      acc.weighted += day.avg_score * day.attempts;
+      byMonth.set(key, acc);
+    }
+    const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
+    for (let i = 11; i >= 0; i--) {
+      const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
+        .toISOString()
+        .slice(0, 7);
+      const acc = byMonth.get(month);
+      out.push({
+        date: month,
+        attempts: acc?.attempts ?? 0,
+        avg_score: acc && acc.attempts > 0 ? (acc.weighted / acc.attempts) * 100 : 0,
+      });
+    }
+    return out;
+  }, [quiz.data, usagePeriod]);
   // F06-C5: deterministic order even when two domains tie on visits.
   const topDomains = [...(stats.data?.top_domains ?? [])]
     .sort((a, b) => b.visits - a.visits || a.domain.localeCompare(b.domain))
@@ -312,15 +341,13 @@ export function OverviewPage(): ReactNode {
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-6 py-10">
+    <main className="mx-auto max-w-4xl px-6 pb-10 pt-4">
+      <PortalNav />
       <header className="space-y-3">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("web.dashboard.subtitle")}</p>
         </div>
-        {/* Shared nav row (validation 2026-12-13): identical link set + the
-            portal's logout button. */}
-        <PortalNav />
       </header>
 
       {stats.isError ? (
@@ -402,7 +429,7 @@ export function OverviewPage(): ReactNode {
             />
             <MetricCard
               label={t("web.dashboard.metricQuizScore")}
-              value={`${Math.round(quiz.data?.overall.avg_score ?? 0)}%`}
+              value={`${Math.round((quiz.data?.overall.avg_score ?? 0) * 100)}%`}
               hint={t("web.dashboard.quizAttempts", { count: quiz.data?.overall.total_submitted ?? 0 })}
               error={quiz.isError}
               onRetry={() => void quiz.refetch()}
@@ -412,84 +439,27 @@ export function OverviewPage(): ReactNode {
       </section>
 
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-lg border border-border bg-card p-4" aria-label={t("web.dashboard.usageChartAria")}>
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold text-foreground">
-              {t("web.dashboard.usageTitle", { unit: usagePeriod === "day" ? t("web.dashboard.unitDay") : t("web.dashboard.unitMonth") })}
-            </h2>
-            {/* F08-C1: day/month toggle — spec §4.2. */}
-            <div className="flex gap-1" role="group" aria-label={t("web.dashboard.usageToggleAria")} data-rh-usage-toggle>
-              <Button
-                type="button"
-                size="sm"
-                variant={usagePeriod === "day" ? "secondary" : "ghost"}
-                onClick={() => setUsagePeriod("day")}
-              >
-                {t("web.dashboard.unitDay")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={usagePeriod === "month" ? "secondary" : "ghost"}
-                onClick={() => setUsagePeriod("month")}
-              >
-                {t("web.dashboard.unitMonth")}
-              </Button>
-            </div>
-          </div>
-          {usage.isLoading ? (
-            <Skeleton className="mt-3 h-40" />
-          ) : usageChart.length === 0 ? (
-            <p className="mt-6 text-sm text-muted-foreground" data-rh-usage-empty>
-              {t("web.dashboard.usageEmpty")}
-            </p>
-          ) : (
+        <Suspense
+          fallback={
             <>
-              <div className="mt-3 h-40">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={usageChart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                    <XAxis dataKey="bucket" tick={{ fontSize: 10 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 10 }} tickFormatter={(v: number) => formatTokens(v)} />
-                    <ChartTooltip formatter={(value) => formatTokens(Number(value))} />
-                    {/* F08-C1/C5: stacked per provider; each segment is
-                        input+output tokens across that provider's models. */}
-                    <Bar dataKey="Gemini" stackId="usage" fill="#4285F4" radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="OpenAI" stackId="usage" fill="#10a37f" />
-                    <Bar dataKey="Claude" stackId="usage" fill="#d97757" />
-                    <Bar dataKey="Other" stackId="usage" fill="#8b8b8b" radius={[3, 3, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="rounded-lg border border-border bg-card p-4">
+                <Skeleton className="h-48 w-full" />
               </div>
-              <ul className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground" data-rh-usage-legend>
-                <li><span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: "#4285F4" }} />Gemini</li>
-                <li><span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: "#10a37f" }} />OpenAI</li>
-                <li><span className="mr-1 inline-block h-2 w-2 rounded-sm align-middle" style={{ background: "#d97757" }} />Claude</li>
-              </ul>
+              <div className="rounded-lg border border-border bg-card p-4">
+                <Skeleton className="h-48 w-full" />
+              </div>
             </>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-border bg-card p-4" aria-label={t("web.dashboard.quizChartAria")}>
-          <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.quizChartTitle")}</h2>
-          {quiz.isLoading ? (
-            <Skeleton className="mt-3 h-40" />
-          ) : quizChart.length === 0 ? (
-            <p className="mt-6 text-sm text-muted-foreground">{t("web.dashboard.quizEmpty")}</p>
-          ) : (
-            <div className="mt-3 h-40">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={quizChart}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="date" tick={{ fontSize: 10 }} />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
-                  <ChartTooltip />
-                  <Line type="monotone" dataKey="avg_score" stroke="var(--primary)" dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
+          }
+        >
+          <DashboardCharts
+            usagePeriod={usagePeriod}
+            setUsagePeriod={setUsagePeriod}
+            usageLoading={usage.isLoading}
+            quizLoading={quiz.isLoading}
+            usageChart={usageChart}
+            quizChart={quizChart}
+          />
+        </Suspense>
       </section>
 
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -498,7 +468,7 @@ export function OverviewPage(): ReactNode {
           {stats.isLoading ? (
             <Skeleton className="mt-3 h-32" />
           ) : topDomains.length === 0 ? (
-            <EmptyState title={t("web.dashboard.topDomainsEmpty")} description={t("web.dashboard.topDomainsEmptyHint")} />
+            <EmptyState className="mt-3" title={t("web.dashboard.topDomainsEmpty")} description={t("web.dashboard.topDomainsEmptyHint")} />
           ) : (
             <ul className="mt-3 space-y-2">
               {topDomains.map((domain) => (
@@ -527,15 +497,21 @@ export function OverviewPage(): ReactNode {
           {stats.isLoading ? (
             <Skeleton className="mt-3 h-32" />
           ) : recent.length === 0 ? (
-            <EmptyState title={t("web.dashboard.recentDocsEmpty")} description={t("web.dashboard.recentDocsEmptyHint")} />
+            <EmptyState className="mt-3" title={t("web.dashboard.recentDocsEmpty")} description={t("web.dashboard.recentDocsEmptyHint")} />
           ) : (
             <ul className="mt-3 space-y-2">
               {recent.map((doc) => (
-                <li key={doc.id} className="text-sm">
-                  <a href={doc.page_url} target="_blank" rel="noreferrer" className="truncate font-medium text-foreground underline">
+                <li key={doc.id} className="flex items-baseline gap-2 text-sm">
+                  <a
+                    href={doc.page_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={doc.page_title ?? doc.page_url}
+                    className="min-w-0 flex-1 truncate font-medium text-foreground underline"
+                  >
                     {doc.page_title ?? doc.page_url}
                   </a>
-                  <span className="ml-2 text-muted-foreground">{formatDuration(doc.reading_time_seconds)}</span>
+                  <span className="shrink-0 text-muted-foreground">{formatDuration(doc.reading_time_seconds)}</span>
                 </li>
               ))}
             </ul>
@@ -574,10 +550,11 @@ export function OverviewPage(): ReactNode {
             <Skeleton className="mt-3 h-32" />
           ) : insightRows.length === 0 ? (
             insightCandidates.length === 0 ? (
-              <EmptyState title={t("web.dashboard.insightsEmpty")} description={t("web.dashboard.insightsEmptyHint")} />
+              <EmptyState className="mt-3" title={t("web.dashboard.insightsEmpty")} description={t("web.dashboard.insightsEmptyHint")} />
             ) : (
               // F09-C3: every BE row was filtered out (insufficient data).
               <EmptyState
+                className="mt-3"
                 title={t("web.dashboard.insightsInsufficient")}
                 description={t("web.dashboard.insightsInsufficientHint")}
               />

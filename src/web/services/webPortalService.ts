@@ -30,6 +30,7 @@ import type {
   HistoryPage,
   QuizStats,
   ReadingStats,
+  UsagePeriod,
   UsageResponse,
 } from "@/shared/types/analytics";
 import type { HighlightColor, HighlightItem } from "@/shared/types/highlights";
@@ -122,12 +123,12 @@ export async function downloadGdprExport(): Promise<void> {
 // Analytics (§4.2 — explicit metric→endpoint sources)
 // ---------------------------------------------------------------------------
 
-/** F08-C1: BE defaults `period=day` to TODAY ONLY and `period=month` to the
- * current month — a 1-bar chart makes the day/month toggle pointless. The
- * dashboard passes an explicit window instead: day = last 30 days, month =
- * last 12 months (BE ceiling 366 days, enforced server-side). */
+/** F08-C1 + owner request 2026-12-16: `day`/`week`/`month` pass an explicit
+ * window (day = per-day rows the FE groups; week = 7 days; month = 12
+ * months, BE ceiling 366 days). `hour` takes no window — the BE returns
+ * hourly rows for the rolling last 24 hours. */
 export async function fetchUsage(
-  period: "day" | "month",
+  period: UsagePeriod,
   from?: string,
   to?: string,
 ): Promise<UsageResponse> {
@@ -142,8 +143,12 @@ export async function fetchDomainInsights(from?: string, to?: string): Promise<{
   return api<{ items: DomainInsight[] }>("/users/me/reading-insights", { ...bearer(), query: { from, to } });
 }
 
-export async function fetchQuizStats(from?: string, to?: string): Promise<QuizStats> {
-  return api<QuizStats>("/quiz/stats", { ...bearer(), query: { from, to } });
+export async function fetchQuizStats(
+  from?: string,
+  to?: string,
+  bucket: "day" | "hour" = "day",
+): Promise<QuizStats> {
+  return api<QuizStats>("/quiz/stats", { ...bearer(), query: { from, to, bucket } });
 }
 
 // ---------------------------------------------------------------------------

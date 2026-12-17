@@ -384,7 +384,7 @@ function AccuracyChart({
           <div className="mt-3 h-40">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={days}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
                 <XAxis dataKey="date" tick={{ fontSize: 10 }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
                 <ChartTooltip formatter={(value) => `${value}%`} />
@@ -392,7 +392,7 @@ function AccuracyChart({
                   type="monotone"
                   dataKey="accuracy"
                   name={t("web.quiz.accuracySeries")}
-                  stroke="var(--primary)"
+                  className="stroke-primary"
                   dot={false}
                 />
               </LineChart>

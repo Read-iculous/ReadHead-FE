@@ -370,6 +370,7 @@
       "usageChartAria": "AI usage chart",
       "usageTitle": "AI usage — tokens per {{unit}}",
       "unitDay": "day",
+      "unitWeek": "week",
       "unitMonth": "month",
       "usageToggleAria": "AI usage chart period",
       "usageEmpty": "No AI usage data yet.",
