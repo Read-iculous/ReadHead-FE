@@ -15,6 +15,7 @@
  */
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { PortalNav } from "@/web/pages/PortalNav";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
@@ -156,7 +157,7 @@ export function SettingsPage(): ReactNode {
   // Hydration gate — skeleton until the settings resolve (never flash defaults).
   if (settingsQuery.isLoading) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4 p-6">
+      <div className="mx-auto max-w-4xl space-y-4 p-6">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-48 w-full" />
         <Skeleton className="h-72 w-full" />
@@ -167,7 +168,7 @@ export function SettingsPage(): ReactNode {
 
   if (settingsQuery.isError || !settingsQuery.data) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
+      <div className="mx-auto max-w-4xl p-6">
         <ErrorBanner
           title={t("web.settings.loadError")}
           description={t("web.settings.loadErrorHint")}
@@ -181,12 +182,15 @@ export function SettingsPage(): ReactNode {
   const profile = settings.accessibility_profile;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6" data-rh-settings>
-      <header>
-        <h1 className="text-2xl font-bold">{t("web.settings.pageHeading")}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t("web.settings.pageSubtitle")}
-        </p>
+    <div className="mx-auto max-w-4xl space-y-6 px-6 pb-6 pt-4" data-rh-settings>
+      <PortalNav />
+      <header className="space-y-3">
+        <div>
+          <h1 className="text-2xl font-bold">{t("web.settings.pageHeading")}</h1>
+          <p className="text-sm text-muted-foreground">
+            {t("web.settings.pageSubtitle")}
+          </p>
+        </div>
       </header>
 
       <ByokSection />

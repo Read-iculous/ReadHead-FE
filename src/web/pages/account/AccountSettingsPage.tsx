@@ -11,6 +11,7 @@
  */
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { PortalNav } from "@/web/pages/PortalNav";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Badge } from "@/shared/components/ui/badge";
@@ -205,6 +206,23 @@ export function AccountSettingsPage(): ReactNode {
   // confirm form stays open with its state intact.
   const [deleteFieldError, setDeleteFieldError] = useState<string | null>(null);
 
+  // --- sign out (owner 2026-12-16: logout lives HERE, at the bottom of the
+  // Account page — removed from the shared PortalNav navbar) ---
+  const [pending, setPending] = useState(false);
+  const logout = useWebAuthStore((state) => state.logout);
+  async function onLogout(): Promise<void> {
+    setPending(true);
+    try {
+      // Revokes the server session (the extension shares this session id, so
+      // its refresh dies too) and purges the local tokens; RequireAuth takes
+      // over. /login is committed explicitly to avoid a protected-page flash.
+      await logout();
+    } finally {
+      setPending(false);
+      navigate("/login");
+    }
+  }
+
   const removeAccount = useMutation({
     mutationFn: () => deleteAccount(isPasswordAccount(user) ? deletePassword : null),
     onSuccess: () => {
@@ -329,29 +347,32 @@ export function AccountSettingsPage(): ReactNode {
   if (!user) return null; // RequireAuth guarantees a user
 
   return (
-    <main className="mx-auto max-w-2xl px-6 py-10">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">Tài khoản</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {/* F01-C2: response-only avatar — display only, there is NO upload
-              surface anywhere on the page (BE has no upload API). */}
-          {user.avatar_url ? (
-            <img
-              src={user.avatar_url}
-              alt={`Avatar của ${user.email}`}
-              className="h-10 w-10 rounded-full border border-border object-cover"
-              data-rh-avatar
-            />
-          ) : null}
-          {user.is_verified ? (
-            <Badge variant="default">Đã xác thực</Badge>
-          ) : (
-            <Badge variant="destructive">Chưa xác thực</Badge>
-          )}
-          {user.role === "admin" ? <Badge variant="secondary">Admin</Badge> : null}
+    <main className="mx-auto max-w-4xl px-6 pb-10 pt-4">
+      <PortalNav />
+      <header className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-foreground">Tài khoản</h1>
+            <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            {/* F01-C2: response-only avatar — display only, there is NO upload
+                surface anywhere on the page (BE has no upload API). */}
+            {user.avatar_url ? (
+              <img
+                src={user.avatar_url}
+                alt={`Avatar của ${user.email}`}
+                className="h-10 w-10 rounded-full border border-border object-cover"
+                data-rh-avatar
+              />
+            ) : null}
+            {user.is_verified ? (
+              <Badge variant="default">Đã xác thực</Badge>
+            ) : (
+              <Badge variant="destructive">Chưa xác thực</Badge>
+            )}
+            {user.role === "admin" ? <Badge variant="secondary">Admin</Badge> : null}
+          </div>
         </div>
       </header>
 
@@ -606,11 +627,20 @@ export function AccountSettingsPage(): ReactNode {
         )}
       </section>
 
-      <p className="mt-8 text-sm">
-        <Link to="/dashboard" className="text-primary underline">
-          ← Dashboard
-        </Link>
-      </p>
+      <section
+        className="mt-6 rounded-lg border border-border bg-card p-4"
+        aria-label="Phiên đăng nhập"
+        data-rh-logout=""
+      >
+        <h2 className="text-sm font-semibold text-foreground">Phiên đăng nhập</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Đăng xuất khỏi web portal. Phiên của extension dùng chung id phiên này nên cũng sẽ kết
+          thúc.
+        </p>
+        <Button variant="outline" className="mt-3" disabled={pending} onClick={() => void onLogout()}>
+          {pending ? "Đang đăng xuất…" : "Đăng xuất"}
+        </Button>
+      </section>
     </main>
   );
 }

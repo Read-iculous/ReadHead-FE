@@ -95,13 +95,13 @@ export function QuizPage(): ReactNode {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6" data-rh-quiz>
+    <div className="mx-auto max-w-4xl space-y-4 p-6" data-rh-quiz>
+      <PortalNav />
       <header className="space-y-3">
         <div>
           <h1 className="text-2xl font-bold">{t("web.quiz.title")}</h1>
           <p className="text-sm text-muted-foreground">{t("web.quiz.subtitle")}</p>
         </div>
-        <PortalNav />
       </header>
 
       <AccuracyChart stats={stats} />
