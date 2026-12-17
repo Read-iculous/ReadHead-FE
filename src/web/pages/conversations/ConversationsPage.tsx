@@ -125,7 +125,8 @@ export function ConversationsPage(): ReactNode {
   const total = list.data?.total ?? 0;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 p-6" data-rh-conversations>
+    <div className="mx-auto max-w-4xl space-y-4 p-6" data-rh-conversations>
+      <PortalNav />
       <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -140,7 +141,6 @@ export function ConversationsPage(): ReactNode {
             {t("web.conversations.wipeButton")}
           </Button>
         </div>
-        <PortalNav />
       </header>
 
       <form className="flex gap-2" onSubmit={submitSearch}>

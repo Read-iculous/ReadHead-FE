@@ -10,8 +10,8 @@
  * (F02-C3). Deletion asks a one-step confirm (F02-C4).
  */
 import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { PortalNav } from "@/web/pages/PortalNav";
 import {
   useMutation,
   useQuery,
@@ -253,17 +253,15 @@ export function HighlightsPage(): ReactNode {
   const totalPages = list.data?.total_pages ?? 1;
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-10">
-      <header className="flex items-center justify-between">
+    <main className="mx-auto max-w-4xl px-6 pb-10 pt-4">
+      <PortalNav />
+      <header className="space-y-3">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">{t("web.highlights.heading")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {list.data ? t("web.highlights.count", { count: list.data.total }) : t("web.highlights.loading")}
           </p>
         </div>
-        <Link to="/dashboard" className="text-sm text-primary underline">
-          {t("web.highlights.backToDashboard")}
-        </Link>
       </header>
 
       <form

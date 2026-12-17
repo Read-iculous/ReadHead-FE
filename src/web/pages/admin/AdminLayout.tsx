@@ -15,7 +15,7 @@ const SECTIONS = [
 
 export function AdminLayout(): JSX.Element {
   return (
-    <main className="mx-auto max-w-5xl px-6 py-10">
+    <main className="mx-auto max-w-4xl px-6 py-10">
       <header>
         <h1 className="text-2xl font-semibold text-foreground">Quản trị hệ thống</h1>
         <nav aria-label="Điều hướng quản trị" className="mt-4 flex gap-4 text-sm">

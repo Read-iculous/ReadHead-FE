@@ -10,6 +10,7 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { PortalNav } from "@/web/pages/PortalNav";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
@@ -106,7 +107,7 @@ export function PreferencesPage(): ReactNode {
 
   if (settingsQuery.isLoading) {
     return (
-      <div className="mx-auto max-w-2xl space-y-4 p-6">
+      <div className="mx-auto max-w-4xl space-y-4 p-6">
         <Skeleton className="h-8 w-56" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-40 w-full" />
@@ -115,10 +116,13 @@ export function PreferencesPage(): ReactNode {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-6" data-rh-preferences>
-      <header>
-        <h1 className="text-2xl font-bold">{t("web.preferences.title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("web.preferences.subtitle")}</p>
+    <div className="mx-auto max-w-4xl space-y-6 px-6 pb-6 pt-4" data-rh-preferences>
+      <PortalNav />
+      <header className="space-y-3">
+        <div>
+          <h1 className="text-2xl font-bold">{t("web.preferences.title")}</h1>
+          <p className="text-sm text-muted-foreground">{t("web.preferences.subtitle")}</p>
+        </div>
       </header>
 
       <section className="rounded-md border p-4" aria-label="Theme">
