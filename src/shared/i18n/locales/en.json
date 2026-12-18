@@ -42,7 +42,8 @@
       "noKey": "No active API key for this provider.",
       "keyInvalid": "Invalid API key — check it in Settings.",
       "quota": "The API key's quota has been exceeded.",
-      "tabMismatch": "This conversation belongs to another page — try again on this page."
+      "tabMismatch": "This conversation belongs to another page — try again on this page.",
+      "rateLimited": "You are sending too fast — wait a moment, then try again."
     },
     "updateBanner": {
       "text": "ReadHead was updated — reload this page.",

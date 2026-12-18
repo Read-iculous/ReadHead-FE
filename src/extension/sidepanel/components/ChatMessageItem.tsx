@@ -10,7 +10,7 @@
  * badge + Retry; PERSISTENCE_FAILED → "Not saved" + Copy. Partial text is
  * NEVER discarded on any error path.
  */
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Check, Clock, Copy, Eye, PauseCircle, RefreshCw, ShieldOff } from "lucide-react";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { portalUrl } from "@/shared/services/config";
@@ -31,12 +31,53 @@ function openPortalSettings(): void {
   window.open(portalUrl("/settings"), "_blank", "noopener");
 }
 
+/** Whole seconds left until `retryAt` (epoch ms); 0 once it has passed. */
+function secondsUntil(retryAt: number | null | undefined, now: number): number {
+  return retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
+}
+
+/**
+ * 429 RATE_LIMIT_EXCEEDED — count down the server's Retry-After and keep
+ * Retry disabled until it reaches zero, so a click never re-trips the limit.
+ */
+function RateLimitRow({ retryAt, retry }: { retryAt: number | null | undefined; retry: (() => void) | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  const remaining = secondsUntil(retryAt, now);
+  useEffect(() => {
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [remaining, now]);
+
+  return (
+    <ErrorBanner
+      title="Bạn đang gửi quá nhanh — hệ thống tạm giới hạn yêu cầu."
+      description={remaining > 0 ? `Thử lại sau ${remaining} giây.` : "Bạn có thể thử lại."}
+    >
+      {retry && (
+        <button
+          type="button"
+          data-rh-rate-limit-retry=""
+          onClick={retry}
+          disabled={remaining > 0}
+          className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[11px] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <RefreshCw size={11} aria-hidden />
+          {remaining > 0 ? `Thử lại (${remaining}s)` : "Thử lại"}
+        </button>
+      )}
+    </ErrorBanner>
+  );
+}
+
 /** Error banner row per ERROR_POLICY — text kept, action varies. */
 function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: (() => void) | null }) {
   const policy: ErrorPolicyKind | null = turn.error ? errorPolicyFor(turn.error.code) : null;
   if (!turn.error || !policy) return null;
 
   switch (policy) {
+    case "rate-limit":
+      return <RateLimitRow retryAt={turn.error.retryAt} retry={retry} />;
     case "key-invalid":
       return (
         <ErrorBanner title={`API key không hợp lệ cho ${turn.provider ?? "provider hiện tại"}.`}>

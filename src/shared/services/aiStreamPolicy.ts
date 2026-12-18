@@ -71,6 +71,7 @@ export type ErrorPolicyKind =
   | "busy" // 409 CONVERSATION_BUSY modal
   | "session-purge" // USER_SUSPENDED / UNAUTHORIZED
   | "tab-mismatch" // TAB_CONTEXT_MISMATCH — thread belongs to another page
+  | "rate-limit" // 429 RATE_LIMIT_EXCEEDED — countdown (Retry-After), then manual Retry
   | "catch-all"; // unmapped → generic ErrorBanner + raw code
 
 export const ERROR_POLICY: Record<string, ErrorPolicyKind> = {
@@ -84,6 +85,7 @@ export const ERROR_POLICY: Record<string, ErrorPolicyKind> = {
   USER_SUSPENDED: "session-purge",
   UNAUTHORIZED: "session-purge",
   TAB_CONTEXT_MISMATCH: "tab-mismatch",
+  RATE_LIMIT_EXCEEDED: "rate-limit",
 };
 
 export function errorPolicyFor(code: string): ErrorPolicyKind {

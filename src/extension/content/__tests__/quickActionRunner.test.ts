@@ -555,6 +555,13 @@ describe("quick-action error paths", () => {
     expect(toastErrorFor("SOMETHING", null).errorDetail).toBe("SOMETHING");
   });
 
+  it("B6: toastErrorFor explains a rate limit instead of the raw backend text", () => {
+    const mapped = toastErrorFor("RATE_LIMIT_EXCEEDED", "Too many requests");
+    expect(mapped.errorDetail).not.toMatch(/Too many requests/);
+    expect(mapped.errorDetail).toMatch(/quá nhanh|too fast/);
+    expect(mapped.errorAction).toBeNull();
+  });
+
   it("L1: the session is resolved for THIS page of the tab", async () => {
     const { deps } = makeDeps();
     const run = createQuickActionRunner(deps);

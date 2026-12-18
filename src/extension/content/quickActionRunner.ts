@@ -123,6 +123,13 @@ export function toastErrorFor(
         }),
         errorAction: null,
       };
+    case "rate-limit":
+      return {
+        errorDetail: translate("extension.toast.rateLimited", {
+          defaultValue: "Bạn đang gửi quá nhanh — hãy đợi một lát rồi thử lại.",
+        }),
+        errorAction: null,
+      };
     default:
       return {
         errorDetail:

@@ -42,7 +42,8 @@
       "noKey": "Chưa có API key đang bật cho provider này.",
       "keyInvalid": "API key không hợp lệ — kiểm tra lại trong Cài đặt.",
       "quota": "Đã vượt hạn mức của API key.",
-      "tabMismatch": "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này."
+      "tabMismatch": "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này.",
+      "rateLimited": "Bạn đang gửi quá nhanh — hãy đợi một lát rồi thử lại."
     },
     "updateBanner": {
       "text": "ReadHead đã được cập nhật — hãy tải lại trang này.",

@@ -19,7 +19,7 @@ import {
   buildStreamPayload,
   errorPolicyFor,
 } from "@/shared/services/aiStreamPolicy";
-import type { Citation, StreamEvent } from "@/shared/types/ai";
+import type { Citation, StreamErrorData, StreamEvent } from "@/shared/types/ai";
 import {
   ApiError,
   SESSION_END_CODES,
@@ -337,7 +337,7 @@ function handleStreamEvent(
 function handleStreamError(
   sessionId: string,
   turnId: string,
-  error: { code: string; detail: string },
+  error: StreamErrorData,
   params: RunTurnParams,
 ): void {
   const chat = useChatStore.getState();
@@ -429,7 +429,11 @@ function handleStreamFailure(
     handleStreamError(
       sessionId,
       turnId,
-      error.body ?? { code: `HTTP_${error.status}`, detail: error.message },
+      {
+        ...(error.body ?? { code: `HTTP_${error.status}`, detail: error.message }),
+        // 429: the handshake's Retry-After header drives the turn's countdown.
+        ...(error.retryAfter !== undefined ? { retry_after: error.retryAfter } : {}),
+      },
       params,
     );
     if (SESSION_END_CODES.has(error.body?.code ?? "")) {

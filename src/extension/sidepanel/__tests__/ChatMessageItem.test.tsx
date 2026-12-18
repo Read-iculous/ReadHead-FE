@@ -9,7 +9,7 @@ import {
   ChatMessageItem,
 } from "@/extension/sidepanel/components/ChatMessageItem";
 import { useChatStore, type ChatTurn } from "@/shared/stores/useChatStore";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/extension/sidepanel/streamRunner", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -251,5 +251,79 @@ describe("ChatMessageItem — Retry targets the right question (L9)", () => {
     render(<ChatMessageItem turn={answer} sessionId="session-1" tabId={7} retryParams={RETRY_PARAMS} />);
     expect(screen.getByText(/Upstream lỗi/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Thử lại/ })).toBeNull();
+  });
+});
+
+describe("ChatMessageItem — rate limit countdown (B6)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("counts down Retry-After and keeps Retry disabled until it ends", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T10:00:00Z"));
+    const { retryTurn } = await import("@/extension/sidepanel/streamRunner");
+    vi.mocked(retryTurn).mockClear();
+    const answer = baseTurn({
+      id: "a-1",
+      error: {
+        code: "RATE_LIMIT_EXCEEDED",
+        detail: "Too many requests",
+        retryAt: Date.now() + 3000,
+      },
+    });
+    seedConversation([userTurn("q-1", "câu hỏi"), answer]);
+    render(<ChatMessageItem turn={answer} sessionId="session-1" tabId={7} retryParams={RETRY_PARAMS} />);
+
+    expect(screen.getByText(/gửi quá nhanh/)).toBeTruthy();
+    expect(screen.getByText("Thử lại sau 3 giây.")).toBeTruthy();
+    expect(screen.queryByText(/Too many requests/)).toBeNull(); // no raw backend text
+    const button = screen.getByRole("button", { name: /Thử lại/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(retryTurn).not.toHaveBeenCalled();
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+    }
+    expect(screen.getByText("Bạn có thể thử lại.")).toBeTruthy();
+    const ready = screen.getByRole("button", { name: /Thử lại/ }) as HTMLButtonElement;
+    expect(ready.disabled).toBe(false);
+    fireEvent.click(ready);
+    expect(retryTurn).toHaveBeenCalledWith(
+      RETRY_PARAMS,
+      expect.objectContaining({ id: "q-1", text: "câu hỏi" }),
+    );
+  });
+
+  it("without Retry-After it explains the limit and allows Retry", () => {
+    const answer = baseTurn({
+      id: "a-1",
+      error: { code: "RATE_LIMIT_EXCEEDED", detail: "Too many requests", retryAt: null },
+    });
+    seedConversation([userTurn("q-1", "câu hỏi"), answer]);
+    render(<ChatMessageItem turn={answer} sessionId="session-1" tabId={7} retryParams={RETRY_PARAMS} />);
+    expect(screen.getByText(/gửi quá nhanh/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Thử lại/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("useChatStore.failTurn — retryAt (B6)", () => {
+  it("turns retry_after seconds into an absolute retryAt", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-18T10:00:00Z"));
+    seedConversation([baseTurn({ id: "a-1", streaming: true })]);
+    useChatStore.getState().failTurn("session-1", "a-1", {
+      code: "RATE_LIMIT_EXCEEDED",
+      detail: "Too many requests",
+      retry_after: 12,
+    });
+    const turn = useChatStore.getState().conversations["session-1"].turns[0];
+    expect(turn.error?.retryAt).toBe(Date.now() + 12_000);
+    useChatStore.getState().failTurn("session-1", "a-1", { code: "UPSTREAM_AI_ERROR", detail: "x" });
+    expect(useChatStore.getState().conversations["session-1"].turns[0].error?.retryAt).toBeNull();
+    vi.useRealTimers();
   });
 });
