@@ -29,7 +29,6 @@ function settingsRecord(partial: Partial<Settings> = {}): Settings {
     proactive_sensitivity: "medium",
     data_protection_mode: true,
     privacy_mode_enabled: false,
-    personalization_consent: false,
     persona: "general",
     dwell_tracking_enabled: true,
     auto_quiz_enabled: false,
