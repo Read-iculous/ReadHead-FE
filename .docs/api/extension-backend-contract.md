@@ -148,14 +148,26 @@ interface Settings {
   proactive_sensitivity: "low" | "medium" | "high";
   data_protection_mode: boolean;
   privacy_mode_enabled: boolean;
-  personalization_consent: boolean;
   persona: "general" | "student" | "researcher" | "accessibility" | "language_learner"; // BE-35, default "general"
   dwell_tracking_enabled: boolean;  // BE-35, default true
   gaze_assist_enabled: boolean;     // BE-35, default false — placeholder cho gaze-adaptive (chưa implement client)
+  // BE-38 (Live): on-demand page re-render (pretext Reader overlay, ADR-024).
+  // `rerender_enabled` gates the on-page Re-render button (KHÔNG auto-apply);
+  // `rerender_config` là toàn bộ tham số @chenglou/pretext, exposed verbatim
+  // (owner decision 18/12 — KHÔNG map lên accessibility_profile). Optional
+  // để hydrate sạch record từ BE < BE-38.
+  rerender_enabled?: boolean;       // default false
+  rerender_config?: RerenderConfig; // default: OpenDyslexic, 16px, ls 0, lh 1.5, bionic 0.4, 640px, normal
   blacklisted_domains: string[];
   version: number;
   updated_at: ISODateTime;
 }
+// BE-38 `RerenderConfig`:
+//   font_family: "OpenDyslexic" | "system_sans" | "system_serif" (default "OpenDyslexic")
+//   font_size: 12..28 px (16) · letter_spacing: -0.5..4 px (0) · line_height: multiplier (1.5; preset 1.5/1.75/2.0)
+//   bionic: boolean (true) · bionic_ratio: 0.1..0.6 (0.4) · column_width: 320..800 px (640)
+//   word_break: "normal" | "keep-all" ("normal") — whiteSpace pin trong code; RTL paragraph bị skip.
+// (personalization_consent ĐÃ BỊ XÓA — migration 0019_drop_consent, owner decision 18/12.)
 type SettingsPatch = { version: number } & Partial<Omit<Settings, "id" | "version" | "updated_at" | "default_provider">> & {
   default_provider?: Provider;
 };
