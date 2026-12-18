@@ -193,6 +193,22 @@ export function formatDateTime(
   return new Intl.DateTimeFormat(intlLocale(), options).format(date);
 }
 
+/**
+ * "now" / "5 minutes ago" / "3 hours ago" in the active UI language; older
+ * than a day falls back to a short numeric date. Empty string for bad input.
+ */
+export function formatRelativeTime(value: Date | number | string, now: number = Date.now()): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const rtf = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto" });
+  const minutes = Math.round((now - date.getTime()) / 60_000);
+  if (minutes < 1) return rtf.format(0, "second");
+  if (minutes < 60) return rtf.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return rtf.format(-hours, "hour");
+  return formatDateTime(date, { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
 export function formatNumber(
   value: number,
   options: Intl.NumberFormatOptions = {},

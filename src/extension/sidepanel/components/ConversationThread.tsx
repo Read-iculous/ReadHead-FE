@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { ApiError } from "@/shared/services/apiClient";
 import { fetchMessagePage, type HistoryMessage } from "@/shared/services/conversationHistoryService";
+import { formatDateTime } from "@/shared/i18n";
 
 const PAGE_SIZE = 50;
 
@@ -20,7 +21,7 @@ export function formatMessageTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+    : formatDateTime(date, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
 }
 
 export function ConversationThread(props: {

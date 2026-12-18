@@ -22,7 +22,7 @@ import {
   type TabView,
 } from "@/extension/sidepanel/tabIsolation";
 import { HeaderBar } from "@/extension/sidepanel/components/HeaderBar";
-import { translate } from "@/shared/i18n";
+import { formatDateTime, translate } from "@/shared/i18n";
 import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
 import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import {
@@ -828,7 +828,7 @@ export function SidePanelApp() {
               >
                 {draftRecovery.cleared
                   ? "Bản nháp cũ trên trang này đã hết hạn (30 ngày) và được dọn."
-                  : `Đã khôi phục bản nháp chưa gửi · lưu ${new Date(draftRecovery.savedAt).toLocaleString("vi-VN")}`}
+                  : `Đã khôi phục bản nháp chưa gửi · lưu ${formatDateTime(draftRecovery.savedAt)}`}
               </div>
             )}
             <ChatTimeline

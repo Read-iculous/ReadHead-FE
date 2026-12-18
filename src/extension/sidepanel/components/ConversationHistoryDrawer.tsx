@@ -21,19 +21,12 @@ import {
 } from "@/shared/services/conversationHistoryService";
 import { BulkWipeDialog } from "./BulkWipeDialog";
 import { isImeComposing } from "@/shared/utils/keyboard";
+import { formatRelativeTime } from "@/shared/i18n";
 
 const PAGE_SIZE = 20;
 
 export function formatRelativeDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const diffMs = Date.now() - date.getTime();
-  const minutes = Math.round(diffMs / 60_000);
-  if (minutes < 1) return "Vừa xong";
-  if (minutes < 60) return `${minutes} phút trước`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} giờ trước`;
-  return date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return formatRelativeTime(iso);
 }
 
 interface EditState {

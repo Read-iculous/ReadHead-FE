@@ -20,6 +20,7 @@ import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { fetchAdminFeedback } from "@/web/services/adminService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { maskComment } from "@/web/lib/piiMasking";
+import { formatDateTime } from "@/shared/i18n";
 import type { AIFeedbackReason } from "@/shared/types/feedback";
 
 /** Canonical reason enum (stray values fall back to `other`). */
@@ -140,7 +141,7 @@ export function FeedbackReviewPage(): ReactNode {
                   )}
                   {row.report_reason ? <Badge variant="outline">{t(reasonKey(reason))}</Badge> : null}
                   <time dateTime={row.created_at} className="ml-auto text-xs text-muted-foreground">
-                    {new Date(row.created_at).toLocaleString()}
+                    {formatDateTime(row.created_at)}
                   </time>
                 </div>
                 {row.comment ? (

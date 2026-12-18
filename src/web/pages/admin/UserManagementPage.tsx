@@ -36,6 +36,7 @@ import {
 } from "@/web/services/adminService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
+import { formatDateTime } from "@/shared/i18n";
 import type { AdminUserStatus, AdminUserView } from "@/web/types/admin";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -235,7 +236,7 @@ export function UserManagementPage(): ReactNode {
                     <td className="max-w-56 truncate px-3 py-2 font-medium text-foreground">{row.email}</td>
                     <td className="px-3 py-2">{row.full_name ?? "—"}</td>
                     <td className="px-3 py-2">{row.role}</td>
-                    <td className="px-3 py-2">{new Date(row.created_at).toLocaleDateString()}</td>
+                    <td className="px-3 py-2">{formatDateTime(row.created_at, { dateStyle: "medium" })}</td>
                     <td className="px-3 py-2">
                       <Badge variant={STATUS_BADGE[row.status].variant}>{t(STATUS_BADGE[row.status].labelKey)}</Badge>
                     </td>

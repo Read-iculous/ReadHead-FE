@@ -18,6 +18,7 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { fetchAdminTelemetry } from "@/web/services/adminService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
+import { formatNumber } from "@/shared/i18n";
 import type { TelemetryTimeframe } from "@/web/types/admin";
 
 const TIMEFRAMES: readonly TelemetryTimeframe[] = ["24h", "7d", "30d"];
@@ -89,7 +90,7 @@ export function TelemetryDashboard(): ReactNode {
       ) : telemetry ? (
         <div className={degraded ? "mt-6 space-y-6 opacity-60" : "mt-6 space-y-6"}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <MetricCard label="Tổng requests AI" value={telemetry.total_requests.toLocaleString()} />
+            <MetricCard label="Tổng requests AI" value={formatNumber(telemetry.total_requests)} />
             <MetricCard label="Tỷ lệ lỗi" value={`${(telemetry.error_rate * 100).toFixed(1)}%`} />
             <MetricCard label="Độ trễ trung bình" value={`${Math.round(telemetry.avg_latency_ms)} ms`} />
           </div>
