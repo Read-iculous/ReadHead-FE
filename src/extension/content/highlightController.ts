@@ -37,6 +37,7 @@ import {
 } from "./HighlightManager";
 import { clearAllAnchors, loadAnchors, pruneAnchors, saveAnchor } from "./highlightAnchorStore";
 import { mountContentToast } from "./contentToast";
+import { translate } from "@/shared/i18n";
 import { mountHighlightPopover } from "./HighlightPopover";
 
 export interface HighlightFeatureHandle {
@@ -146,11 +147,11 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       // Explicit user action that must be server-confirmed (ADR-07) — the
       // creation is NEVER queued; no phantom highlight is left behind.
-      toast.show("Chưa thể tạo highlight khi ngoại tuyến.", "error");
+      toast.show(translate("extension.highlight.offlineCreate"), "error");
       return;
     }
     if (pageTotal >= MAX_HIGHLIGHTS_PER_PAGE) {
-      toast.show(`Đã đạt giới hạn ${MAX_HIGHLIGHTS_PER_PAGE} highlight mỗi trang.`, "error");
+      toast.show(translate("extension.highlight.limitPerPage", { max: MAX_HIGHLIGHTS_PER_PAGE }), "error");
       return;
     }
     try {
@@ -178,7 +179,7 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
         return;
       }
       console.warn("[ReadHead] highlight create failed", error);
-      toast.show("Không thể lưu highlight.", "error");
+      toast.show(translate("extension.highlight.saveFailed"), "error");
     }
   }
 
@@ -260,7 +261,7 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
         if (openId === id) popover.updateItem(updated);
       } else {
         // Queued offline (outbox) — optimistic state stands until the flush.
-        toast.show("Đã lưu — sẽ đồng bộ khi có mạng.", "info");
+        toast.show(translate("extension.highlight.savedOffline"), "info");
       }
     } catch (error) {
       if (isHighlightGone(error)) {
@@ -271,11 +272,11 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
           openId = null;
           popover.hide();
         }
-        toast.show("Highlight đã bị xóa trên thiết bị khác.", "info");
+        toast.show(translate("extension.highlight.deletedElsewhere"), "info");
         return;
       }
       console.warn("[ReadHead] highlight edit failed", error);
-      toast.show("Không thể lưu thay đổi highlight.", "error");
+      toast.show(translate("extension.highlight.updateFailed"), "error");
     }
   }
 
@@ -301,7 +302,7 @@ export function initHighlightFeature(shadow: ShadowRoot): HighlightFeatureHandle
     } catch (error) {
       if (isHighlightGone(error)) return; // already gone — nothing to report
       console.warn("[ReadHead] highlight delete failed", error);
-      toast.show("Không thể xóa highlight trên máy chủ.", "error");
+      toast.show(translate("extension.highlight.deleteFailed"), "error");
     }
   }
 

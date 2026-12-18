@@ -8,7 +8,7 @@ import { useDocsLang } from "./DocsLayout";
 export function DocsIndexPage(): ReactNode {
   const lang = useDocsLang();
   return (
-    <section aria-label="Danh sách tài liệu">
+    <section aria-label={t({ vi: "Danh sách tài liệu", en: "Documentation list" }, lang)}>
       <h1 className="text-2xl font-semibold text-foreground">
         {t({ vi: "Trung tâm trợ giúp", en: "Help Center" }, lang)}
       </h1>

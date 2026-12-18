@@ -26,6 +26,7 @@ import { countWords, MIN_QUIZ_WORDS } from "@/shared/types/quiz";
 import { useQuizStore } from "@/shared/stores/useQuizStore";
 import { useChatStore } from "@/shared/stores/useChatStore";
 import type { QuizDetail } from "@/shared/types/quiz";
+import { useTranslation } from "@/shared/i18n";
 
 export function QuizCard(props: {
   tabId: number;
@@ -40,6 +41,7 @@ export function QuizCard(props: {
   onClose: () => void;
 }) {
   const { tabId, readingSessionId, pageUrl, pageTitle, pageText, generateToken, onClose } = props;
+  const { t } = useTranslation();
 
   // Primitive/stable selectors only (zustand v5 identity discipline).
   const status = useQuizStore((state) => state.status);
@@ -121,17 +123,17 @@ export function QuizCard(props: {
     <section
       data-rh-quiz-card=""
       data-status={status}
-      aria-label="Bài kiểm tra độ hiểu bài"
+      aria-label={t("sidepanel.quiz.cardLabel")}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto border-b border-border bg-card p-3"
     >
       {/* Header row: title + close */}
       <div className="mb-2 flex items-center gap-2">
         <BookOpenCheck size={14} aria-hidden className="text-primary" />
-        <h2 className="flex-1 text-[13px] font-semibold text-foreground">Kiểm tra độ hiểu bài</h2>
+        <h2 className="flex-1 text-[13px] font-semibold text-foreground">{t("sidepanel.quiz.cardTitle")}</h2>
         <button
           type="button"
-          aria-label="Đóng bài kiểm tra"
-          title="Đóng bài kiểm tra"
+          aria-label={t("sidepanel.quiz.close")}
+          title={t("sidepanel.quiz.close")}
           onClick={onClose}
           className="rounded-md border border-border p-1 text-muted-foreground hover:bg-accent"
         >
@@ -147,12 +149,12 @@ export function QuizCard(props: {
           className="mb-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-[12px] text-foreground"
         >
           {error.kind === "too-short" &&
-            "Bài viết quá ngắn để tạo bài kiểm tra có ý nghĩa. Hãy thử một bài viết dài hơn."}
+            t("sidepanel.quiz.errorTooShort")}
           {error.kind === "unrepresentative" &&
-            "Nội dung trang không đủ đại diện để tạo bài kiểm tra. Hãy thử đọc thêm hoặc chọn trang khác."}
+            t("sidepanel.quiz.errorUnrepresentative")}
           {error.kind === "not-found" &&
-            "Bài kiểm tra không còn khả dụng (có thể đã hết hạn ở chế độ riêng tư)."}
-          {error.kind === "generic" && (error.detail ?? "Đã xảy ra lỗi. Vui lòng thử lại.")}
+            t("sidepanel.quiz.errorNotFound")}
+          {error.kind === "generic" && (error.detail ?? t("sidepanel.quiz.errorGeneric"))}
         </div>
       )}
 
@@ -162,8 +164,7 @@ export function QuizCard(props: {
           data-rh-quiz-preview-banner=""
           className="mb-2 rounded-md border border-border bg-muted p-2 text-[12px] text-muted-foreground"
         >
-          Bài này đã được tạo nhưng chưa được làm — xem trước ở chế độ chỉ đọc. Để làm bài mới, tạo
-          bài kiểm tra cho trang hiện tại.
+          {t("sidepanel.quiz.previewBanner")}
         </div>
       )}
 
@@ -174,19 +175,18 @@ export function QuizCard(props: {
           className="flex flex-1 flex-col items-center justify-center gap-2 py-10 text-muted-foreground"
         >
           <Loader2 size={20} aria-hidden className="animate-spin" />
-          <p className="text-[12px]">Đang tạo câu hỏi từ nội dung bài viết…</p>
+          <p className="text-[12px]">{t("sidepanel.quiz.generating")}</p>
         </div>
       )}
 
       {status === "idle" && !previewMode && (
         <div data-rh-quiz-idle="" className="flex flex-col gap-3">
           <p className="text-[12px] text-muted-foreground">
-            Tạo 3–5 câu hỏi trắc nghiệm từ bài viết đang đọc để kiểm tra mức độ hiểu bài. Mỗi bài chỉ
-            được làm một lần.
+            {t("sidepanel.quiz.idleIntro")}
           </p>
           {!pageText && (
             <p className="text-[12px] text-amber-600">
-              Chưa có nội dung bài viết để tạo câu hỏi trên trang này.
+              {t("sidepanel.quiz.noContent")}
             </p>
           )}
           <button
@@ -196,7 +196,7 @@ export function QuizCard(props: {
             disabled={!pageText || (error?.kind === "unrepresentative" && error.pageUrl === pageUrl)}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-[12px] font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Sparkles size={13} aria-hidden /> Tạo bài kiểm tra
+            <Sparkles size={13} aria-hidden /> {t("sidepanel.quiz.generate")}
           </button>
 
           <button
@@ -207,7 +207,7 @@ export function QuizCard(props: {
             aria-expanded={historyOpen}
           >
             <ClipboardList size={12} aria-hidden />
-            {historyOpen ? "Ẩn lịch sử" : "Xem lịch sử bài kiểm tra"}
+            {historyOpen ? t("sidepanel.quiz.hideHistory") : t("sidepanel.quiz.showHistory")}
           </button>
           {historyOpen && pageUrl && (
             <QuizHistoryList
@@ -225,7 +225,7 @@ export function QuizCard(props: {
           {/* Progress: "Câu X/Y" (X = answered) */}
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
             <span data-rh-quiz-progress="">
-              Câu {answeredCount}/{questions.length}
+              {t("sidepanel.quiz.progress", { answered: answeredCount, total: questions.length })}
             </span>
             <div
               aria-hidden
@@ -242,7 +242,7 @@ export function QuizCard(props: {
 
           {invalidQuestions.length > 0 && (
             <p role="alert" className="text-[11px] text-amber-600">
-              Bạn còn {invalidQuestions.length} câu chưa trả lời (được đánh dấu bên dưới).
+              {t("sidepanel.quiz.unanswered", { count: invalidQuestions.length })}
             </p>
           )}
 
@@ -270,10 +270,10 @@ export function QuizCard(props: {
             >
               {status === "submitting" ? (
                 <>
-                  <Loader2 size={13} aria-hidden className="animate-spin" /> Đang nộp bài…
+                  <Loader2 size={13} aria-hidden className="animate-spin" /> {t("sidepanel.quiz.submitting")}
                 </>
               ) : (
-                "Nộp bài"
+                t("sidepanel.quiz.submit")
               )}
             </button>
             <button
@@ -281,7 +281,7 @@ export function QuizCard(props: {
               onClick={handleReset}
               className="rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground hover:bg-accent"
             >
-              Hủy
+              {t("sidepanel.quiz.cancel")}
             </button>
           </div>
         </div>
@@ -302,7 +302,7 @@ export function QuizCard(props: {
               onClick={handleReset}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] font-medium text-foreground hover:bg-accent"
             >
-              <Sparkles size={13} aria-hidden /> Tạo bài kiểm tra mới
+              <Sparkles size={13} aria-hidden /> {t("sidepanel.quiz.generateNew")}
             </button>
             <button
               type="button"
@@ -315,7 +315,7 @@ export function QuizCard(props: {
               }}
               className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground hover:bg-accent"
             >
-              <ChevronLeft size={13} aria-hidden /> Về lịch sử
+              <ChevronLeft size={13} aria-hidden /> {t("sidepanel.quiz.backToHistory")}
             </button>
           </div>
         </div>
@@ -343,7 +343,7 @@ export function QuizCard(props: {
             }}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground hover:bg-accent"
           >
-            <ChevronLeft size={13} aria-hidden /> Quay lại
+            <ChevronLeft size={13} aria-hidden /> {t("sidepanel.quiz.back")}
           </button>
         </div>
       )}
@@ -351,7 +351,7 @@ export function QuizCard(props: {
       {/* Eligibility footnote while answering (context for the 300-word gate) */}
       {status === "idle" && pageText && countWords(pageText) < MIN_QUIZ_WORDS && (
         <p className="text-[10px] text-muted-foreground">
-          Bài viết hiện khoảng {countWords(pageText)} từ — cần tối thiểu {MIN_QUIZ_WORDS} từ.
+          {t("sidepanel.quiz.wordCount", { words: countWords(pageText), min: MIN_QUIZ_WORDS })}
         </p>
       )}
     </section>

@@ -11,8 +11,10 @@ import { useTabContextStore } from "@/shared/stores/useTabContextStore";
 import { MAX_USER_PROMPT_CHARS } from "@/extension/sidepanel/streamRunner";
 import { deleteDraft, scheduleDraftSave } from "@/shared/services/draftRecoveryService";
 import { isImeComposing } from "@/shared/utils/keyboard";
+import { translate, useTranslation } from "@/shared/i18n";
 
-export const ASK_ABOUT_PAGE_PROMPT = "Giải thích nội dung trang này";
+/** The "Ask about this page" pill prompt, in the active UI language. */
+export const askAboutPagePrompt = (): string => translate("sidepanel.composer.askPagePrompt");
 
 export interface ComposerSubmitHooks {
   /** G1: call as soon as the turn is accepted (stream `start`). */
@@ -35,6 +37,7 @@ export function PromptInputBox(props: {
   onSubmit: (prompt: string, hooks: ComposerSubmitHooks) => boolean | Promise<boolean>;
 }) {
   const { disabled, busy, privacyMode, onSubmit } = props;
+  const { t } = useTranslation();
   const draft = useTabContextStore((state) => state.draft);
   const setDraft = useTabContextStore((state) => state.setDraft);
   const composerFocus = useTabContextStore((state) => state.composerFocus);
@@ -107,7 +110,7 @@ export function PromptInputBox(props: {
           data-rh-privacy-badge=""
           className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground"
         >
-          <Eye size={10} aria-hidden /> Privacy Mode — hội thoại không được lưu
+          <Eye size={10} aria-hidden /> {t("sidepanel.composer.privacy")}
         </div>
       )}
       <div className="flex items-end gap-2">
@@ -115,12 +118,12 @@ export function PromptInputBox(props: {
           <textarea
             ref={textareaRef}
             data-rh-composer-input=""
-            aria-label="Nhập câu hỏi"
+            aria-label={t("sidepanel.composer.inputLabel")}
             rows={1}
             value={draft}
             disabled={disabled}
             maxLength={MAX_USER_PROMPT_CHARS}
-            placeholder="Hỏi về bài đọc…"
+            placeholder={t("sidepanel.composer.placeholder")}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               // G2: Enter while an IME is composing commits the word — never send.
@@ -135,11 +138,11 @@ export function PromptInputBox(props: {
             <button
               type="button"
               data-rh-pill="ask-page"
-              onClick={() => setDraft(ASK_ABOUT_PAGE_PROMPT)}
+              onClick={() => setDraft(askAboutPagePrompt())}
               disabled={disabled}
               className="rounded-full border border-border px-2 py-0.5 hover:bg-accent disabled:opacity-50"
             >
-              Hỏi về trang
+              {t("sidepanel.composer.askPage")}
             </button>
             <span data-rh-char-count="" data-over={draft.length > MAX_USER_PROMPT_CHARS || undefined}>
               {draft.length}/{MAX_USER_PROMPT_CHARS}
@@ -149,10 +152,10 @@ export function PromptInputBox(props: {
         <button
           type="button"
           data-rh-composer-send=""
-          aria-label="Gửi"
+          aria-label={t("sidepanel.chat.send")}
           onClick={submit}
           disabled={disabled || busy || draft.trim().length === 0}
-          title={busy ? "Đang trả lời — chờ xong rồi gửi tiếp" : undefined}
+          title={busy ? t("sidepanel.composer.busy") : undefined}
           className="mb-5 inline-flex items-center justify-center rounded-full bg-primary p-2 text-primary-foreground disabled:opacity-40"
         >
           <Send size={14} aria-hidden />

@@ -42,8 +42,12 @@ export interface ChatTurn {
    */
   messageId?: UUID | null;
   citations: Citation[];
-  /** SSE `event: error` (handshake ApiError codes land here too). */
-  error?: { code: string; detail: string } | null;
+  /**
+   * SSE `event: error` (handshake ApiError codes land here too). `retryAt`
+   * (epoch ms) is set for 429s that carried `Retry-After`: the turn shows a
+   * countdown and keeps Retry disabled until then.
+   */
+  error?: { code: string; detail: string; retryAt?: number | null } | null;
   /** Silent disconnect (EOF without terminal / 30s idle watchdog). */
   interrupted?: boolean;
   /** `PERSISTENCE_FAILED` — text stays copyable ("Not saved" label). */
@@ -274,7 +278,14 @@ export const useChatStore = create<ChatState>()((set, get) => {
         ...turn,
         streaming: false,
         // Already-streamed text is NEVER discarded on errors (contract §8).
-        error: { code: error.code, detail: error.detail },
+        error: {
+          code: error.code,
+          detail: error.detail,
+          retryAt:
+            typeof error.retry_after === "number" && error.retry_after > 0
+              ? Date.now() + error.retry_after * 1000
+              : null,
+        },
         notSaved: error.code === "PERSISTENCE_FAILED" ? true : turn.notSaved,
       }));
     },

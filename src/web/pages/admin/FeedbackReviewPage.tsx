@@ -20,6 +20,7 @@ import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { fetchAdminFeedback } from "@/web/services/adminService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { maskComment } from "@/web/lib/piiMasking";
+import { formatDateTime } from "@/shared/i18n";
 import type { AIFeedbackReason } from "@/shared/types/feedback";
 
 /** Canonical reason enum (stray values fall back to `other`). */
@@ -53,7 +54,7 @@ export function FeedbackReviewPage(): ReactNode {
   const unhelpful = rows.filter((row) => row.rating === "unhelpful").length;
 
   return (
-    <section aria-label="Xem xét phản hồi" className="mt-8">
+    <section aria-label={t("web.admin.feedbackSection")} className="mt-8">
       <div className="flex items-center gap-4 text-sm text-muted-foreground">
         <span className="inline-flex items-center gap-1">
           <ThumbsUp className="h-4 w-4" aria-hidden /> {helpful} {t("web.admin.feedbackTallyHelpful")}
@@ -61,7 +62,7 @@ export function FeedbackReviewPage(): ReactNode {
         <span className="inline-flex items-center gap-1">
           <ThumbsDown className="h-4 w-4" aria-hidden /> {unhelpful} {t("web.admin.feedbackTallyUnhelpful")}
         </span>
-        <span>{query.data ? `${query.data.total} bản ghi` : ""}</span>
+        <span>{query.data ? t("web.admin.feedbackTotal", { count: query.data.total }) : ""}</span>
       </div>
 
       {/* F06-C9: server-side filter chips — each click resets to page 1. */}
@@ -103,7 +104,7 @@ export function FeedbackReviewPage(): ReactNode {
       {query.isError ? (
         <div className="mt-4">
           <ErrorBanner
-            title="Không tải được feedback"
+            title={t("web.admin.feedbackLoadFailed")}
             description={toApiErrorView(query.error).detail}
             onDismiss={() => void query.refetch()}
           />
@@ -117,7 +118,7 @@ export function FeedbackReviewPage(): ReactNode {
         </div>
       ) : rows.length === 0 ? (
         <div className="mt-4">
-          <EmptyState title="Chưa có phản hồi nào" description="Đánh giá của người dùng sẽ xuất hiện tại đây." />
+          <EmptyState title={t("web.admin.feedbackEmpty")} description={t("web.admin.feedbackEmptyHint")} />
         </div>
       ) : (
         <div className="mt-4 space-y-2">
@@ -140,7 +141,7 @@ export function FeedbackReviewPage(): ReactNode {
                   )}
                   {row.report_reason ? <Badge variant="outline">{t(reasonKey(reason))}</Badge> : null}
                   <time dateTime={row.created_at} className="ml-auto text-xs text-muted-foreground">
-                    {new Date(row.created_at).toLocaleString()}
+                    {formatDateTime(row.created_at)}
                   </time>
                 </div>
                 {row.comment ? (
@@ -152,15 +153,15 @@ export function FeedbackReviewPage(): ReactNode {
         </div>
       )}
 
-      <nav aria-label="Phân trang" className="mt-4 flex items-center justify-center gap-4 text-sm">
+      <nav aria-label={t("web.common.pagination")} className="mt-4 flex items-center justify-center gap-4 text-sm">
         <Button variant="outline" disabled={page <= 1 || query.isFetching} onClick={() => setPage((p) => p - 1)}>
-          Trang trước
+          {t("web.common.prevPage")}
         </Button>
         <span className="text-muted-foreground">
-          Trang {page}/{Math.max(1, totalPages)}
+          {t("web.common.pageOf", { page, total: Math.max(1, totalPages) })}
         </span>
         <Button variant="outline" disabled={page >= totalPages || query.isFetching} onClick={() => setPage((p) => p + 1)}>
-          Trang sau
+          {t("web.common.nextPage")}
         </Button>
       </nav>
     </section>

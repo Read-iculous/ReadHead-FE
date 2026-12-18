@@ -23,6 +23,25 @@
   }
 }
 
+/*
+ * G6: status text colours for the in-page overlay. The light values are the
+ * previous hard-coded hexes (AA on white); the dark values keep AA on the
+ * dark popover background instead of the near-invisible dark red/green.
+ */
+:host {
+  --rh-status-success: #15803d;
+  --rh-status-error: #b91c1c;
+  --rh-status-warning: #b45309;
+  --rh-status-info: #1d4ed8;
+}
+
+:host([data-theme="dark"]) {
+  --rh-status-success: #4ade80;
+  --rh-status-error: #f87171;
+  --rh-status-warning: #fbbf24;
+  --rh-status-info: #93c5fd;
+}
+
 /* Shared entrance animation (FE-10 hint chip inside the closed overlay). */
 @keyframes rh-chip-in {
   from {

@@ -33,6 +33,7 @@ import {
   type SupportedLanguage,
 } from "./config";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { setMessageTranslator } from "@/shared/services/messageCatalog";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 
 void i18n.use(initReactI18next).init({
@@ -68,6 +69,10 @@ void i18n.use(initReactI18next).init({
 });
 
 export default i18n;
+
+// Low-level modules shared with the service worker translate through this
+// bridge instead of importing the instance (see messageCatalog.ts).
+setMessageTranslator((key, options) => i18n.t(key, options) as string);
 
 /** True once `initI18n` has run (idempotent boot guard). */
 let initialized = false;
@@ -176,6 +181,13 @@ export function translate(
   return i18n.t(key, options) as string;
 }
 
+/**
+ * React surfaces import the hook from here (not from react-i18next directly)
+ * so the shared instance is guaranteed to be initialised first, and the
+ * component re-renders when the UI language changes.
+ */
+export { Trans, useTranslation } from "react-i18next";
+
 // ---------------------------------------------------------------------------
 // Intl formatting (AC: never hardcoded date/number formats)
 // ---------------------------------------------------------------------------
@@ -191,6 +203,22 @@ export function formatDateTime(
 ): string {
   const date = value instanceof Date ? value : new Date(value);
   return new Intl.DateTimeFormat(intlLocale(), options).format(date);
+}
+
+/**
+ * "now" / "5 minutes ago" / "3 hours ago" in the active UI language; older
+ * than a day falls back to a short numeric date. Empty string for bad input.
+ */
+export function formatRelativeTime(value: Date | number | string, now: number = Date.now()): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const rtf = new Intl.RelativeTimeFormat(intlLocale(), { numeric: "auto" });
+  const minutes = Math.round((now - date.getTime()) / 60_000);
+  if (minutes < 1) return rtf.format(0, "second");
+  if (minutes < 60) return rtf.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return rtf.format(-hours, "hour");
+  return formatDateTime(date, { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 export function formatNumber(

@@ -4,8 +4,11 @@
  * tab-context store, FE-05); the composer itself that SENDS the prompt is
  * FE-12's streaming chat surface.
  */
+import { useTranslation } from "@/shared/i18n";
+
 export function WelcomeView(props: { onPick: (prompt: string) => void }) {
   const { onPick } = props;
+  const { t } = useTranslation();
   return (
     <div
       data-rh-welcome=""
@@ -19,17 +22,17 @@ export function WelcomeView(props: { onPick: (prompt: string) => void }) {
       }}
     >
       <h2 style={{ margin: 0, fontSize: 16, color: "hsl(var(--rh-foreground))" }}>
-        Đọc xong muốn hỏi gì?
+        {t("sidepanel.welcome.title")}
       </h2>
       <p style={{ margin: 0, fontSize: 13, color: "hsl(var(--rh-muted-foreground))" }}>
-        Hội thoại của tab này riêng biệt — chuyển tab là đổi ngữ cảnh.
+        {t("sidepanel.welcome.subtitle")}
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-        <button type="button" data-rh-pill="summarize" style={pillStyle} onClick={() => onPick("Tóm tắt bài viết này")}>
-          Tóm tắt bài viết
+        <button type="button" data-rh-pill="summarize" style={pillStyle} onClick={() => onPick(t("sidepanel.welcome.summarizePrompt"))}>
+          {t("sidepanel.welcome.summarize")}
         </button>
-        <button type="button" data-rh-pill="takeaways" style={pillStyle} onClick={() => onPick("Trích các ý chính của bài")}>
-          Trích ý chính
+        <button type="button" data-rh-pill="takeaways" style={pillStyle} onClick={() => onPick(t("sidepanel.welcome.takeawaysPrompt"))}>
+          {t("sidepanel.welcome.takeaways")}
         </button>
       </div>
     </div>

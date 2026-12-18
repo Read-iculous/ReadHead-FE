@@ -6,6 +6,7 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import type { QuizQuestion, QuizSubmitResponse } from "@/shared/types/quiz";
 import { QuizQuestionItem } from "./QuizQuestionItem";
+import { useTranslation } from "@/shared/i18n";
 
 export function QuizReviewView(props: {
   score: number;
@@ -14,6 +15,7 @@ export function QuizReviewView(props: {
   questions: QuizQuestion[];
 }) {
   const { score, total, review, questions } = props;
+  const { t } = useTranslation();
   const reviewById = new Map(review.map((item) => [item.question_id, item]));
 
   return (
@@ -26,7 +28,7 @@ export function QuizReviewView(props: {
           {score}/{total}
         </div>
         <div className="text-[11px] text-muted-foreground">
-          {score}/{total} câu đúng ({total > 0 ? Math.round((score / total) * 100) : 0}%)
+          {t("sidepanel.quiz.reviewScore", { score, total, percent: total > 0 ? Math.round((score / total) * 100) : 0 })}
         </div>
       </div>
 
@@ -45,7 +47,7 @@ export function QuizReviewView(props: {
             >
               {item.is_correct ? (
                 <>
-                  <CheckCircle2 size={11} aria-hidden /> Đúng
+                  <CheckCircle2 size={11} aria-hidden /> {t("sidepanel.quiz.correctShort")}
                 </>
               ) : (
                 <>

@@ -15,13 +15,14 @@ import {
 } from "lucide-react";
 import type { TabView } from "@/extension/sidepanel/tabIsolation";
 import { ModelSelector } from "./ModelSelector";
+import { translate, useTranslation } from "@/shared/i18n";
 
 export type ConnectionStatus = "connected" | "offline" | "signed-out";
 
 export function connectionLabel(status: ConnectionStatus): string {
-  if (status === "connected") return "Đã kết nối";
-  if (status === "offline") return "Ngoại tuyến";
-  return "Chưa kết nối";
+  if (status === "connected") return translate("sidepanel.header.connected");
+  if (status === "offline") return translate("sidepanel.header.offline");
+  return translate("sidepanel.header.signedOut");
 }
 
 export function hostnameOf(pageUrl: string): string {
@@ -71,6 +72,7 @@ export function HeaderBar(props: {
     onStop,
     onSignOut,
   } = props;
+  const { t } = useTranslation();
   const status: ConnectionStatus = !online ? "offline" : authed ? "connected" : "signed-out";
 
   return (
@@ -158,7 +160,7 @@ export function HeaderBar(props: {
         {streamingInBackground && (
           <span
             data-rh-badge="background-stream"
-            title="Một phản hồi đang stream ở tab khác — sẽ không bị gián đoạn khi bạn đổi tab"
+            title={t("sidepanel.header.backgroundStreamTitle")}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -181,7 +183,7 @@ export function HeaderBar(props: {
                 animation: "rh-chip-in 1.2s ease-in-out infinite alternate",
               }}
             />
-            Đang stream ở tab khác
+            {t("sidepanel.header.backgroundStream")}
           </span>
         )}
         <ModelSelector />
@@ -189,12 +191,12 @@ export function HeaderBar(props: {
           <button
             type="button"
             aria-label={
-              presentationMode === "bubble" ? "Mở trong Side Panel" : "Chuyển sang bubble"
+              presentationMode === "bubble" ? t("sidepanel.header.openSidePanel") : t("sidepanel.header.switchToBubble")
             }
             title={
               presentationMode === "bubble"
-                ? "Mở trong Side Panel — hai chế độ thay thế cho nhau"
-                : "Chuyển sang bubble trên trang"
+                ? t("sidepanel.header.openSidePanelTitle")
+                : t("sidepanel.header.switchToBubbleTitle")
             }
             data-rh-presentation-toggle=""
             onClick={onPresentationToggle}
@@ -220,8 +222,8 @@ export function HeaderBar(props: {
         {onHistoryToggle && (
           <button
             type="button"
-            aria-label="Lịch sử hội thoại"
-            title="Lịch sử hội thoại"
+            aria-label={t("sidepanel.header.history")}
+            title={t("sidepanel.header.history")}
             data-rh-history-trigger=""
             onClick={onHistoryToggle}
             disabled={!view}
@@ -243,8 +245,8 @@ export function HeaderBar(props: {
         {onQuizToggle && (
           <button
             type="button"
-            aria-label="Kiểm tra độ hiểu bài"
-            title="Kiểm tra độ hiểu bài (Test Comprehension)"
+            aria-label={t("sidepanel.header.quiz")}
+            title={t("sidepanel.header.quizTitle")}
             data-rh-quiz-trigger=""
             onClick={onQuizToggle}
             disabled={!view}
@@ -262,14 +264,14 @@ export function HeaderBar(props: {
             }}
           >
             <BookOpenCheck size={12} aria-hidden />
-            Kiểm tra
+            {t("sidepanel.header.quizShort")}
           </button>
         )}
         {onStop && (
           <button
             type="button"
-            aria-label="Dừng stream"
-            title="Dừng stream"
+            aria-label={t("sidepanel.header.stop")}
+            title={t("sidepanel.header.stop")}
             onClick={onStop}
             style={{
               display: "inline-flex",
@@ -288,8 +290,8 @@ export function HeaderBar(props: {
         )}
         <button
           type="button"
-          aria-label="Xóa hội thoại của tab này"
-          title="Xóa hội thoại của tab này"
+          aria-label={t("sidepanel.header.clear")}
+          title={t("sidepanel.header.clear")}
           onClick={onClear}
           disabled={!view}
           style={{
@@ -309,8 +311,8 @@ export function HeaderBar(props: {
         {authed && onSignOut && (
           <button
             type="button"
-            aria-label="Đăng xuất tiện ích"
-            title="Đăng xuất tiện ích trên trình duyệt này (trang chủ không bị đăng xuất)"
+            aria-label={t("sidepanel.header.signOut")}
+            title={t("sidepanel.header.signOutTitle")}
             data-rh-sign-out=""
             onClick={onSignOut}
             style={{

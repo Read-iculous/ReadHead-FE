@@ -13,6 +13,7 @@
  * SECURITY: token values are never logged; the fragment is consumed once.
  */
 import { applyHandoff } from "@/shared/services/extensionTokenStore";
+import { hydrateI18nLanguage, translate } from "@/shared/i18n";
 import "@/shared/styles/globals.css";
 
 type Root = HTMLElement;
@@ -59,7 +60,7 @@ async function run(root: Root): Promise<void> {
   const expiresIn = Number(params.get("expires_in") ?? "");
 
   if (!access || !refresh) {
-    setText(root, "Không tìm thấy dữ liệu kết nối. Hãy quay lại Web Portal và thử lại.");
+    setText(root, translate("extension.handoff.missing"));
     return;
   }
 
@@ -71,18 +72,24 @@ async function run(root: Root): Promise<void> {
       expires_in: Number.isFinite(expiresIn) && expiresIn > 0 ? expiresIn : 3600,
     });
     void broadcastHandoffComplete(user.id);
-    setText(root, "Đã kết nối ReadHead extension. Tab này sẽ tự đóng…");
+    setText(root, translate("extension.handoff.connected"));
     window.setTimeout(() => void closeTab(), 1200);
   } catch {
     setText(
       root,
-      "Không thể xác thực phiên đăng nhập. Hãy quay lại Web Portal, đăng nhập lại và thử lần nữa.",
+      translate("extension.handoff.failed"),
     );
   }
 }
 
 const root = document.getElementById("root");
 if (root) {
-  setText(root, "Đang kết nối với ReadHead…");
-  void run(root);
+  setText(root, translate("extension.handoff.connecting"));
+  // Follow the chosen UI language (cache-first) before the result text lands.
+  void hydrateI18nLanguage()
+    .catch(() => undefined)
+    .then(() => {
+      setText(root, translate("extension.handoff.connecting"));
+      return run(root);
+    });
 }

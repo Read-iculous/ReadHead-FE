@@ -13,12 +13,14 @@ import { useState } from "react";
 import { BookOpen } from "lucide-react";
 import type { Citation } from "@/shared/types/ai";
 import { resolveCitation } from "@/extension/sidepanel/streamRunner";
+import { useTranslation } from "@/shared/i18n";
 
 export function CitationPill(props: {
   citation: Citation;
   tabId: number;
 }) {
   const { citation, tabId } = props;
+  const { t } = useTranslation();
   const [state, setState] = useState<"idle" | "resolved" | "missing">("idle");
 
   const disabled = state === "missing";
@@ -29,8 +31,8 @@ export function CitationPill(props: {
       data-rh-citation=""
       data-state={state}
       disabled={disabled}
-      title={disabled ? "Nguồn không còn trên trang" : `Nhảy tới nguồn ${citation.source_id}`}
-      aria-label={`Nguồn ${citation.source_id}${disabled ? " (không còn trên trang)" : ""}`}
+      title={disabled ? t("sidepanel.citation.missing") : t("sidepanel.citation.jump", { id: citation.source_id })}
+      aria-label={disabled ? t("sidepanel.citation.labelMissing", { id: citation.source_id }) : t("sidepanel.citation.label", { id: citation.source_id })}
       onClick={async () => {
         const result = await resolveCitation(tabId, citation.source_id, citation.text_snippet);
         setState(result.found ? "resolved" : "missing");
@@ -43,7 +45,7 @@ export function CitationPill(props: {
       }
     >
       <BookOpen size={10} aria-hidden className="shrink-0" />
-      <span className="truncate">Nguồn: {citation.source_id}</span>
+      <span className="truncate">{t("sidepanel.citation.pill", { id: citation.source_id })}</span>
       {typeof citation.confidence === "number" && (
         <span className="shrink-0 tabular-nums opacity-70">{Math.round(citation.confidence * 100)}%</span>
       )}

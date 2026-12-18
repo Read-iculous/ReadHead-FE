@@ -16,12 +16,13 @@ import { currentIdentity } from "@/shared/services/identity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
 import { setAccessibilityPrefs } from "@/shared/services/accessibilityPrefs";
 import { enqueue } from "@/shared/services/outboxQueue";
+import { message } from "@/shared/services/messageCatalog";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 
 /** Thrown when a protected write happens without a session (Auth Gate). */
 export class AuthRequiredError extends Error {
   constructor(operation: string) {
-    super(`Đăng nhập để ${operation}.`);
+    super(message("common.errors.signInTo", `Đăng nhập để ${operation}.`, { operation }));
     this.name = "AuthRequiredError";
   }
 }
@@ -100,7 +101,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   update: async (patch) => {
     const current = get().settings;
     if (!(await currentIdentity()) || !current) {
-      throw new AuthRequiredError("chỉnh sửa cài đặt");
+      throw new AuthRequiredError(message("common.errors.editSettingsOp", "chỉnh sửa cài đặt"));
     }
     set({ isLoading: true });
     try {

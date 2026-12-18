@@ -15,6 +15,7 @@
  * client never auto-reconnects (FR-ERR-04).
  */
 import type { StreamEvent, StreamErrorData, AIStreamRequest } from "@/shared/types/ai";
+import { translate } from "@/shared/i18n";
 import { ApiError, responseError, SESSION_END_CODES } from "./apiClient";
 import { streamUrlFor, tunnelHeaders } from "./config";
 import { currentIdentity, getIdentityStore, resolveApiOrigin } from "./identity";
@@ -187,7 +188,7 @@ export class SSEParser {
       this.emitFrame(frame, consume);
     }
     if (this.buffer.length > MAX_FRAME_BYTES) {
-      throw new Error("SSE frame vượt giới hạn an toàn.");
+      throw new Error(translate("common.errors.sseFrameTooLarge"));
     }
   }
 
@@ -204,10 +205,10 @@ export class SSEParser {
     try {
       parsed = JSON.parse(data.join("\n"));
     } catch {
-      throw new Error("SSE trả dữ liệu không hợp lệ.");
+      throw new Error(translate("common.errors.sseInvalid"));
     }
     if (!parsed || typeof parsed !== "object") {
-      throw new Error("SSE trả dữ liệu không hợp lệ.");
+      throw new Error(translate("common.errors.sseInvalid"));
     }
     consume({ type: name, data: parsed } as StreamEvent);
   }
@@ -225,7 +226,7 @@ export class StreamConcurrencyError extends Error {
   readonly code = "STREAM_CONCURRENCY_EXCEEDED";
   constructor() {
     super(
-      `Bạn đã đạt tối đa ${MAX_CONCURRENT_STREAMS} luồng AI đồng thời. Hãy chờ một luồng kết thúc.`,
+      translate("common.errors.tooManyStreams", { max: MAX_CONCURRENT_STREAMS }),
     );
     this.name = "StreamConcurrencyError";
   }
@@ -265,8 +266,8 @@ export class StreamInterruptedError extends Error {
   constructor(reason: "eof" | "idle-timeout") {
     super(
       reason === "idle-timeout"
-        ? "Không nhận được dữ liệu trong 30 giây. Kết nối bị gián đoạn trước khi phản hồi hoàn tất."
-        : "Mất kết nối trước khi phản hồi hoàn tất. Nội dung đã nhận được giữ lại.",
+        ? translate("common.errors.streamIdle")
+        : translate("common.errors.streamDropped"),
     );
     this.name = "StreamInterruptedError";
     this.reason = reason;
@@ -330,7 +331,7 @@ export async function streamAI(
     if (!identity) {
       throw new ApiError(401, {
         code: "UNAUTHORIZED",
-        detail: "Tạo hoặc kết nối hồ sơ để bắt đầu.",
+        detail: translate("common.errors.noProfile"),
       });
     }
     const origin = options.apiOrigin
@@ -374,7 +375,7 @@ export async function streamAI(
       throw error;
     }
     if (!response.headers.get("Content-Type")?.includes("text/event-stream") || !response.body) {
-      throw new Error("Backend không trả SSE stream.");
+      throw new Error(translate("common.errors.noSseStream"));
     }
 
     reader = response.body.getReader();

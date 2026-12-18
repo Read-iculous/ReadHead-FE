@@ -63,7 +63,7 @@ function userTurnLabel(action: ReadHeadAction, selected: string): string {
   const label = translate(`extension.bubble.${action}`, { defaultValue: action });
   if (!selected) {
     // No selection: "summarize" means the whole extracted article.
-    return action === "summarize" ? `${label} toàn bài` : label;
+    return action === "summarize" ? translate("extension.bubble.wholeArticle", { label }) : label;
   }
   // Owner bug 15/12: a selection-scoped summarize records the SELECTION
   // turn ("Tóm tắt: \"…\""), never the whole-article label.
@@ -120,6 +120,13 @@ export function toastErrorFor(
       return {
         errorDetail: translate("extension.toast.tabMismatch", {
           defaultValue: "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này.",
+        }),
+        errorAction: null,
+      };
+    case "rate-limit":
+      return {
+        errorDetail: translate("extension.toast.rateLimited", {
+          defaultValue: "Bạn đang gửi quá nhanh — hãy đợi một lát rồi thử lại.",
         }),
         errorAction: null,
       };

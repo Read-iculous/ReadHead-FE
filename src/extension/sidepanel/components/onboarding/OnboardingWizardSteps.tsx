@@ -22,6 +22,7 @@ import { hasSession } from "@/shared/services/extensionTokenStore";
 import { onExtensionMessage } from "@/extension/background/messageBus";
 import { useAuthStore } from "@/shared/stores/useAuthStore";
 import type { OnboardingDraft } from "@/shared/services/onboardingState";
+import { translate, useTranslation } from "@/shared/i18n";
 
 /**
  * FE-37 Step 0 - Auth via the Web Portal (Spec v2 §5 owner decision
@@ -38,6 +39,7 @@ export interface AuthStepProps {
 }
 
 export function AuthStep({ onHandoffComplete }: AuthStepProps) {
+  const { t } = useTranslation();
   const [connected, setConnected] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const advancedRef = useRef(false);
@@ -78,12 +80,10 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
   }
 
   return (
-    <section aria-label="Đăng nhập" data-rh-onboarding-auth="">
-      <h2 className="text-base font-semibold text-foreground">Đăng nhập ReadHead</h2>
+    <section aria-label={t("extension.onboarding.authLabel")} data-rh-onboarding-auth="">
+      <h2 className="text-base font-semibold text-foreground">{t("extension.onboarding.authTitle")}</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Đăng nhập qua Web Portal trong tab trình duyệt. Sau khi đăng nhập thành
-        công, extension tự nhận phiên đăng nhập (token handoff) — bạn không cần
-        gõ lại mật khẩu trong extension.
+        {t("extension.onboarding.authIntro")}
       </p>
 
       {connected ? (
@@ -92,7 +92,7 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
           className="mt-4 flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs text-foreground"
         >
           <Check size={14} className="text-primary" aria-hidden />
-          Đã kết nối — phiên đăng nhập sẵn sàng.
+          {t("extension.onboarding.authConnected")}
         </p>
       ) : (
         <>
@@ -103,12 +103,11 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
           >
             <ExternalLink size={14} aria-hidden />
-            Đăng nhập / Đăng ký qua Web Portal
+            {t("extension.onboarding.authOpen")}
           </button>
           {waiting ? (
             <p data-rh-onboarding-auth-waiting="" className="mt-3 text-xs text-muted-foreground">
-              Đã mở Web Portal trong tab mới — hoàn tất đăng nhập ở đó; extension
-              sẽ tự tiếp tục khi nhận phiên.
+              {t("extension.onboarding.authWaiting")}
             </p>
           ) : null}
         </>
@@ -116,9 +115,7 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
 
       <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-muted-foreground">
         <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden />
-        Token chỉ được chuyển qua kết nối first-party giữa Web Portal và
-        extension (origin portal trong manifest `externally_connectable`); địa
-        chỉ lạ bị bỏ qua im lặng và token không bao giờ được ghi log.
+        {t("extension.onboarding.authSecurity")}
       </p>
 
       {connected ? (
@@ -128,7 +125,7 @@ export function AuthStep({ onHandoffComplete }: AuthStepProps) {
           data-rh-onboarding-auth-next=""
           className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
         >
-          Tiếp tục
+          {t("extension.onboarding.continue")}
           <ArrowRight size={14} aria-hidden="true" />
         </button>
       ) : null}
@@ -142,9 +139,9 @@ export const FULL_NAME_MAX = 150;
 /** Contract: trim, 1–150, no NUL (server mirrors this validation). */
 export function validateFullName(raw: string): string | null {
   const name = raw.trim();
-  if (name.length < 1) return "Nhập tên hiển thị của bạn.";
-  if (name.length > FULL_NAME_MAX) return `Tên tối đa ${FULL_NAME_MAX} ký tự.`;
-  if (name.includes("\0")) return "Tên không được chứa ký tự NUL.";
+  if (name.length < 1) return translate("extension.onboarding.nameRequired");
+  if (name.length > FULL_NAME_MAX) return translate("extension.onboarding.nameTooLong");
+  if (name.includes("\0")) return translate("extension.onboarding.nameNul");
   return null;
 }
 
@@ -184,6 +181,7 @@ export interface ProfileStepProps {
 }
 
 export function ProfileStep({ draft, online, onDraftChange, onConnected }: ProfileStepProps) {
+  const { t } = useTranslation();
   const [mode, setMode] = useState<"create" | "restore">(draft.mode ?? "create");
   const [fullName, setFullName] = useState(draft.fullName ?? "");
   const [serverAddress, setServerAddress] = useState(draft.serverAddress ?? "");
@@ -201,7 +199,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
   const submit = async (): Promise<void> => {
     setFormError(null);
     if (!online) {
-      setFormError("Không thể kết nối máy chủ — kiểm tra Internet rồi thử lại.");
+      setFormError(t("extension.onboarding.networkError"));
       return;
     }
     const parsedServer = (() => {
@@ -216,7 +214,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
 
     if (mode === "restore") {
       if (!isValidRecoveryId(recoveryId)) {
-        setRecoveryError("Mã khôi phục không đúng định dạng UUID.");
+        setRecoveryError(t("extension.onboarding.recoveryIdInvalid"));
         return;
       }
       setRecoveryError(null);
@@ -238,11 +236,11 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
         if (error instanceof ApiError) {
           setRecoveryError(
             error.status === 404
-              ? "Không tìm thấy hồ sơ với mã này trên máy chủ."
-              : `Không thể khôi phục hồ sơ (${error.code || error.status}).`,
+              ? t("extension.onboarding.recoveryNotFound")
+              : t("extension.onboarding.recoveryFailed", { code: error.code || error.status }),
           );
         } else {
-          setFormError("Không thể kết nối máy chủ — kiểm tra lại địa chỉ hoặc mạng.");
+          setFormError(t("extension.onboarding.networkErrorAddress"));
         }
       } finally {
         setSubmitting(false);
@@ -272,14 +270,12 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
           // records on NETWORK failures; here a fresh UUID must be minted
           // or the retry would 409 again.
           onDraftChange({ ...draft, profileId: undefined });
-          setFormError(
-            "Mã hồ sơ bị trùng với một hồ sơ khác trên máy chủ — bấm thử lại để dùng mã mới.",
-          );
+          setFormError(t("extension.onboarding.createConflict"));
         } else {
-          setFormError(`Không thể tạo hồ sơ (${error.code || error.status}). Thử lại sau.`);
+          setFormError(t("extension.onboarding.createFailed", { code: error.code || error.status }));
         }
       } else {
-        setFormError("Không thể kết nối máy chủ — kiểm tra Internet rồi thử lại.");
+        setFormError(t("extension.onboarding.networkError"));
       }
     } finally {
       setSubmitting(false);
@@ -287,18 +283,18 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
   };
 
   return (
-    <section aria-label="Tạo hoặc khôi phục hồ sơ" data-rh-onboarding-profile="">
-      <h2 className="text-base font-semibold text-foreground">Thiết lập ReadHead</h2>
+    <section aria-label={t("extension.onboarding.profileLabel")} data-rh-onboarding-profile="">
+      <h2 className="text-base font-semibold text-foreground">{t("extension.onboarding.title")}</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        ReadHead chạy trên máy chủ chung: mỗi người một hồ sơ riêng, không cần mật khẩu.
+        {t("extension.onboarding.intro")}
       </p>
 
       {/* Mode switch — create vs restore (recovery-ID path). */}
-      <div className="mt-4 grid grid-cols-2 gap-2" role="tablist" aria-label="Chế độ thiết lập">
+      <div className="mt-4 grid grid-cols-2 gap-2" role="tablist" aria-label={t("extension.onboarding.modeLabel")}>
         {(
           [
-            ["create", "Người dùng mới"],
-            ["restore", "Đã có hồ sơ"],
+            ["create", t("extension.onboarding.modeNew")],
+            ["restore", t("extension.onboarding.modeRestore")],
           ] as const
         ).map(([value, label]) => (
           <button
@@ -332,7 +328,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
       >
         {mode === "create" ? (
           <label className="block text-left">
-            <span className="text-xs font-medium text-foreground">Tên hiển thị</span>
+            <span className="text-xs font-medium text-foreground">{t("extension.onboarding.nameLabel")}</span>
             <input
               type="text"
               value={fullName}
@@ -341,7 +337,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
                 setFullName(event.target.value);
                 if (nameError) setNameError(null);
               }}
-              placeholder="Ví dụ: Minh Đọc Sách"
+              placeholder={t("extension.onboarding.namePlaceholder")}
               autoComplete="off"
               className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
             />
@@ -349,7 +345,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
           </label>
         ) : (
           <label className="block text-left">
-            <span className="text-xs font-medium text-foreground">Mã khôi phục hồ sơ</span>
+            <span className="text-xs font-medium text-foreground">{t("extension.onboarding.recoveryIdLabel")}</span>
             <input
               type="text"
               value={recoveryId}
@@ -369,7 +365,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
         <label className="block text-left">
           <span className="text-xs font-medium text-foreground">
             <Server size={11} className="mr-1 inline" aria-hidden />
-            Máy chủ ReadHead
+            {t("extension.onboarding.serverLabel")}
           </span>
           <input
             type="text"
@@ -384,7 +380,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
             className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
           />
           <span className="mt-1 block text-[11px] text-muted-foreground">
-            Bỏ trống để dùng máy chủ mặc định. Ví dụ: https://readhead.example.com
+            {t("extension.onboarding.serverHint")}
           </span>
           <FieldError message={serverError} />
         </label>
@@ -395,7 +391,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
             className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground"
           >
             <AlertTriangle size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden />
-            Bạn đang ngoại tuyến — thiết lập cần kết nối máy chủ. Bản nhập của bạn vẫn được giữ.
+            {t("extension.onboarding.offlineBanner")}
           </div>
         ) : null}
 
@@ -411,7 +407,7 @@ export function ProfileStep({ draft, online, onDraftChange, onConnected }: Profi
           data-rh-onboarding-submit=""
           className="inline-flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition disabled:opacity-50"
         >
-          {mode === "create" ? "Tạo hồ sơ & bắt đầu" : "Khôi phục hồ sơ"}
+          {mode === "create" ? t("extension.onboarding.submitCreate") : t("extension.onboarding.submitRestore")}
           <ArrowRight size={14} aria-hidden />
         </button>
       </form>
@@ -427,6 +423,7 @@ export interface RecoveryStepProps {
 }
 
 export function RecoveryStep({ recoveryId, serverAddress, onNext }: RecoveryStepProps) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
 
@@ -441,11 +438,10 @@ export function RecoveryStep({ recoveryId, serverAddress, onNext }: RecoveryStep
   };
 
   return (
-    <section aria-label="Mã khôi phục hồ sơ" data-rh-onboarding-recovery="">
-      <h2 className="text-base font-semibold text-foreground">Mã khôi phục hồ sơ của bạn</h2>
+    <section aria-label={t("extension.onboarding.recoveryIdLabel")} data-rh-onboarding-recovery="">
+      <h2 className="text-base font-semibold text-foreground">{t("extension.onboarding.recoveryTitle")}</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Mã này dùng để mở lại hồ sơ trên trình duyệt hoặc máy khác. Không thể khôi phục hồ sơ chỉ
-        bằng tên hiển thị.
+        {t("extension.onboarding.recoveryIntro")}
       </p>
 
       <div className="mt-4 rounded-md border border-border bg-muted px-3 py-3">
@@ -461,7 +457,7 @@ export function RecoveryStep({ recoveryId, serverAddress, onNext }: RecoveryStep
         className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
       >
         {copied ? <Check size={12} className="text-success" aria-hidden /> : <Copy size={12} aria-hidden />}
-        {copied ? "Đã copy" : "Copy mã"}
+        {copied ? t("extension.onboarding.copied") : t("extension.onboarding.copyCode")}
       </button>
 
       <label className="mt-4 flex items-start gap-2 text-left text-xs text-foreground">
@@ -471,7 +467,7 @@ export function RecoveryStep({ recoveryId, serverAddress, onNext }: RecoveryStep
           onChange={(event) => setConfirmed(event.target.checked)}
           className="mt-0.5"
         />
-        <span>Tôi đã lưu mã này ở nơi an toàn (kèm địa chỉ máy chủ).</span>
+        <span>{t("extension.onboarding.saveConfirm")}</span>
       </label>
 
       <button
@@ -481,7 +477,7 @@ export function RecoveryStep({ recoveryId, serverAddress, onNext }: RecoveryStep
         data-rh-onboarding-recovery-next=""
         className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition disabled:opacity-50"
       >
-        Tiếp tục
+        {t("extension.onboarding.continue")}
         <ArrowRight size={14} aria-hidden />
       </button>
     </section>
@@ -499,11 +495,12 @@ export interface DoneStepProps {
 }
 
 export function DoneStep({ fullName, error, onReconnect, onFinish }: DoneStepProps) {
+  const { t } = useTranslation();
   return (
-    <section aria-label="Thiết lập hoàn tất" data-rh-onboarding-done="">
-      <h2 className="text-base font-semibold text-foreground">Sẵn sàng đọc!</h2>
+    <section aria-label={t("extension.onboarding.doneLabel")} data-rh-onboarding-done="">
+      <h2 className="text-base font-semibold text-foreground">{t("extension.onboarding.doneTitle")}</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        {fullName ? `Hồ sơ của ${fullName}` : "Hồ sơ của bạn"} đã kết nối với máy chủ.
+        {fullName ? t("extension.onboarding.doneSummary", { name: fullName }) : t("extension.onboarding.doneSummaryAnonymous")}
       </p>
 
       {error ? (
@@ -521,30 +518,29 @@ export function DoneStep({ fullName, error, onReconnect, onFinish }: DoneStepPro
             data-rh-onboarding-relogin=""
             className="mt-2 inline-flex w-full items-center justify-center rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground"
           >
-            Đăng nhập lại qua Web Portal
+            {t("extension.onboarding.relogin")}
           </button>
         </>
       ) : null}
 
       <ul className="mt-4 flex flex-col gap-2 text-left text-xs text-foreground">
         <li className="rounded-md border border-border px-3 py-2">
-          ✓ Tài khoản Web Portal đã kết nối — đăng nhập lại ở bất kỳ máy nào để khôi phục
+          ✓ {t("extension.onboarding.doneAccountLinked")}
         </li>
         <li className="rounded-md border border-border px-3 py-2">
-          ✓ Cài đặt mặc định đã áp dụng (Tiếng Việt, giọng đọc tiêu chuẩn)
+          ✓ {t("extension.onboarding.doneDefaultsApplied")}
         </li>
         <li className="rounded-md border border-border px-3 py-2">
-          <span className="font-medium">Bước tiếp theo (không bắt buộc):</span> thêm API key của bạn
-          trong{" "}
+          <span className="font-medium">{t("extension.onboarding.doneNextStep")}</span> {t("extension.onboarding.doneAddKeyIn")}{" "}
           <a
             href={portalUrl("/settings")}
             target="_blank"
             rel="noreferrer"
             className="text-primary underline"
           >
-            Cài đặt Web Portal
+            {t("extension.onboarding.donePortalLink")}
           </a>{" "}
-          để kích hoạt AI (BYOK — khóa của riêng bạn).
+          {t("extension.onboarding.doneByokHint")}
         </li>
       </ul>
 
@@ -554,7 +550,7 @@ export function DoneStep({ fullName, error, onReconnect, onFinish }: DoneStepPro
         data-rh-onboarding-finish=""
         className="mt-4 inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
       >
-        Bắt đầu đọc
+        {t("extension.onboarding.startReading")}
       </button>
     </section>
   );

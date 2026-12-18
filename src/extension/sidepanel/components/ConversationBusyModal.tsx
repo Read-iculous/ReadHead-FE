@@ -5,8 +5,10 @@
  */
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
 import { useChatStore } from "@/shared/stores/useChatStore";
+import { useTranslation } from "@/shared/i18n";
 
 export function ConversationBusyModal() {
+  const { t } = useTranslation();
   const busyModal = useChatStore((state) => state.busyModal);
   const setBusyModal = useChatStore((state) => state.setBusyModal);
 
@@ -14,9 +16,9 @@ export function ConversationBusyModal() {
     <Dialog open={busyModal !== null} onOpenChange={(open) => !open && setBusyModal(null)}>
       <DialogContent data-rh-busy-modal="" className="max-w-[300px]">
         <DialogHeader>
-          <DialogTitle className="text-sm">Hội thoại đang bận</DialogTitle>
+          <DialogTitle className="text-sm">{t("sidepanel.busy.title")}</DialogTitle>
           <DialogDescription className="text-xs">
-            Hội thoại này đang stream trong tab khác. Hãy đợi hoàn tất hoặc chuyển sang tab đó.
+            {t("sidepanel.busy.body")}
           </DialogDescription>
         </DialogHeader>
       </DialogContent>

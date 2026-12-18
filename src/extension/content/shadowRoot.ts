@@ -13,6 +13,7 @@
  * to be a shadow host, and the closed root still hides from host-page JS.
  */
 import shadowStyles from "@shared/styles/shadow-dom.css?inline";
+import { applyTheme, type RhTheme } from "@/shared/theme/tokens";
 
 const HOST_TAG = "readhead-overlay-root";
 
@@ -37,6 +38,19 @@ export interface Overlay {
  */
 let activeOverlay: Overlay | null = null;
 
+/**
+ * G6: the account's `ui_theme`, mirrored onto the overlay host as
+ * `data-theme` so the `:host([data-theme="dark"])` token block applies to the
+ * selection menu, toasts, hint chip, highlight popover and bubble launcher.
+ * Kept at module level so a host recreated after a page wipe keeps the theme.
+ */
+let overlayTheme: RhTheme = "light";
+
+export function setOverlayTheme(theme: RhTheme): void {
+  overlayTheme = theme;
+  if (activeOverlay) applyTheme(activeOverlay.host, theme, "normal");
+}
+
 export function attachOverlay(doc: Document = document): Overlay {
   if (activeOverlay && activeOverlay.host.isConnected) return activeOverlay;
   activeOverlay = null;
@@ -48,6 +62,7 @@ export function attachOverlay(doc: Document = document): Overlay {
     const shadow = existing.shadowRoot;
     if (shadow) {
       activeOverlay = { host: existing, shadow };
+      applyTheme(existing, overlayTheme, "normal");
       return activeOverlay;
     }
     existing.remove();
@@ -58,6 +73,7 @@ export function attachOverlay(doc: Document = document): Overlay {
   host.style.setProperty("inset", "0");
   host.style.setProperty("z-index", "2147483646");
   host.style.setProperty("pointer-events", "none");
+  applyTheme(host, overlayTheme, "normal");
   doc.documentElement.appendChild(host);
 
   const shadow = host.attachShadow({ mode: "closed" });

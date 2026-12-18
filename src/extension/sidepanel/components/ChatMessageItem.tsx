@@ -10,7 +10,7 @@
  * badge + Retry; PERSISTENCE_FAILED → "Not saved" + Copy. Partial text is
  * NEVER discarded on any error path.
  */
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Check, Clock, Copy, Eye, PauseCircle, RefreshCw, ShieldOff } from "lucide-react";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { portalUrl } from "@/shared/services/config";
@@ -26,30 +26,74 @@ import {
 import { MarkdownViewer } from "./MarkdownViewer";
 import { CitationPill } from "./CitationPill";
 import { FeedbackWidget } from "./FeedbackWidget";
+import { useTranslation } from "@/shared/i18n";
 
 function openPortalSettings(): void {
   window.open(portalUrl("/settings"), "_blank", "noopener");
 }
 
+/** Whole seconds left until `retryAt` (epoch ms); 0 once it has passed. */
+function secondsUntil(retryAt: number | null | undefined, now: number): number {
+  return retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
+}
+
+/**
+ * 429 RATE_LIMIT_EXCEEDED — count down the server's Retry-After and keep
+ * Retry disabled until it reaches zero, so a click never re-trips the limit.
+ */
+function RateLimitRow({ retryAt, retry }: { retryAt: number | null | undefined; retry: (() => void) | null }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  const remaining = secondsUntil(retryAt, now);
+  useEffect(() => {
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [remaining, now]);
+
+  return (
+    <ErrorBanner
+      title={t("sidepanel.chat.rateLimit.title")}
+      description={remaining > 0 ? t("sidepanel.chat.rateLimit.waitSeconds", { seconds: remaining }) : t("sidepanel.chat.rateLimit.canRetry")}
+    >
+      {retry && (
+        <button
+          type="button"
+          data-rh-rate-limit-retry=""
+          onClick={retry}
+          disabled={remaining > 0}
+          className="inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[11px] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <RefreshCw size={11} aria-hidden />
+          {remaining > 0 ? t("sidepanel.chat.retryIn", { seconds: remaining }) : t("sidepanel.chat.retry")}
+        </button>
+      )}
+    </ErrorBanner>
+  );
+}
+
 /** Error banner row per ERROR_POLICY — text kept, action varies. */
 function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: (() => void) | null }) {
+  const { t } = useTranslation();
   const policy: ErrorPolicyKind | null = turn.error ? errorPolicyFor(turn.error.code) : null;
   if (!turn.error || !policy) return null;
 
   switch (policy) {
+    case "rate-limit":
+      return <RateLimitRow retryAt={turn.error.retryAt} retry={retry} />;
     case "key-invalid":
       return (
-        <ErrorBanner title={`API key không hợp lệ cho ${turn.provider ?? "provider hiện tại"}.`}>
+        <ErrorBanner title={t("sidepanel.chat.error.keyInvalidFor", { provider: turn.provider ?? t("sidepanel.chat.error.currentProvider") })}>
           <button type="button" onClick={openPortalSettings} className="underline">
-            Mở Cài đặt
+            {t("sidepanel.chat.error.openSettings")}
           </button>
         </ErrorBanner>
       );
     case "quota":
       return (
-        <ErrorBanner title="Đã vượt hạn mức của key.">
+        <ErrorBanner title={t("sidepanel.chat.error.quota")}>
           <button type="button" onClick={openPortalSettings} className="underline">
-            Mở Cài đặt
+            {t("sidepanel.chat.error.openSettings")}
           </button>
         </ErrorBanner>
       );
@@ -57,11 +101,11 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: (() => void) | n
       return (
         <div data-rh-notice="not-saved" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-[11px]">
           <span className="inline-flex items-center gap-1 font-medium">
-            <ShieldOff size={12} aria-hidden /> Không lưu được — nội dung chưa được lưu trên máy chủ.
+            <ShieldOff size={12} aria-hidden /> {t("sidepanel.chat.error.notSaved")}
           </span>
           <div className="mt-1 flex gap-2">
             {retry && (
-              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>{t("sidepanel.chat.retry")}</NoticeButton>
             )}
           </div>
         </div>
@@ -74,13 +118,13 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: (() => void) | n
       // F04-C2: no active key → say so + deep-link the portal `/settings`
       // vault (same openPortalSettings path the quota policy uses).
       return (
-        <ErrorBanner title="Chưa có API key đang bật cho provider này.">
+        <ErrorBanner title={t("sidepanel.chat.error.noKey")}>
           <span className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={openPortalSettings} className="underline">
-              Mở Cài đặt (vault)
+              {t("sidepanel.chat.error.openVault")}
             </button>
             {retry && (
-              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>{t("sidepanel.chat.retry")}</NoticeButton>
             )}
           </span>
         </ErrorBanner>
@@ -89,9 +133,9 @@ function TurnErrorRow({ turn, retry }: { turn: ChatTurn; retry: (() => void) | n
     case "catch-all":
     default:
       return (
-        <ErrorBanner title={turn.error.detail || "Đã xảy ra lỗi."} description={`Mã: ${turn.error.code}`}>
+        <ErrorBanner title={turn.error.detail || t("sidepanel.chat.error.generic")} description={t("sidepanel.chat.error.code", { code: turn.error.code })}>
           {retry && (
-              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>{t("sidepanel.chat.retry")}</NoticeButton>
             )}
         </ErrorBanner>
       );
@@ -119,6 +163,7 @@ function ChatMessageItemImpl(props: {
   retryParams: Omit<RunTurnParams, "prompt">;
 }) {
   const { turn, sessionId, tabId, retryParams } = props;
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const isUser = turn.role === "user";
   // Inline [UNCERTAIN] (BR-13) is derived at display time — distinct from
@@ -169,7 +214,7 @@ function ChatMessageItemImpl(props: {
         <div className="mb-1 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
           {turn.ephemeral && (
             <span data-rh-badge="ephemeral" className="inline-flex items-center gap-0.5 rounded-full border border-border px-1.5 py-px">
-              <Eye size={10} aria-hidden /> Không lưu (Privacy)
+              <Eye size={10} aria-hidden /> {t("sidepanel.chat.badge.ephemeral")}
             </span>
           )}
           {!isUser && turn.model && (
@@ -179,12 +224,12 @@ function ChatMessageItemImpl(props: {
           )}
           {inlineUncertain && (
             <span data-rh-badge="uncertain" className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 py-px text-amber-600">
-              <AlertTriangle size={10} aria-hidden /> Có điểm chưa chắc chắn — hãy đối chiếu nguồn
+              <AlertTriangle size={10} aria-hidden /> {t("sidepanel.chat.badge.uncertain")}
             </span>
           )}
           {turn.uncertaintyFlag && !inlineUncertain && (
             <span data-rh-badge="uncertainty-flag" className="inline-flex items-center gap-0.5 rounded-full border border-amber-500/50 bg-amber-500/10 px-1.5 py-px text-amber-600">
-              <AlertTriangle size={10} aria-hidden /> Mô hình tự đánh dấu thiếu chắc chắn
+              <AlertTriangle size={10} aria-hidden /> {t("sidepanel.chat.badge.uncertaintyFlag")}
             </span>
           )}
         </div>
@@ -201,7 +246,7 @@ function ChatMessageItemImpl(props: {
             <Clock size={10} aria-hidden />
             {turn.tokens.total} tokens
             {turn.tokens.input !== null && turn.tokens.output !== null
-              ? ` (vào ${turn.tokens.input} / ra ${turn.tokens.output})`
+              ? ` ${t("sidepanel.chat.tokensSplit", { input: turn.tokens.input, output: turn.tokens.output })}`
               : ""}
           </div>
         )}
@@ -213,23 +258,23 @@ function ChatMessageItemImpl(props: {
           {turn.incomplete && (
             <div data-rh-notice="incomplete" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
               <AlertTriangle size={11} aria-hidden />
-              Phản hồi bị cắt trước khi hoàn thành. Không tự động thử lại — bấm Thử lại để tạo lại từ đầu.
+              {t("sidepanel.chat.notice.incomplete")}
             </div>
           )}
           {turn.interrupted && (
             <div data-rh-notice="interrupted" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
               <PauseCircle size={11} aria-hidden />
-              Mất kết nối trước khi phản hồi hoàn tất.
+              {t("sidepanel.chat.notice.interrupted")}
               {retry && (
-              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>Thử lại</NoticeButton>
+              <NoticeButton onClick={retry} icon={<RefreshCw size={11} aria-hidden />}>{t("sidepanel.chat.retry")}</NoticeButton>
             )}
             </div>
           )}
           {turn.notSaved && (
             <div data-rh-notice="not-saved" className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-600">
-              <ShieldOff size={11} aria-hidden /> Không lưu được — hãy copy để giữ nội dung.
+              <ShieldOff size={11} aria-hidden /> {t("sidepanel.chat.notice.notSavedCopy")}
               <NoticeButton onClick={handleCopy} icon={copied ? <Check size={11} aria-hidden /> : <Copy size={11} aria-hidden />}>
-                {copied ? "Đã copy" : "Copy"}
+                {copied ? t("sidepanel.chat.copied") : t("sidepanel.chat.copy")}
               </NoticeButton>
             </div>
           )}

@@ -15,6 +15,7 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { fetchHistory } from "@/web/services/webPortalService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
+import { formatDateTime } from "@/shared/i18n";
 
 const PAGE_SIZE = 20;
 
@@ -183,7 +184,7 @@ export function HistoryPanel(): ReactNode {
                 </a>
                 {/* UTC on the wire, rendered in the user's local time (§4.2). */}
                 <time dateTime={item.visited_at} className="shrink-0 text-xs text-muted-foreground">
-                  {new Date(item.visited_at).toLocaleString()}
+                  {formatDateTime(item.visited_at)}
                 </time>
               </div>
               <p className="mt-1 truncate text-xs text-muted-foreground">

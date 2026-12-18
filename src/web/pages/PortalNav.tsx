@@ -42,7 +42,7 @@ export function PortalNav(): ReactNode {
             <BookOpenText className="h-4.5 w-4.5" aria-hidden="true" />
           </span>
           <span className="text-sm font-bold tracking-tight text-foreground">
-            Trợ lý đọc hiểu ReadHead
+            {t("web.home.brandName")}
           </span>
         </div>
         <nav className="flex flex-wrap items-center gap-1.5 text-sm" aria-label={t("web.home.navAria")}>

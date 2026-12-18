@@ -25,10 +25,12 @@ import {
   sendTokenHandoff,
 } from "@/web/auth/extensionHandoff";
 import { getAccessToken, getRefreshToken } from "@/web/auth/tokenStore";
+import { Trans, useTranslation } from "@/shared/i18n";
 
 type Phase = "detecting" | "not-installed" | "ready" | "sent" | "fallback";
 
 export function ConnectExtensionPage(): ReactNode {
+  const { t } = useTranslation();
   const status = useWebAuthStore((state) => state.status);
   const [phase, setPhase] = useState<Phase>("detecting");
   const [fallbackUrl, setFallbackUrl] = useState<string | null>(null);
@@ -91,37 +93,31 @@ export function ConnectExtensionPage(): ReactNode {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6">
-      <h1 className="text-2xl font-semibold text-foreground">Kết nối extension</h1>
+      <h1 className="text-2xl font-semibold text-foreground">{t("web.connect.title")}</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Chuyển phiên đăng nhập từ Web Portal sang extension ReadHead — không
-        cần đăng nhập lại.
+        {t("web.connect.intro")}
       </p>
 
       {status === "anon" ? (
         <div className="mt-6 rounded-md border border-border bg-card p-4 text-sm">
-          <p className="text-foreground">Bạn chưa đăng nhập.</p>
+          <p className="text-foreground">{t("web.connect.signedOut")}</p>
           <Link
             to="/login?redirect=%2Fconnect-extension"
             className="mt-2 inline-block font-medium text-primary underline"
           >
-            Đăng nhập để kết nối extension
+            {t("web.connect.signIn")}
           </Link>
         </div>
       ) : phase === "detecting" ? (
         <div role="status" className="mt-6 flex items-center gap-3 text-sm text-muted-foreground">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          Đang tìm extension ReadHead trong trình duyệt…
+          {t("web.connect.detecting")}
         </div>
       ) : phase === "not-installed" ? (
         <div className="mt-6 rounded-md border border-border bg-card p-4 text-sm" data-rh-connect-not-installed="">
-          <p className="font-medium text-foreground">Chưa phát hiện extension ReadHead.</p>
+          <p className="font-medium text-foreground">{t("web.connect.notInstalled")}</p>
           <p className="mt-2 text-muted-foreground">
-            Hãy cài đặt extension trước, mở lại trang này rồi bấm kết nối. Xem
-            hướng dẫn cài đặt tại{" "}
-            <Link to="/docs/installation" className="text-primary underline">
-              Trung tâm trợ giúp
-            </Link>
-            .
+            <Trans i18nKey="web.connect.notInstalledHint" components={{ link: <Link to="/docs/installation" className="text-primary underline" /> }} />
           </p>
         </div>
       ) : phase === "sent" ? (
@@ -130,35 +126,32 @@ export function ConnectExtensionPage(): ReactNode {
           data-rh-connect-sent=""
           role="status"
         >
-          <p className="font-medium text-foreground">Đã kết nối extension!</p>
+          <p className="font-medium text-foreground">{t("web.connect.sent")}</p>
           <p className="mt-2 text-muted-foreground">
-            Extension đã nhận và xác thực phiên đăng nhập. Bạn có thể đóng tab
-            này và mở Side Panel để bắt đầu đọc.
+            {t("web.connect.sentHint")}
           </p>
         </div>
       ) : phase === "fallback" && fallbackUrl ? (
         <div className="mt-6 rounded-md border border-border bg-card p-4 text-sm" data-rh-connect-fallback="">
-          <p className="font-medium text-foreground">Cần một bước cuối cùng.</p>
+          <p className="font-medium text-foreground">{t("web.connect.fallback")}</p>
           <p className="mt-2 text-muted-foreground">
-            Không gửi được phiên trực tiếp. Mở trang kết nối của extension — nó
-            sẽ nhận phiên rồi tự đóng tab.
+            {t("web.connect.fallbackHint")}
           </p>
           <Button className="mt-3 w-full" onClick={() => window.location.assign(fallbackUrl)}>
-            Mở ReadHand để hoàn tất
+            {t("web.connect.fallbackButton")}
           </Button>
         </div>
       ) : (
         <div className="mt-6 rounded-md border border-border bg-card p-4 text-sm" data-rh-connect-ready="">
-          <p className="font-medium text-foreground">Đã phát hiện extension ReadHead.</p>
+          <p className="font-medium text-foreground">{t("web.connect.ready")}</p>
           <Button className="mt-3 w-full" onClick={() => void onConnect()} data-rh-connect-button="">
-            Kết nối với extension
+            {t("web.connect.connect")}
           </Button>
         </div>
       )}
 
       <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
-        Token chỉ được chuyển trong phiên đăng nhập của chính bạn, qua kết nối
-        first-party giữa Web Portal và extension; không bao giờ được ghi log.
+        {t("web.connect.security")}
       </p>
     </main>
   );

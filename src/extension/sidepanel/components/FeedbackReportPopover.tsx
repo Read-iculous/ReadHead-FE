@@ -6,10 +6,11 @@
  */
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "@/shared/i18n";
 import {
   AI_FEEDBACK_COMMENT_MAX,
   AI_FEEDBACK_REASONS,
-  AI_FEEDBACK_REASON_LABELS,
+  aiFeedbackReasonLabel,
   type AIFeedbackReason,
 } from "@/shared/types/feedback";
 
@@ -23,6 +24,7 @@ export function FeedbackReportPopover(props: {
   onSubmit: () => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const {
     selected,
     comment,
@@ -43,7 +45,7 @@ export function FeedbackReportPopover(props: {
     <div
       data-rh-feedback-popover=""
       role="dialog"
-      aria-label="Báo cáo phản hồi"
+      aria-label={t("sidepanel.feedback.reportLabel")}
       className="mt-1 w-full rounded-lg border border-border bg-card p-2 shadow-md"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -54,11 +56,11 @@ export function FeedbackReportPopover(props: {
     >
       <div className="mb-1.5 flex items-center gap-2">
         <span className="flex-1 text-[11px] font-medium text-foreground">
-          Phản hồi này có vấn đề gì?
+          {t("sidepanel.feedback.reportTitle")}
         </span>
         <button
           type="button"
-          aria-label="Đóng báo cáo"
+          aria-label={t("sidepanel.feedback.reportClose")}
           onClick={onClose}
           className="rounded p-0.5 text-muted-foreground hover:bg-accent"
         >
@@ -83,7 +85,7 @@ export function FeedbackReportPopover(props: {
                   : "border-border text-muted-foreground hover:bg-accent")
               }
             >
-              {AI_FEEDBACK_REASON_LABELS[reason]}
+              {aiFeedbackReasonLabel(reason)}
             </button>
           );
         })}
@@ -94,9 +96,9 @@ export function FeedbackReportPopover(props: {
         value={comment}
         maxLength={AI_FEEDBACK_COMMENT_MAX}
         onChange={(event) => onCommentChange(event.target.value)}
-        placeholder="Mô tả thêm (không bắt buộc)…"
+        placeholder={t("sidepanel.feedback.commentPlaceholder")}
         rows={2}
-        aria-label="Nhận xét chi tiết"
+        aria-label={t("sidepanel.feedback.commentLabel")}
         className="mt-1.5 w-full resize-y rounded-md border border-border bg-background p-1.5 text-[11px] text-foreground placeholder:text-muted-foreground"
       />
       <div className="text-right text-[9px] text-muted-foreground">
@@ -115,7 +117,7 @@ export function FeedbackReportPopover(props: {
           onClick={onClose}
           className="rounded-md border border-border px-2 py-1 text-[10px] text-muted-foreground hover:bg-accent"
         >
-          Đóng
+          {t("sidepanel.feedback.close")}
         </button>
         <button
           type="button"
@@ -124,7 +126,7 @@ export function FeedbackReportPopover(props: {
           disabled={submitting}
           className="rounded-md bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >
-          {submitting ? "Đang gửi…" : "Gửi báo cáo"}
+          {submitting ? t("sidepanel.feedback.sending") : t("sidepanel.feedback.reportSubmit")}
         </button>
       </div>
     </div>

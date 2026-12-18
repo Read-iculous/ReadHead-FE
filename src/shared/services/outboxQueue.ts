@@ -13,6 +13,7 @@
  *    ADR-16 — see syncClient).
  */
 import { createIdbStore, type IdbStore } from "./idb";
+import { message } from "./messageCatalog";
 import type { OutboxItem, SyncMutation } from "@/shared/types/sync";
 
 export const OUTBOX_MAX_ITEMS = 500;
@@ -27,7 +28,10 @@ export class OutboxFullError extends Error {
   readonly queuedCount: number;
   constructor(queuedCount: number) {
     super(
-      "Bộ nhớ ngoại tuyến đã đầy. Kết nối lại Internet để đồng bộ trước khi tiếp tục — thay đổi mới không thể lưu offline.",
+      message(
+        "common.errors.outboxFull",
+        "Bộ nhớ ngoại tuyến đã đầy. Kết nối lại Internet để đồng bộ trước khi tiếp tục — thay đổi mới không thể lưu offline.",
+      ),
     );
     this.name = "OutboxFullError";
     this.queuedCount = queuedCount;

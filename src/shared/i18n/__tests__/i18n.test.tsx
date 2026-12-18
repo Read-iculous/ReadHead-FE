@@ -18,6 +18,7 @@ import {
   applyUiLanguage,
   formatDateTime,
   formatNumber,
+  formatRelativeTime,
   hydrateI18nLanguage,
   initI18n,
   setInterfaceLanguage,
@@ -195,5 +196,18 @@ describe("Intl formatting with the active locale", () => {
     expect(formatDateTime(iso, { dateStyle: "long", timeZone: "UTC" })).toContain("December");
     await applyUiLanguage("vi");
     expect(formatDateTime(iso, { dateStyle: "long", timeZone: "UTC" })).toContain("tháng 12");
+  });
+
+  it("formats relative times in the active locale (G5)", async () => {
+    const now = Date.parse("2026-12-08T12:00:00Z");
+    const ago = (ms: number) => now - ms;
+    expect(formatRelativeTime(ago(5 * 60_000), now)).toBe("5 phút trước");
+    expect(formatRelativeTime(ago(3 * 3_600_000), now)).toBe("3 giờ trước");
+    await applyUiLanguage("en");
+    expect(formatRelativeTime(ago(10_000), now)).toBe("now");
+    expect(formatRelativeTime(ago(5 * 60_000), now)).toBe("5 minutes ago");
+    expect(formatRelativeTime(ago(3 * 3_600_000), now)).toBe("3 hours ago");
+    expect(formatRelativeTime(ago(3 * 86_400_000), now)).toMatch(/12\/0[45]\/2026/);
+    expect(formatRelativeTime("not-a-date", now)).toBe("");
   });
 });

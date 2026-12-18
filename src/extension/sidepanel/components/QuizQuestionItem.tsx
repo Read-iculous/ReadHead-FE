@@ -6,6 +6,7 @@
  */
 import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import type { QuizQuestion, QuizReviewItem } from "@/shared/types/quiz";
+import { useTranslation } from "@/shared/i18n";
 
 export function QuizQuestionItem(props: {
   question: QuizQuestion;
@@ -19,6 +20,7 @@ export function QuizQuestionItem(props: {
   onSelect?: (optionIndex: number) => void;
 }) {
   const { question, index, total, selected, review, invalid, onSelect } = props;
+  const { t } = useTranslation();
   const graded = review !== undefined;
   const disabled = graded || !onSelect;
 
@@ -32,10 +34,10 @@ export function QuizQuestionItem(props: {
       }
     >
       <legend className="px-1 text-[11px] font-medium text-muted-foreground">
-        Câu {index + 1}/{total}
+        {t("sidepanel.quiz.questionOf", { index: index + 1, total })}
         {invalid && (
           <span className="ml-1 inline-flex items-center gap-0.5 text-amber-600">
-            <AlertCircle size={10} aria-hidden /> chưa trả lời
+            <AlertCircle size={10} aria-hidden /> {t("sidepanel.quiz.notAnswered")}
           </span>
         )}
       </legend>
@@ -76,8 +78,8 @@ export function QuizQuestionItem(props: {
                 className="accent-[hsl(var(--rh-primary))]"
               />
               <span className="flex-1">{option}</span>
-              {isCorrectOption && <CheckCircle2 size={13} aria-label="Đáp án đúng" className="text-emerald-600" />}
-              {isWrongPick && <XCircle size={13} aria-label="Bạn chọn sai" className="text-red-600" />}
+              {isCorrectOption && <CheckCircle2 size={13} aria-label={t("sidepanel.quiz.correctAnswer")} className="text-emerald-600" />}
+              {isWrongPick && <XCircle size={13} aria-label={t("sidepanel.quiz.wrongPick")} className="text-red-600" />}
             </label>
           );
         })}

@@ -20,9 +20,9 @@ interface ToastProps {
 }
 
 const KIND_STYLE: Record<ToastKind, { color: string; Icon: typeof Info }> = {
-  success: { color: "#15803d", Icon: CheckCircle2 },
-  error: { color: "#b91c1c", Icon: XCircle },
-  info: { color: "#1d4ed8", Icon: Info },
+  success: { color: "var(--rh-status-success)", Icon: CheckCircle2 },
+  error: { color: "var(--rh-status-error)", Icon: XCircle },
+  info: { color: "var(--rh-status-info)", Icon: Info },
 };
 
 function Toast({ message, kind, position }: ToastProps) {

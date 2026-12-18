@@ -36,6 +36,7 @@ import {
   patchWebHighlight,
 } from "@/web/services/webPortalService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
+import { formatDateTime } from "@/shared/i18n";
 import { HIGHLIGHT_COLORS, type HighlightColor, type HighlightItem } from "@/shared/types/highlights";
 import type { Page } from "@/web/types/portal";
 
@@ -175,7 +176,7 @@ function HighlightRow({ item }: { item: HighlightItem }): ReactNode {
           />
         ))}
         <span className="ml-auto text-xs text-muted-foreground">
-          {t("web.highlights.updated", { date: new Date(item.updated_at).toLocaleDateString() })}
+          {t("web.highlights.updated", { date: formatDateTime(item.updated_at, { dateStyle: "medium" }) })}
         </span>
       </div>
 
