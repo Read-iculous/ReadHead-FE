@@ -13,10 +13,51 @@
  * credentials flow through the proxy: the extension is X-User-ID-only
  * (ADR-17) and the header is built by the calling context.
  *
+ * Target allowlist (B2): a sender check alone would let any bug in a content
+ * script (code that runs inside arbitrary pages) turn the worker into a
+ * CORS-exempt fetcher for ANY URL. Both handlers therefore only forward
+ * requests to the ReadHead API — the build-time origin or the active
+ * profile's server (`identity.apiOrigin`) — under `/api/v1/` or the
+ * configured stream path. Everything else is refused before `fetch`.
+ *
  * SSE uses a Port ("sse-proxy") instead of one-shot messages: every streamed
  * chunk is a port message, which keeps the MV3 worker's idle timer reset for
  * the duration of the generation.
  */
+import { API_ORIGIN, STREAM_URL } from "@/shared/services/config";
+import { currentIdentity, resolveApiOrigin } from "@/shared/services/identity";
+
+const API_PATH_PREFIX = "/api/v1/";
+
+/**
+ * Is `raw` a ReadHead API URL the worker may fetch for a content script?
+ * Allowed: http(s), no embedded credentials, origin = build-time API origin
+ * or the active profile's server, path under `/api/v1/` (or the stream path).
+ */
+export async function isAllowedProxyTarget(raw: string): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    return false;
+  }
+  const origins = new Set<string>([API_ORIGIN]);
+  try {
+    origins.add(resolveApiOrigin(await currentIdentity()));
+  } catch {
+    // Unreadable/malformed profile origin → only the build-time origin.
+  }
+  if (!origins.has(url.origin)) return false;
+  const streamPath = new URL(STREAM_URL).pathname;
+  return url.pathname.startsWith(API_PATH_PREFIX) || url.pathname === streamPath;
+}
+
+/** Thrown (API_PROXY) / posted (sse-proxy) for a refused target. */
+export const PROXY_TARGET_REFUSED = "API_PROXY target not allowed";
+
 interface ProxySpec {
   method: string;
   url: string;
@@ -33,6 +74,9 @@ export interface ProxyResult {
 
 /** Execute one JSON API request on behalf of a content script. */
 export async function proxyApi(spec: ProxySpec): Promise<ProxyResult> {
+  if (typeof spec.url !== "string" || !(await isAllowedProxyTarget(spec.url))) {
+    throw new Error(PROXY_TARGET_REFUSED);
+  }
   const response = await fetch(spec.url, {
     method: spec.method,
     headers: spec.headers,
@@ -66,6 +110,10 @@ export function registerSseProxy(): void {
       const spec = raw as ProxySpec;
       void (async () => {
         try {
+          if (!(await isAllowedProxyTarget(spec.url))) {
+            port.postMessage({ error: PROXY_TARGET_REFUSED });
+            return;
+          }
           const response = await fetch(spec.url, {
             method: spec.method ?? "POST",
             headers: spec.headers,
