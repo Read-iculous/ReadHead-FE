@@ -1,12 +1,12 @@
 /**
- * Privacy sections (§4.3, FE-38) — Privacy Mode (turn-off confirm + session
- * banner note), Domain Blacklist (tag input, ≤100 × ≤255, no URL///:), Data
- * Protection (preflight-modal toggle, Feature H), Personalization Consent
- * (opt-in, revoke prompts the deep-link-only dialog — the portal NEVER
- * deletes personalization data implicitly) and the Privacy Center (Delete
- * All History / Delete All Conversations with `skipped_streaming` reporting /
- * Delete My Account deep-link). Every destructive action has its own confirm
- * with the exact scope + backup disclosure (FR-HIS-10).
+ * Privacy sections (§4.3, FE-38) — Privacy & Data Protection (ONE card,
+ * owner decision 18/12: two independent switches with their own confirm
+ * dialogs — Privacy Mode turn-off confirm + session banner note, Data
+ * Protection silent PII scan per Feature H), Domain Blacklist (tag input,
+ * ≤100 × ≤255, no URL///:) and the Privacy Center (Delete All History /
+ * Delete All Conversations with `skipped_streaming` reporting / Delete My
+ * Account deep-link). Every destructive action has its own confirm with the
+ * exact scope + backup disclosure (FR-HIS-10).
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Switch } from "@/shared/components/ui/switch";
 import { toast } from "@/shared/components/ui/use-toast";
 import { translate } from "@/shared/i18n";
-import { clearAllHistory, deleteAllConversations } from "@/web/services/webPortalService";
+import { clearAllHistory, deleteAllConversations, downloadGdprExport } from "@/web/services/webPortalService";
 import type { Settings } from "@/shared/types/settings";
 
 export interface SettingsWriter {
@@ -82,39 +82,69 @@ function SettingsRow({ title, hint, children }: { title: string; hint?: string; 
 }
 
 // ---------------------------------------------------------------------------
-// Privacy Mode
+// Privacy & Data Protection (one card, two independent switches — owner
+// decision 18/12: the two privacy toggles live in the same group)
 // ---------------------------------------------------------------------------
 
+/**
+ * Merged privacy card. Each row keeps its OWN semantics, confirm dialog and
+ * BE flag — only the visual container is shared:
+ *  - Privacy Mode (`privacy_mode_enabled`): stop recording new reading/chat
+ *    data; turning OFF requires the explicit confirm (spec §4.3).
+ *  - Data Protection (`data_protection_mode`): silent outbound PII scan;
+ *    turning ON requires the explicit confirm (Feature H).
+ */
 export function PrivacyModeSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
   const { t } = useTranslation();
   const [confirmOff, setConfirmOff] = useState(false);
+  const [confirmProtection, setConfirmProtection] = useState(false);
 
   return (
     <section className="rounded-md border p-4" aria-label="Privacy Mode" data-rh-privacy-mode>
-      <h3 className="mb-1 text-base font-semibold">Privacy Mode</h3>
-      <SettingsRow
-        title={t("web.settings.privacyModeRow")}
-        hint={t("web.settings.privacyModeHint")}
-      >
-        <Switch
-          aria-label={t("web.settings.privacyModeAria")}
-          checked={settings.privacy_mode_enabled}
-          disabled={writer.pending}
-          onCheckedChange={(next) => {
-            if (!next) {
-              // OFF requires the explicit confirm (spec §4.3).
-              setConfirmOff(true);
-              return;
-            }
-            writer.patch({ privacy_mode_enabled: true }, "Privacy Mode");
-          }}
-        />
-      </SettingsRow>
-      {settings.privacy_mode_enabled ? (
-        <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground" data-rh-privacy-banner>
-          {t("web.settings.privacyModeBanner")}
-        </p>
-      ) : null}
+      <h3 className="mb-1 text-base font-semibold">{t("web.settings.privacySectionHeading")}</h3>
+      <p className="text-xs text-muted-foreground">{t("web.settings.privacySectionNote")}</p>
+      <div className="mt-3">
+        <SettingsRow
+          title={t("web.settings.privacyModeRow")}
+          hint={t("web.settings.privacyModeHint")}
+        >
+          <Switch
+            aria-label={t("web.settings.privacyModeAria")}
+            checked={settings.privacy_mode_enabled}
+            disabled={writer.pending}
+            onCheckedChange={(next) => {
+              if (!next) {
+                // OFF requires the explicit confirm (spec §4.3).
+                setConfirmOff(true);
+                return;
+              }
+              writer.patch({ privacy_mode_enabled: true }, "Privacy Mode");
+            }}
+          />
+        </SettingsRow>
+        {settings.privacy_mode_enabled ? (
+          <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground" data-rh-privacy-banner>
+            {t("web.settings.privacyModeBanner")}
+          </p>
+        ) : null}
+        <SettingsRow
+          title={t("web.settings.dataProtectionRow")}
+          hint={t("web.settings.dataProtectionHint")}
+        >
+          <Switch
+            aria-label={t("web.settings.dataProtectionAria")}
+            checked={settings.data_protection_mode}
+            disabled={writer.pending}
+            onCheckedChange={(next) => {
+              if (next) {
+                setConfirmProtection(true);
+                return;
+              }
+              writer.patch({ data_protection_mode: false }, "Data Protection");
+            }}
+          />
+        </SettingsRow>
+      </div>
 
       <Dialog open={confirmOff} onOpenChange={setConfirmOff}>
         <DialogContent>
@@ -135,6 +165,30 @@ export function PrivacyModeSection({ settings, writer }: { settings: Settings; w
               }}
             >
               {t("web.settings.privacyOffConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmProtection} onOpenChange={setConfirmProtection}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("web.settings.dataProtectionTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t("web.settings.dataProtectionBody")}
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmProtection(false)}>
+              {t("web.settings.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmProtection(false);
+                writer.patch({ data_protection_mode: true }, "Data Protection");
+              }}
+            >
+              {t("web.settings.enable")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -243,164 +297,23 @@ export function BlacklistSection({ settings, writer }: { settings: Settings; wri
 }
 
 // ---------------------------------------------------------------------------
-// Data Protection (Feature H — preflight modal blocks by default)
-// ---------------------------------------------------------------------------
-
-export function DataProtectionSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
-  const { t } = useTranslation();
-  const [confirm, setConfirm] = useState(false);
-
-  return (
-    <section className="rounded-md border p-4" aria-label={t("web.settings.dataProtectionAria")}>
-      <h3 className="mb-1 text-base font-semibold">{t("web.settings.dataProtectionHeading")}</h3>
-      <SettingsRow
-        title={t("web.settings.dataProtectionRow")}
-        hint={t("web.settings.dataProtectionHint")}
-      >
-        <Switch
-          aria-label={t("web.settings.dataProtectionAria")}
-          checked={settings.data_protection_mode}
-          disabled={writer.pending}
-          onCheckedChange={(next) => {
-            if (next) {
-              setConfirm(true);
-              return;
-            }
-            writer.patch({ data_protection_mode: false }, "Data Protection");
-          }}
-        />
-      </SettingsRow>
-
-      <Dialog open={confirm} onOpenChange={setConfirm}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("web.settings.dataProtectionTitle")}</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            {t("web.settings.dataProtectionBody")}
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirm(false)}>
-              {t("web.settings.cancel")}
-            </Button>
-            <Button
-              onClick={() => {
-                setConfirm(false);
-                writer.patch({ data_protection_mode: true }, "Data Protection");
-              }}
-            >
-              {t("web.settings.enable")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Personalization Consent
-// ---------------------------------------------------------------------------
-
-/**
- * Shared revoke prompt (§4.3, FE-38 + FE-39): consent turning OFF never
- * deletes anything — it offers deep-links to the deletion surfaces and the
- * explicit PATCH only happens on the user's confirm. Used by BOTH the
- * Personalization section and the FE-39 permission summary checkbox.
- */
-export function RevokeConsentDialog({
-  open,
-  onOpenChange,
-  onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onConfirm: () => void;
-}): ReactNode {
-  const { t } = useTranslation();
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("web.settings.revokeTitle")}</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          {t("web.settings.revokeBody")}
-        </p>
-        <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>
-            <Link to="/dashboard" className="text-primary underline">
-              {t("web.settings.revokeDeleteHistory")}
-            </Link>
-          </li>
-          <li>
-            <Link to="/highlights" className="text-primary underline">
-              {t("web.settings.revokeDeleteHighlights")}
-            </Link>
-          </li>
-        </ul>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t("web.settings.later")}
-          </Button>
-          <Button onClick={onConfirm}>{t("web.settings.revokeConfirm")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-export function PersonalizationSection({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
-  const { t } = useTranslation();
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
-
-  return (
-    <section className="rounded-md border p-4" aria-label={t("web.settings.personalizationAria")}>
-      <h3 className="mb-1 text-base font-semibold">{t("web.settings.personalizationHeading")}</h3>
-      <p className="text-xs text-muted-foreground">
-        {t("web.settings.personalizationNote")}
-      </p>
-      <SettingsRow title={t("web.settings.personalizationRow")}>
-        <Switch
-          aria-label={t("web.settings.personalizationRowAria")}
-          checked={settings.personalization_consent}
-          disabled={writer.pending}
-          onCheckedChange={(next) => {
-            if (next) {
-              writer.patch({ personalization_consent: true }, "Personalization");
-              return;
-            }
-            setConfirmRevoke(true);
-          }}
-        />
-      </SettingsRow>
-      {settings.personalization_consent ? (
-        <p className="text-xs text-muted-foreground">
-          {t("web.settings.personalizationPrivacyNote")}
-        </p>
-      ) : null}
-
-      <RevokeConsentDialog
-        open={confirmRevoke}
-        onOpenChange={setConfirmRevoke}
-        onConfirm={() => {
-          setConfirmRevoke(false);
-          writer.patch({ personalization_consent: false }, "Personalization");
-        }}
-      />
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Privacy Center
 // ---------------------------------------------------------------------------
+
 
 export function PrivacyCenterSection(): ReactNode {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [confirmHistory, setConfirmHistory] = useState(false);
   const [confirmConversations, setConfirmConversations] = useState(false);
+
+  // GDPR export moved here from the dashboard (owner decision 18/12): the
+  // download happens in-place — no navigation, the endpoint streams the
+  // JSON attachment itself.
+  const gdprExport = useMutation({
+    mutationFn: downloadGdprExport,
+    onError: () => toast({ title: t("web.settings.exportFailed"), variant: "destructive" }),
+  });
 
   const wipeHistory = useMutation({
     mutationFn: clearAllHistory,
@@ -474,11 +387,13 @@ export function PrivacyCenterSection(): ReactNode {
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/dashboard">{t("web.settings.gdprExportLink")}</Link>
-            </Button>
-            <Button variant="outline" size="sm" asChild>
-              <Link to="/dashboard">{t("web.settings.exportNotesLink")}</Link>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={gdprExport.isPending}
+              onClick={() => gdprExport.mutate()}
+            >
+              {t("web.settings.gdprExportLink")}
             </Button>
           </span>
         </li>

@@ -3,7 +3,9 @@
  *   public: /register /login /forgot-password /reset-password /verify-email
  *           /goodbye /connect-extension (FE-37)
  *   user:   / (= Help Center home, §3) /account /dashboard /settings
- *           /preferences /highlights /conversations /quiz
+ *           /highlights /conversations /quiz — the former /preferences page
+ *           (theme + UI language only) was removed 2026-12-18 (owner
+ *           decision): its controls now live in the shared PortalNav.
  *   admin:  /admin (FE-21 pages)
  * The old standalone `/dashboard/history` and the docs-only home redirect
  * into their FE-38 counterparts.
@@ -32,7 +34,6 @@ const OverviewPage = lazy(() => import("./pages/dashboard/OverviewPage").then((m
 const HighlightsPage = lazy(() => import("./pages/dashboard/HighlightsPage").then((m) => ({ default: m.HighlightsPage })));
 const AccountSettingsPage = lazy(() => import("./pages/account/AccountSettingsPage").then((m) => ({ default: m.AccountSettingsPage })));
 const SettingsPage = lazy(() => import("./pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })));
-const PreferencesPage = lazy(() => import("./pages/settings/PreferencesPage").then((m) => ({ default: m.PreferencesPage })));
 const ConversationsPage = lazy(() => import("./pages/conversations/ConversationsPage").then((m) => ({ default: m.ConversationsPage })));
 const QuizPage = lazy(() => import("./pages/quiz/QuizPage").then((m) => ({ default: m.QuizPage })));
 const PlaceholderPage = lazy(() => import("./pages/PlaceholderPage").then((m) => ({ default: m.PlaceholderPage })));
@@ -120,14 +121,6 @@ export function WebRouter() {
         element={
           <RequireAuth>
             <SettingsPage />
-          </RequireAuth>
-        }
-      />
-      <Route
-        path="/preferences"
-        element={
-          <RequireAuth>
-            <PreferencesPage />
           </RequireAuth>
         }
       />

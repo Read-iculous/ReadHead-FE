@@ -1,21 +1,19 @@
 /**
  * "Quyền truy cập" group of `/settings` (§4.3, FE-39) — the consolidated
- * permission checkboxes. Exactly FOUR boxes, each mapping to an EXISTING
+ * permission checkboxes. Exactly THREE boxes, each mapping to an EXISTING
  * settings field (no new permission ever):
  *  1. Read page content — always on while the extension is on: disabled.
  *  2. Reading time / history → `dwell_tracking_enabled` (PATCH).
  *  3. Camera gaze → `gaze_assist_enabled` — first enable delegates to the
  *     camera consent card (getUserMedia guidance) BEFORE any PATCH.
- *  4. Personalization → `personalization_consent` — turning OFF opens the
- *     deep-link-only revoke prompt (the portal never deletes implicitly).
  * State mirrors the hydrated settings (post-sync truth from other devices);
  * every box is disabled while a PATCH is in flight. Gaze ON + Privacy Mode
  * ON is NOT a conflict — the engine just pauses (visible note).
  */
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Settings } from "@/shared/types/settings";
-import { RevokeConsentDialog, type SettingsWriter } from "./PrivacySections";
+import type { SettingsWriter } from "./PrivacySections";
 
 export function PermissionAccessSection({
   settings,
@@ -28,7 +26,6 @@ export function PermissionAccessSection({
   onGazeEnableRequest: () => void;
 }): ReactNode {
   const { t } = useTranslation();
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
 
   // Not a conflict: Privacy Mode simply pauses the gaze engine (§4.3).
   const gazePausedByPrivacy = settings.privacy_mode_enabled && settings.gaze_assist_enabled;
@@ -108,42 +105,7 @@ export function PermissionAccessSection({
             </p>
           ) : null}
         </li>
-        <li>
-          <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              checked={settings.personalization_consent}
-              disabled={writer.pending}
-              aria-label={t("web.settings.permPersonalization")}
-              data-rh-permission-personalization=""
-              onChange={(e) => {
-                if (e.target.checked) {
-                  writer.patch({ personalization_consent: true }, "Personalization");
-                  return;
-                }
-                setConfirmRevoke(true);
-              }}
-            />
-            <span>
-              <span className="font-medium">{t("web.settings.permPersonalization")}</span>
-              <span className="block text-xs text-muted-foreground">
-                {t("web.settings.permPersonalizationHint")}
-              </span>
-            </span>
-          </label>
-        </li>
       </ul>
-
-      {/* Revoke = deep-link-only prompt (never an implicit delete). */}
-      <RevokeConsentDialog
-        open={confirmRevoke}
-        onOpenChange={setConfirmRevoke}
-        onConfirm={() => {
-          setConfirmRevoke(false);
-          writer.patch({ personalization_consent: false }, "Personalization");
-        }}
-      />
     </section>
   );
 }
