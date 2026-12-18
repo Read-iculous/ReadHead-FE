@@ -1,11 +1,13 @@
 /**
- * Auto-gen quiz theo dwell (FE-36, Spec v2 §4.4).
+ * Auto-gen quiz theo reading pace (FE-36, Spec v2 §4.4, revised 18/12).
  *
- * Khi setting `auto_quiz_enabled` BẬT (BE-35; mặc định TẮT — opt-in) và hệ
- * thống thấy user ĐỌC XONG bài dài (dwell ≥ AUTO_QUIZ_MIN_DWELL_SECONDS +
- * tiến độ cuộn ≥ 92% + ≥ AUTO_QUIZ_MIN_WORDS từ — cùng ngưỡng "bài dài"
- * FE-13), extension TỰ gen quiz MỘT LẦN cho bài đó (`POST /quiz/generate`
- * với ngữ cảnh trang) → quiz toast + client-side card trong session chat.
+ * Khi setting `auto_quiz_enabled` BẬT (mặc định TẮT — opt-in) và người đọc
+ * vừa đi qua khoảng 200-300 từ ĐẦU của bài (wordsCovered từ typography đo lúc
+ * load — `readingPace.ts`) với tốc độ đọc hợp lý (span cuộn ≥ 30s-1p30s
+ * tùy số từ), extension TỰ gen quiz MỘT LẦN trên 200-300 từ GẦN NHẤT vừa
+ * đọc (cửa sổ trượt kết thúc ở vị trí hiện tại — `POST /quiz/generate`) → quiz toast + card trong session chat. Gate
+ * cuộn-92% KHÔNG thuộc tính năng này — đó là FE-13 completion prompt ở
+ * cuối bài.
  *
  * Discipline:
  *  - Setting TẮT (mặc định) → KHÔNG BAO GIỜ tự gen (acceptance). Setting
@@ -14,13 +16,15 @@
  *  - ONE generation per article URL per BROWSER SESSION: the marker lives
  *    in `chrome.storage.session` (`readhead.autoquiz` — page reloads keep
  *    the dedupe, a browser restart starts fresh, "1 lần/bài/phiên").
- *  - Non-intrusive: reuses the FE-13 completion-prompt eligibility signal
- *    (the same `evaluate()` cadence from content/index.ts), never a timer
- *    of its own.
+ *  - Non-intrusive: reuses the FE-13 eligibility signal cadence (the same
+ *    `evaluate()` from content/index.ts), never a timer of its own.
  */
 import {
-  AUTO_QUIZ_MIN_DWELL_SECONDS,
+  AUTO_QUIZ_MAX_TRIGGER_WORDS,
   AUTO_QUIZ_MIN_WORDS,
+  quizWordBudget,
+  requiredReadingSpanSeconds,
+  sliceRecentWords,
 } from "@/shared/types/quiz";
 import { generateQuiz } from "@/shared/services/quizGeneration";
 import {
@@ -33,9 +37,6 @@ import type { QuizQuestion } from "@/shared/types/quiz";
 
 export const AUTO_QUIZ_KEY = "readhead.autoquiz";
 
-/** Bottom-detection threshold — shares the FE-13 completion prompt gate. */
-const BOTTOM_PROGRESS = 0.92;
-
 export interface AutoQuizDeps {
   /** Article word count for the current page (0 = unknown/protected). */
   getWordCount: () => number;
@@ -45,10 +46,13 @@ export interface AutoQuizDeps {
   getTitle: () => string | null;
   /** Full article text for `page_text` (null = cannot generate). */
   getPageText: () => string | null;
-  /** Scroll progress 0..1 for the current page (0 when unknown). */
-  getScrollProgress: () => number;
-  /** Accumulated dwell seconds on this page (DwellTracker, FE-10). */
-  getDwellSeconds: () => number;
+  /**
+   * Words that have passed through the viewport so far (from the measured
+   * page typography + scroll position — `readingPace.ts`).
+   */
+  getWordsCovered: () => number;
+  /** Seconds since the first real scroll (the reading window). */
+  getReadingSpanSeconds: () => number;
   /** FE-41 master switch gate. */
   isEnabled?: () => boolean | Promise<boolean>;
   /** Called after a successful generation (toast + chat recording). */
@@ -106,12 +110,22 @@ export function mountAutoQuizGenerator(deps: AutoQuizDeps): AutoQuizController {
 
       const url = deps.getUrl();
       if (!url) return;
-      // Long-article gates: word count + scroll-to-end + dwell.
+      // Article must be long enough for a quiz at all.
       if (deps.getWordCount() < AUTO_QUIZ_MIN_WORDS) return;
-      if (deps.getScrollProgress() < BOTTOM_PROGRESS) return;
-      if (deps.getDwellSeconds() < AUTO_QUIZ_MIN_DWELL_SECONDS) return;
-      const pageText = deps.getPageText();
-      if (!pageText) return;
+      // Early-article band (owner decision 18/12): fire once the reader has
+      // covered the first 200-300 words (small upper margin absorbs the
+      // throttled-evaluate jump). Past the band the moment is gone — the
+      // FE-13 completion prompt takes over near the bottom instead.
+      const covered = deps.getWordsCovered();
+      if (covered < AUTO_QUIZ_MIN_WORDS) return;
+      if (covered > AUTO_QUIZ_MAX_TRIGGER_WORDS) return;
+      // Reading-pace gate: 200-300 words must take a plausible 30s-1m30s
+      // (≥ words ÷ 400wpm). A 3-second speed-scroll to the same depth can
+      // never qualify.
+      const requiredSpan = requiredReadingSpanSeconds(covered);
+      if (deps.getReadingSpanSeconds() < requiredSpan) return;
+      const fullText = deps.getPageText();
+      if (!fullText) return;
 
       // One generation per article per browser session.
       const generated = await readGeneratedUrls();
@@ -127,7 +141,9 @@ export function mountAutoQuizGenerator(deps: AutoQuizDeps): AutoQuizController {
       const outcome = await generateQuiz({
         pageUrl: url,
         pageTitle: deps.getTitle(),
-        pageText,
+        // Quiz trên đúng 200-300 từ GẦN NHẤT người đọc vừa đi qua (cửa sổ
+        // trượt kết thúc ở vị trí hiện tại — không phải từ đầu bài).
+        pageText: sliceRecentWords(fullText, covered, quizWordBudget(covered)),
         minWords: AUTO_QUIZ_MIN_WORDS,
       });
       if (!outcome.ok) {

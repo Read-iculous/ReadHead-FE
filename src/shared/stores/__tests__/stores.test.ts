@@ -39,7 +39,6 @@ const SETTINGS_FIXTURE: Settings = {
   proactive_sensitivity: "medium",
   data_protection_mode: false,
   privacy_mode_enabled: false,
-  personalization_consent: true,
   persona: "general",
   dwell_tracking_enabled: true,
   auto_quiz_enabled: false,

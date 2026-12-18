@@ -43,10 +43,11 @@ const FIELD_LABELS: Record<string, string> = {
   proactive_sensitivity: "Độ nhạy trợ giúp chủ động",
   data_protection_mode: "Chế độ bảo vệ dữ liệu",
   privacy_mode_enabled: "Chế độ riêng tư",
-  personalization_consent: "Đồng ý cá nhân hóa",
   persona: "Chân dung hỗ trợ",
   dwell_tracking_enabled: "Theo dõi thời gian đọc",
   gaze_assist_enabled: "Hỗ trợ ánh mắt",
+  rerender_enabled: "Re-render trang",
+  rerender_config: "Cấu hình Re-render",
   blacklisted_domains: "Danh sách miền chặn",
 };
 

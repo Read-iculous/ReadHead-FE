@@ -21,8 +21,16 @@ import {
   LINE_HEIGHT_PRESETS,
   STYLE_ELEMENT_ID,
 } from "@/extension/content/AccessibilityRenderer";
-import { DEFAULT_ACCESSIBILITY_PROFILE } from "@/shared/services/accessibilityPrefs";
 import type { AccessibilityProfile } from "@/shared/types/settings";
+
+/** BE-35 contract defaults (all enhancements off, standard spacing). */
+const DEFAULT_ACCESSIBILITY_PROFILE: AccessibilityProfile = {
+  dyslexia_font: false,
+  font_size_delta: 0,
+  line_spacing: 1,
+  bionic_reading: false,
+  high_contrast: false,
+};
 
 const profile = (over: Partial<AccessibilityProfile> = {}): AccessibilityProfile => ({
   ...DEFAULT_ACCESSIBILITY_PROFILE,

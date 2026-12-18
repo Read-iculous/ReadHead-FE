@@ -26,7 +26,6 @@
  * values like 1.6, ever.
  */
 import type { AccessibilityProfile } from "@/shared/types/settings";
-import { clampLineSpacing } from "@/shared/services/accessibilityPrefs";
 
 export const STYLE_ELEMENT_ID = "readhead-accessibility-style";
 export const A11Y_ATTR = "data-rh-a11y";
@@ -39,6 +38,12 @@ export const LINE_HEIGHT_PRESETS: Record<1 | 2 | 3, 1.5 | 1.75 | 2.0> = {
   2: 1.75,
   3: 2.0,
 };
+
+/** BE contract: integer 1..3 → unknown/garbage values fall back to standard. */
+export function clampLineSpacing(value: unknown): 1 | 2 | 3 {
+  if (value === 2 || value === 3) return value;
+  return 1;
+}
 
 /** Bionic fixation ratio — user-confirmed 40% (spec allows 30–50%). */
 export const FIXATION_RATIO = 0.4;

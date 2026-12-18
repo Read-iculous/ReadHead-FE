@@ -8,12 +8,6 @@
  * READHEAD_ACTION `simplify` — the FE never auto-executes the backend's
  * `suggested_action`; rendering the toast is FE-33's job.
  *
- * The optional `insight` line (only while personalization_consent is ON)
- * renders with its own Dismiss control; dismissing it fires
- * POST /ai/proactive/dismiss ONCE, fire-and-forget — failures are silently
- * ignored (contract §7). FE only renders and dismisses; the 2/day/domain
- * cap is BE-owned.
- *
  * Every error path is SILENT (no toast, no banner, only console.warn):
  * backend failures just make the chip disappear.
  */
@@ -26,7 +20,6 @@ export interface ProactiveHintData {
   hint: string;
   /** The paragraph that triggered it (for the simplify dispatch). */
   paragraph: string;
-  insight: { domain_difficulty: string; suggested_action: string } | null;
 }
 
 export interface ProactiveHintChipProps {
@@ -34,16 +27,9 @@ export interface ProactiveHintChipProps {
   onSimplify: (paragraph: string) => void;
   /** Chip-level dismiss (starts the 5-min cooldown in the tracker). */
   onDismiss: () => void;
-  /** Insight-only dismiss (also fires the /ai/proactive/dismiss POST). */
-  onDismissInsight: () => void;
 }
 
-export function ProactiveHintChip({
-  data,
-  onSimplify,
-  onDismiss,
-  onDismissInsight,
-}: ProactiveHintChipProps) {
+export function ProactiveHintChip({ data, onSimplify, onDismiss }: ProactiveHintChipProps) {
   const chipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -123,30 +109,6 @@ export function ProactiveHintChip({
       >
         Đơn giản hóa đoạn này
       </button>
-
-      {data.insight && (
-        <div
-          data-rh-insight=""
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "8px 10px",
-            borderRadius: "8px",
-            backgroundColor: "hsl(var(--rh-muted))",
-            fontSize: "12px",
-            color: "hsl(var(--rh-muted-foreground))",
-          }}
-        >
-          <span style={{ flex: 1 }}>
-            Đoạn này nằm ở mức độ khó {data.insight.domain_difficulty === "high" ? "cao" : "trung bình"} —
-            bạn có thể kiểm tra mức hiểu bài.
-          </span>
-          <button type="button" onClick={onDismissInsight} style={insightDismissStyle}>
-            Ẩn
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -160,17 +122,6 @@ const closeButtonStyle: React.CSSProperties = {
   border: "none",
   backgroundColor: "transparent",
   color: "hsl(var(--rh-muted-foreground))",
-  cursor: "pointer",
-  flexShrink: 0,
-};
-
-const insightDismissStyle: React.CSSProperties = {
-  padding: "2px 8px",
-  borderRadius: "6px",
-  border: "1px solid hsl(var(--rh-border))",
-  backgroundColor: "transparent",
-  color: "hsl(var(--rh-foreground))",
-  fontSize: "11px",
   cursor: "pointer",
   flexShrink: 0,
 };
@@ -200,10 +151,8 @@ export function mountProactiveHintChip(options: {
   onSimplify: ProactiveHintChipProps["onSimplify"];
   /** Chip dismissed → tracker cooldown (5-min + 3-paragraph fatigue). */
   onDismiss: () => void;
-  /** Insight dismissed → fire POST /ai/proactive/dismiss (silent). */
-  onDismissInsight: () => void;
 }): ProactiveChipController {
-  const { shadow, onSimplify, onDismiss, onDismissInsight } = options;
+  const { shadow, onSimplify, onDismiss } = options;
   const container = shadow.ownerDocument.createElement("div");
   shadow.appendChild(container);
   const root: Root = createRoot(container);
@@ -220,10 +169,6 @@ export function mountProactiveHintChip(options: {
             onDismiss={() => {
               render(null);
               onDismiss();
-            }}
-            onDismissInsight={() => {
-              render(null);
-              onDismissInsight();
             }}
           />
         )}

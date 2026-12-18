@@ -91,3 +91,12 @@ export function useTheme(): ThemeContextValue {
   if (!ctx) throw new Error("useTheme must be used within <ThemeProvider>");
   return ctx;
 }
+
+/**
+ * Non-throwing variant for components that can self-provide the context when
+ * mounted outside a provider (PortalNav renders its own <ThemeProvider> around
+ * the navbar controls when the host page has none — e.g. isolated tests).
+ */
+export function useThemeOptional(): ThemeContextValue | null {
+  return useContext(ThemeContext);
+}

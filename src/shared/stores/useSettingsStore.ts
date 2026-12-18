@@ -14,7 +14,6 @@ import type { Settings, SettingsPatch } from "@/shared/types/settings";
 import { ApiError, api } from "@/shared/services/apiClient";
 import { currentIdentity } from "@/shared/services/identity";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
-import { setAccessibilityPrefs } from "@/shared/services/accessibilityPrefs";
 import { enqueue } from "@/shared/services/outboxQueue";
 import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 
@@ -85,9 +84,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       const settings = await api<Settings>("/users/me/settings");
       set({ settings, error: null });
       await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
-      // FE-09: mirror the server's accessibility profile into the local-first
-      // prefs store so content scripts pick it up without any session/BE.
-      await setAccessibilityPrefs(settings.accessibility_profile);
       mirrorDefaultModel(settings);
     } catch (error) {
       // Keep serving the cache on network failure; surface for a banner.
@@ -110,8 +106,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
       });
       set({ settings, error: null });
       await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
-      // FE-09: a successful PATCH is the BE-confirmed truth — mirror it.
-      await setAccessibilityPrefs(settings.accessibility_profile);
       mirrorDefaultModel(settings);
     } catch (error) {
       // FE-18 offline outbox: while offline the change is QUEUED as a sync
@@ -130,7 +124,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
         const merged = { ...current, ...patch } as Settings;
         set({ settings: merged, error: null });
         await getStorageAdapter().set(STORAGE_KEYS.settings, merged);
-        await setAccessibilityPrefs(merged.accessibility_profile);
         mirrorDefaultModel(merged);
         return;
       }
@@ -156,8 +149,6 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
   applyServerSettings: async (settings) => {
     set({ settings, error: null });
     await getStorageAdapter().set(STORAGE_KEYS.settings, settings);
-    // FE-09: the pull delivered a BE-confirmed accessibility profile — mirror.
-    await setAccessibilityPrefs(settings.accessibility_profile);
     mirrorDefaultModel(settings);
   },
 }));
