@@ -151,7 +151,7 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
         {review ? (
           <div data-rh-quiz-toast-review="">
             <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 600 }}>
-              <CheckCircle2 size={15} aria-hidden style={{ color: "#15803d" }} />
+              <CheckCircle2 size={15} aria-hidden style={{ color: "var(--rh-status-success)" }} />
               {translate("extension.quizToast.reviewScore", {
                 score: review.score,
                 total: review.total,
@@ -162,9 +162,9 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
               {review.review.map((item, index) => (
                 <li key={item.question_id} style={{ display: "flex", gap: "6px", alignItems: "flex-start" }}>
                   {item.is_correct ? (
-                    <CheckCircle2 size={13} aria-hidden style={{ color: "#15803d", flexShrink: 0, marginTop: 2 }} />
+                    <CheckCircle2 size={13} aria-hidden style={{ color: "var(--rh-status-success)", flexShrink: 0, marginTop: 2 }} />
                   ) : (
-                    <AlertCircle size={13} aria-hidden style={{ color: "#b91c1c", flexShrink: 0, marginTop: 2 }} />
+                    <AlertCircle size={13} aria-hidden style={{ color: "var(--rh-status-error)", flexShrink: 0, marginTop: 2 }} />
                   )}
                   <span>
                     {translate("extension.quizToast.questionLabel", {
@@ -183,7 +183,7 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
             role="alert"
             style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "hsl(var(--rh-muted-foreground))" }}
           >
-            <CheckCircle2 size={14} aria-hidden style={{ color: "#15803d", flexShrink: 0, marginTop: 2 }} />
+            <CheckCircle2 size={14} aria-hidden style={{ color: "var(--rh-status-success)", flexShrink: 0, marginTop: 2 }} />
             {translate("extension.quizToast.alreadySubmitted", {
               defaultValue: "Bài này đã được nộp trước đó — xem lại trong hội thoại.",
             })}
@@ -194,7 +194,7 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
             role="alert"
             style={{ display: "flex", alignItems: "flex-start", gap: "6px", color: "hsl(var(--rh-muted-foreground))" }}
           >
-            <AlertCircle size={14} aria-hidden style={{ color: "#b45309", flexShrink: 0, marginTop: 2 }} />
+            <AlertCircle size={14} aria-hidden style={{ color: "var(--rh-status-warning)", flexShrink: 0, marginTop: 2 }} />
             {translate("extension.quizToast.notAvailable", {
               defaultValue: "Bài kiểm tra này không còn khả dụng.",
             })}
@@ -247,7 +247,7 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
               ))}
             </ol>
             {errorDetail && (
-              <div role="alert" style={{ color: "#b91c1c", fontSize: "12px" }}>
+              <div role="alert" style={{ color: "var(--rh-status-error)", fontSize: "12px" }}>
                 {errorDetail}
               </div>
             )}

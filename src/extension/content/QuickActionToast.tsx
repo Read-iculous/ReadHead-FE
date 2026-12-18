@@ -95,9 +95,9 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
         {streaming ? (
           <Loader2 size={15} aria-hidden style={{ animation: "rh-toast-spin 1.2s linear infinite", color: "hsl(var(--rh-primary))" }} />
         ) : state.status === "done" ? (
-          <CheckCircle2 size={15} aria-hidden style={{ color: "#15803d" }} />
+          <CheckCircle2 size={15} aria-hidden style={{ color: "var(--rh-status-success)" }} />
         ) : (
-          <AlertCircle size={15} aria-hidden style={{ color: "#b91c1c" }} />
+          <AlertCircle size={15} aria-hidden style={{ color: "var(--rh-status-error)" }} />
         )}
         <span style={{ fontWeight: 600, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {state.actionLabel}
@@ -138,7 +138,7 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
           (streaming ? "…" : state.errorDetail ?? translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" }))}
       </div>
       {state.status === "error" && state.text && state.errorDetail && (
-        <div role="alert" style={{ color: "#b91c1c", fontSize: "12px" }}>
+        <div role="alert" style={{ color: "var(--rh-status-error)", fontSize: "12px" }}>
           {state.errorDetail}
         </div>
       )}
@@ -214,7 +214,7 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
                   cursor: "pointer",
                   padding: "3px",
                   borderRadius: "6px",
-                  color: rating === "helpful" ? "#15803d" : "hsl(var(--rh-muted-foreground))",
+                  color: rating === "helpful" ? "var(--rh-status-success)" : "hsl(var(--rh-muted-foreground))",
                 }}
               >
                 <ThumbsUp size={14} aria-hidden />
@@ -232,7 +232,7 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
                   cursor: "pointer",
                   padding: "3px",
                   borderRadius: "6px",
-                  color: rating === "unhelpful" ? "#b91c1c" : "hsl(var(--rh-muted-foreground))",
+                  color: rating === "unhelpful" ? "var(--rh-status-error)" : "hsl(var(--rh-muted-foreground))",
                 }}
               >
                 <ThumbsDown size={14} aria-hidden />

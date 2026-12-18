@@ -69,7 +69,7 @@ import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { mountAutoQuizGenerator } from "./autoQuizGenerator";
 import { recordQuizTurn } from "@/shared/services/chatTurnRecorder";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
-import { attachOverlay } from "./shadowRoot";
+import { attachOverlay, setOverlayTheme } from "./shadowRoot";
 import { mountFloatingMenu, type FloatingMenuController } from "./FloatingActionMenu";
 import { mountContentToast, type ContentToastController } from "./contentToast";
 import {
@@ -844,9 +844,37 @@ async function startActivationGate(): Promise<void> {
   }
 }
 
+/**
+ * G6: the in-page overlay follows the account's `ui_theme` like the popup,
+ * side panel and bubble iframe do (SettingsThemeSync). Read from the cached
+ * settings and re-applied whenever a settings sync rewrites that cache.
+ */
+let overlayThemeWired = false;
+
+async function syncOverlayTheme(): Promise<void> {
+  try {
+    const cached = await getStorageAdapter().get<Pick<Settings, "ui_theme">>(STORAGE_KEYS.settings);
+    setOverlayTheme(cached?.ui_theme === "dark" ? "dark" : "light");
+  } catch {
+    /* storage unavailable — keep the current theme */
+  }
+}
+
+function startOverlayThemeSync(): void {
+  if (overlayThemeWired) return;
+  overlayThemeWired = true;
+  void syncOverlayTheme();
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes[STORAGE_KEYS.settings]) void syncOverlayTheme();
+    });
+  }
+}
+
 /** Mount the full in-page stack. The activation gate calls it once per frame. */
 function bootSurfaces(): void {
   const { shadow } = attachOverlay();
+  startOverlayThemeSync();
 
   menu = mountFloatingMenu({
     shadow,

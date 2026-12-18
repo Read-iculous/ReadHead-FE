@@ -222,7 +222,7 @@ export function HighlightPopover({
       }}
     >
       {missing && (
-        <p style={{ margin: 0, color: "#a16207" }}>
+        <p style={{ margin: 0, color: "var(--rh-status-warning)" }}>
           Highlight không còn trên trang này (nội dung đã thay đổi) — vẫn chỉnh sửa/xóa được.
         </p>
       )}
@@ -309,7 +309,7 @@ export function HighlightPopover({
             borderRadius: "8px",
             border: "1px solid hsl(var(--rh-border))",
             backgroundColor: "transparent",
-            color: "#b91c1c",
+            color: "var(--rh-status-error)",
             fontSize: "12px",
             cursor: "pointer",
           }}
