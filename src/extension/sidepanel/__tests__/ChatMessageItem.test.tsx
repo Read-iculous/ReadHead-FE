@@ -1,7 +1,7 @@
 /**
  * ChatMessageItem tests (FE-12) — markdown/GFM rendering, KaTeX math,
  * code block Copy, distinct notices (incomplete / interrupted / not-saved /
- * uncertainty), nullable token chips and citation pill states.
+ * uncertainty), nullable token chips and inline citation link states.
  * (Spec assigns this file to FE-23; written now to lock FE-12 behavior.)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -187,11 +187,12 @@ describe("ChatMessageItem — tokens, citations & badges", () => {
     expect(document.querySelector("[data-rh-token-chip]")?.textContent).toContain("42 tokens");
   });
 
-  it("citation pill goes disabled with the missing-source tooltip", async () => {
+  it("inline citation link goes disabled with the missing-source tooltip", async () => {
     const { resolveCitation } = await import("@/extension/sidepanel/streamRunner");
     render(
       <ChatMessageItem
         turn={baseTurn({
+          text: "Câu trả lời có trích dẫn [p-3] ở đây.",
           citations: [{ source_id: "p-3", text_snippet: "đoạn trích dẫn", is_grounded: true, confidence: null }],
         })}
         sessionId="session-1"
@@ -199,13 +200,26 @@ describe("ChatMessageItem — tokens, citations & badges", () => {
         retryParams={RETRY_PARAMS}
       />,
     );
-    // confidence null → no percentage rendered (never "0%")
-    expect(screen.getByText(/p-3/).textContent).not.toContain("%");
+    const link = screen.getByRole("button", { name: "Nguồn p-3" });
+    expect(link.textContent).toBe("3");
 
-    fireEvent.click(screen.getByRole("button", { name: /Nguồn p-3/ }));
-    const pill = await screen.findByRole("button", { name: /không còn trên trang/ });
-    expect((pill as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(link);
+    const missing = await screen.findByRole("button", { name: /không còn trên trang/ });
+    expect((missing as HTMLButtonElement).disabled).toBe(true);
     expect(resolveCitation).toHaveBeenCalled();
+  });
+
+  it("citation marker without a matching BE event renders disabled", () => {
+    render(
+      <ChatMessageItem
+        turn={baseTurn({ text: "Nguồn bịa [p-9] không có citation event." })}
+        sessionId="session-1"
+        tabId={7}
+        retryParams={RETRY_PARAMS}
+      />,
+    );
+    const link = screen.getByRole("button", { name: "Nguồn p-9" }) as HTMLButtonElement;
+    expect(link.disabled).toBe(true);
   });
 
   it("ephemeral (Privacy-Mode) turn carries its per-turn badge", () => {

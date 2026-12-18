@@ -10,13 +10,16 @@
  * stream stopped mid-token NEVER renders a fake-closed formula. A typing
  * cursor attaches while the turn is still streaming.
  */
-import { memo, useCallback, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { Check, Copy } from "lucide-react";
 import { highlight, languages } from "prismjs";
+import { trimPartialCitation } from "@/shared/utils/citationMarkers";
+import type { Citation } from "@/shared/types/ai";
+import { InlineCitation } from "./InlineCitation";
 import "prismjs/components/prism-typescript";
 import "prismjs/components/prism-javascript";
 import "prismjs/components/prism-python";
@@ -106,9 +109,30 @@ export interface MarkdownViewerProps {
   text: string;
   /** Attaches the typing cursor (streaming turn). */
   streaming?: boolean;
+  /** BE citation events — map `[p-N]` markers to inline jump links. */
+  citations?: Array<Citation>;
+  /** Host tab id — required for the inline citation scroll to work. */
+  tabId?: number;
 }
 
-function MarkdownViewerImpl({ text, streaming = false }: MarkdownViewerProps) {
+/** Complete grounding marker → internal markdown link (`[p-3]` → `[3](#rh-cite-3)`). */
+const CITE_MARKER = /\[p-(\d+)\]/g;
+const CITE_HREF = /^#rh-cite-(\d+)$/;
+
+function linkifyCitations(text: string): string {
+  return text.replace(CITE_MARKER, (_match, n: string) => `[${n}](#rh-cite-${n})`);
+}
+
+function MarkdownViewerImpl({ text, streaming = false, citations, tabId }: MarkdownViewerProps) {
+  // Hide an in-flight (trailing partial) marker while chunks arrive, then
+  // turn the remaining complete `[p-N]` markers into internal links rendered
+  // as superscript jump buttons by the `a` component below.
+  const displayText = linkifyCitations(streaming ? trimPartialCitation(text) : text);
+  const citationMap = useMemo(() => {
+    const map = new Map<string, Citation>();
+    for (const citation of citations ?? []) map.set(citation.source_id, citation);
+    return map;
+  }, [citations]);
   return (
     <div
       data-rh-markdown=""
@@ -124,12 +148,22 @@ function MarkdownViewerImpl({ text, streaming = false }: MarkdownViewerProps) {
         components={{
           pre: CodeBlock,
           code: InlineCode,
-          a: (props) => (
-            <a {...props} target="_blank" rel="noopener noreferrer" className="underline" />
-          ),
+          a: ({ href, node, ...rest }) => {
+            const match = CITE_HREF.exec(String(href ?? ""));
+            if (match) {
+              return (
+                <InlineCitation
+                  index={Number(match[1])}
+                  citation={citationMap.get(`p-${match[1]}`)}
+                  tabId={tabId}
+                />
+              );
+            }
+            return <a {...rest} href={href} target="_blank" rel="noopener noreferrer" className="underline" />;
+          },
         }}
       >
-        {text}
+        {displayText}
       </ReactMarkdown>
     </div>
   );
