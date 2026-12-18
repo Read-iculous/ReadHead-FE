@@ -44,13 +44,28 @@ const PRISM_LANGS: Record<string, keyof typeof languages | undefined> = {
   markup: "markup",
 };
 
+/** HTML-escape plain text before it reaches an innerHTML sink. */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Returns an HTML string for `dangerouslySetInnerHTML`. Prism escapes the
+ * code it tokenizes; every fallback path escapes too, so AI text (which a
+ * page can steer via prompt injection) never becomes live markup.
+ */
 function highlightCode(code: string, lang: string | undefined): string {
   const grammar = lang ? languages[PRISM_LANGS[lang] ?? ""] : undefined;
-  if (!grammar) return code; // plain — never throw on unknown languages
+  if (!grammar) return escapeHtml(code); // plain — never throw on unknown languages
   try {
     return highlight(code, grammar, lang ?? "text");
   } catch {
-    return code;
+    return escapeHtml(code);
   }
 }
 
