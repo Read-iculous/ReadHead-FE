@@ -294,7 +294,10 @@
       "correctAnswer": "Correct answer",
       "wrongPick": "Your wrong pick",
       "reviewScore": "{{score}}/{{total}} correct ({{percent}}%)",
-      "correctShort": "Correct"
+      "correctShort": "Correct",
+      "generateFailed": "Couldn't create the quiz.",
+      "alreadySubmitted": "This quiz was already submitted.",
+      "submitFailed": "Couldn't submit the quiz."
     },
     "feedback": {
       "prompt": "Was this answer helpful?",
@@ -322,7 +325,13 @@
       "reportClose": "Close report",
       "commentLabel": "Detailed comment",
       "close": "Close",
-      "reportSubmit": "Send report"
+      "reportSubmit": "Send report",
+      "reasonLabel": {
+        "inaccurate": "Inaccurate compared to the article",
+        "hallucination": "Information not in the source",
+        "harmful": "Inappropriate / offensive content",
+        "other": "Other issue (formatting, length…)"
+      }
     },
     "session": {
       "loadMore": "Load more",
@@ -457,6 +466,51 @@
       "domainBlocked": "ReadHead is off on this domain (Privacy Blacklist).",
       "concurrentLimit": "Concurrent stream limit reached. Stop another stream and try again.",
       "unknown": "Unknown error"
+    },
+    "conflict": {
+      "field": {
+        "default_provider": "Default AI provider",
+        "default_model": "Default model",
+        "target_language": "Translation language",
+        "ui_language": "Interface language",
+        "explanation_level": "Explanation level",
+        "accessibility_profile": "Accessibility profile",
+        "proactive_assistance_enabled": "Proactive assistance",
+        "proactive_sensitivity": "Proactive assistance sensitivity",
+        "data_protection_mode": "Data protection mode",
+        "privacy_mode_enabled": "Privacy mode",
+        "personalization_consent": "Personalization consent",
+        "persona": "Assistant persona",
+        "dwell_tracking_enabled": "Reading-time tracking",
+        "gaze_assist_enabled": "Gaze assist",
+        "blacklisted_domains": "Blocked domains"
+      },
+      "empty": "(empty)",
+      "reopen": "Sync conflict to review — click to resolve",
+      "dialogLabel": "Resolve sync conflict",
+      "deletedTitle": "This item was deleted on another device",
+      "updatedTitle": "This item was just updated on another device",
+      "deletedBody": "The server copy was deleted. Nothing is restored silently — you choose what to do.",
+      "updatedBody": "Keep your version or take the cloud version. Sync is paused until you decide.",
+      "mine": "Mine",
+      "cloud": "Cloud",
+      "myVersion": "My version",
+      "cloudVersion": "Cloud version",
+      "pushMerged": "Push merged version",
+      "discard": "Discard my changes (recommended)",
+      "recreate": "Recreate on the server",
+      "keepLocal": "Keep my changes",
+      "acceptCloud": "Take the cloud version"
+    },
+    "sensitive": {
+      "title": "Sensitive information detected",
+      "promptBody": "What you're about to send may contain a password, an API key or personal information. Edit it before sending.",
+      "pageBody": "Sensitive information was found in the PAGE CONTENT. ReadHead can't edit the page — if you continue, the flagged content will be sent to the AI provider. This action is recorded in the audit log.",
+      "serverPreview": "Server: {{preview}}",
+      "edit": "Edit & remove",
+      "cancel": "Cancel",
+      "sending": "Sending…",
+      "override": "Send anyway (audit logged)"
     }
   },
   "web": {
@@ -1149,5 +1203,27 @@
     "inThisPage": "On this page",
     "languageSwitcher": "Language",
     "versionDrift": "This extension version is newer than these docs — check for updates after installing."
+  },
+  "common": {
+    "errors": {
+      "unreadableResponse": "Couldn't read the server's response.",
+      "noProfile": "Create or connect a profile to get started.",
+      "unreachable": "Can't reach the server. Check your network and the API address.",
+      "scanFailedStatus": "The security check returned error {{status}} — the request was not sent.",
+      "scanUnavailable": "The security check is temporarily unavailable — the request was not sent. Please try again.",
+      "sseFrameTooLarge": "A stream frame exceeded the safety limit.",
+      "sseInvalid": "The stream returned invalid data.",
+      "tooManyStreams": "You've reached the maximum of {{max}} concurrent AI streams. Wait for one to finish.",
+      "streamIdle": "No data received for 30 seconds. The connection dropped before the response finished.",
+      "streamDropped": "The connection dropped before the response finished. What was received is kept.",
+      "noSseStream": "The server did not return a stream.",
+      "outboxFull": "Offline storage is full. Reconnect to sync before continuing — new changes can't be saved offline.",
+      "busyOtherTab": "This conversation is streaming in another tab. Wait for the response to finish, then try again.",
+      "invalidServerUrl": "Enter the full server address, e.g. https://readhead.example.com.",
+      "serverOriginOnly": "The server address must be just http(s)://domain[:port], with no path or credentials.",
+      "storageFull": "Local cache is full. Old article data was cleared — try again.",
+      "signInTo": "Sign in to {{operation}}.",
+      "editSettingsOp": "edit settings"
+    }
   }
 }

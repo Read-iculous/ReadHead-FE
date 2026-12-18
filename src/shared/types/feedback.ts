@@ -14,6 +14,7 @@
  *    (`404 MESSAGE_NOT_FOUND`) — the FE hides the widget proactively.
  */
 import type { ISODateTime, UUID } from "./api";
+import { translate } from "@/shared/i18n";
 
 export type AIFeedbackRating = "helpful" | "unhelpful";
 
@@ -47,10 +48,7 @@ export interface AIFeedbackRecord {
   updated_at: ISODateTime;
 }
 
-/** Vietnamese labels for the 4 canonical reason chips (popover copy). */
-export const AI_FEEDBACK_REASON_LABELS: Record<AIFeedbackReason, string> = {
-  inaccurate: "Không chính xác so với bài viết",
-  hallucination: "Thông tin không có trong nguồn",
-  harmful: "Nội dung không phù hợp / xúc phạm",
-  other: "Vấn đề khác (trình bày, độ dài…)",
-};
+/** Label for one of the 4 canonical reason chips, in the active UI language. */
+export function aiFeedbackReasonLabel(reason: AIFeedbackReason): string {
+  return translate(`sidepanel.feedback.reasonLabel.${reason}`);
+}

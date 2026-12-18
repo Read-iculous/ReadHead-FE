@@ -18,6 +18,7 @@
  * BE-side (§5.3) and never passes through here.
  */
 import { api, ApiError } from "./apiClient";
+import { translate } from "@/shared/i18n";
 import { inspectSensitiveText, type SensitiveMatch } from "./sensitiveDataInspector";
 
 /** `/ai/check-sensitive` request cap (contract §7 note). */
@@ -149,8 +150,8 @@ export async function preFlightScan(parts: OutboundPart[]): Promise<PreflightOut
       kind: "unavailable",
       detail:
         error instanceof ApiError
-          ? `Kiểm tra bảo mật trả về lỗi ${error.status} — yêu cầu chưa được gửi.`
-          : "Kiểm tra bảo mật tạm thời không khả dụng — yêu cầu chưa được gửi. Vui lòng thử lại.",
+          ? translate("common.errors.scanFailedStatus", { status: error.status })
+          : translate("common.errors.scanUnavailable"),
     };
   }
 }

@@ -294,7 +294,10 @@
       "correctAnswer": "Đáp án đúng",
       "wrongPick": "Bạn chọn sai",
       "reviewScore": "{{score}}/{{total}} câu đúng ({{percent}}%)",
-      "correctShort": "Đúng"
+      "correctShort": "Đúng",
+      "generateFailed": "Không tạo được bài kiểm tra.",
+      "alreadySubmitted": "Bài này đã được nộp trước đó.",
+      "submitFailed": "Không nộp được bài."
     },
     "feedback": {
       "prompt": "Câu trả lời này có hữu ích không?",
@@ -322,7 +325,13 @@
       "reportClose": "Đóng báo cáo",
       "commentLabel": "Nhận xét chi tiết",
       "close": "Đóng",
-      "reportSubmit": "Gửi báo cáo"
+      "reportSubmit": "Gửi báo cáo",
+      "reasonLabel": {
+        "inaccurate": "Không chính xác so với bài viết",
+        "hallucination": "Thông tin không có trong nguồn",
+        "harmful": "Nội dung không phù hợp / xúc phạm",
+        "other": "Vấn đề khác (trình bày, độ dài…)"
+      }
     },
     "session": {
       "loadMore": "Tải thêm",
@@ -457,6 +466,51 @@
       "domainBlocked": "ReadHead đang tắt trên miền này (Privacy Blacklist).",
       "concurrentLimit": "Đã đạt giới hạn stream đồng thời. Dừng một stream khác rồi thử lại.",
       "unknown": "Lỗi không xác định"
+    },
+    "conflict": {
+      "field": {
+        "default_provider": "Nhà cung cấp AI mặc định",
+        "default_model": "Mô hình mặc định",
+        "target_language": "Ngôn ngữ dịch",
+        "ui_language": "Ngôn ngữ giao diện",
+        "explanation_level": "Mức giải thích",
+        "accessibility_profile": "Hồ sơ trợ năng",
+        "proactive_assistance_enabled": "Trợ giúp chủ động",
+        "proactive_sensitivity": "Độ nhạy trợ giúp chủ động",
+        "data_protection_mode": "Chế độ bảo vệ dữ liệu",
+        "privacy_mode_enabled": "Chế độ riêng tư",
+        "personalization_consent": "Đồng ý cá nhân hóa",
+        "persona": "Chân dung hỗ trợ",
+        "dwell_tracking_enabled": "Theo dõi thời gian đọc",
+        "gaze_assist_enabled": "Hỗ trợ ánh mắt",
+        "blacklisted_domains": "Danh sách miền chặn"
+      },
+      "empty": "(trống)",
+      "reopen": "Xung đột cần xem lại — bấm để xử lý",
+      "dialogLabel": "Giải quyết xung đột đồng bộ",
+      "deletedTitle": "Mục này đã bị xóa trên thiết bị khác",
+      "updatedTitle": "Thay đổi này vừa được cập nhật trên thiết bị khác",
+      "deletedBody": "Bản ghi phía máy chủ đã bị xóa. Không có gì được khôi phục im lặng — bạn chọn cách xử lý.",
+      "updatedBody": "Chọn giữ bản của bạn hay nhận bản từ đám mây. Đồng bộ tạm dừng cho đến khi bạn quyết định.",
+      "mine": "Của tôi",
+      "cloud": "Của đám mây",
+      "myVersion": "Bản của tôi",
+      "cloudVersion": "Bản trên đám mây",
+      "pushMerged": "Đẩy bản đã gộp",
+      "discard": "Bỏ thay đổi của tôi (khuyến nghị)",
+      "recreate": "Tạo lại trên máy chủ",
+      "keepLocal": "Giữ thay đổi của tôi",
+      "acceptCloud": "Nhận bản đám mây"
+    },
+    "sensitive": {
+      "title": "Phát hiện thông tin nhạy cảm",
+      "promptBody": "Nội dung sắp gửi có thể chứa mật khẩu, khóa API hoặc thông tin cá nhân. Hãy chỉnh sửa trước khi gửi.",
+      "pageBody": "Thông tin nhạy cảm được phát hiện trong NỘI DUNG TRANG. ReadHead không thể sửa trang — nếu tiếp tục, nội dung bị gắn cờ sẽ được gửi tới nhà cung cấp AI. Hành động này sẽ được ghi vào nhật ký kiểm toán (audit log).",
+      "serverPreview": "Máy chủ: {{preview}}",
+      "edit": "Chỉnh sửa & xóa",
+      "cancel": "Hủy",
+      "sending": "Đang gửi…",
+      "override": "Vẫn gửi (ghi audit log)"
     }
   },
   "web": {
@@ -1149,5 +1203,27 @@
     "inThisPage": "Trong trang này",
     "languageSwitcher": "Ngôn ngữ",
     "versionDrift": "Phiên bản extension mới hơn tài liệu này — kiểm tra cập nhật sau khi cài."
+  },
+  "common": {
+    "errors": {
+      "unreadableResponse": "Không đọc được phản hồi từ máy chủ.",
+      "noProfile": "Tạo hoặc kết nối hồ sơ để bắt đầu.",
+      "unreachable": "Không kết nối được backend. Kiểm tra mạng và địa chỉ API.",
+      "scanFailedStatus": "Kiểm tra bảo mật trả về lỗi {{status}} — yêu cầu chưa được gửi.",
+      "scanUnavailable": "Kiểm tra bảo mật tạm thời không khả dụng — yêu cầu chưa được gửi. Vui lòng thử lại.",
+      "sseFrameTooLarge": "SSE frame vượt giới hạn an toàn.",
+      "sseInvalid": "SSE trả dữ liệu không hợp lệ.",
+      "tooManyStreams": "Bạn đã đạt tối đa {{max}} luồng AI đồng thời. Hãy chờ một luồng kết thúc.",
+      "streamIdle": "Không nhận được dữ liệu trong 30 giây. Kết nối bị gián đoạn trước khi phản hồi hoàn tất.",
+      "streamDropped": "Mất kết nối trước khi phản hồi hoàn tất. Nội dung đã nhận được giữ lại.",
+      "noSseStream": "Backend không trả SSE stream.",
+      "outboxFull": "Bộ nhớ ngoại tuyến đã đầy. Kết nối lại Internet để đồng bộ trước khi tiếp tục — thay đổi mới không thể lưu offline.",
+      "busyOtherTab": "Hội thoại này đang được stream ở tab khác. Đợi phản hồi hoàn tất rồi thử lại.",
+      "invalidServerUrl": "Nhập địa chỉ máy chủ đầy đủ, ví dụ https://readhead.example.com.",
+      "serverOriginOnly": "Địa chỉ máy chủ chỉ gồm http(s)://tên-miền[:cổng], không kèm đường dẫn hoặc thông tin đăng nhập.",
+      "storageFull": "Bộ nhớ đệm đã đầy. Dữ liệu article cũ đã được dọn bớt, thử lại.",
+      "signInTo": "Đăng nhập để {{operation}}.",
+      "editSettingsOp": "chỉnh sửa cài đặt"
+    }
   }
 }

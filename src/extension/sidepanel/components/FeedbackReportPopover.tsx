@@ -10,7 +10,7 @@ import { useTranslation } from "@/shared/i18n";
 import {
   AI_FEEDBACK_COMMENT_MAX,
   AI_FEEDBACK_REASONS,
-  AI_FEEDBACK_REASON_LABELS,
+  aiFeedbackReasonLabel,
   type AIFeedbackReason,
 } from "@/shared/types/feedback";
 
@@ -85,7 +85,7 @@ export function FeedbackReportPopover(props: {
                   : "border-border text-muted-foreground hover:bg-accent")
               }
             >
-              {AI_FEEDBACK_REASON_LABELS[reason]}
+              {aiFeedbackReasonLabel(reason)}
             </button>
           );
         })}

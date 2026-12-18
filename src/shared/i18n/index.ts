@@ -33,6 +33,7 @@ import {
   type SupportedLanguage,
 } from "./config";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { setMessageTranslator } from "@/shared/services/messageCatalog";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 
 void i18n.use(initReactI18next).init({
@@ -68,6 +69,10 @@ void i18n.use(initReactI18next).init({
 });
 
 export default i18n;
+
+// Low-level modules shared with the service worker translate through this
+// bridge instead of importing the instance (see messageCatalog.ts).
+setMessageTranslator((key, options) => i18n.t(key, options) as string);
 
 /** True once `initI18n` has run (idempotent boot guard). */
 let initialized = false;

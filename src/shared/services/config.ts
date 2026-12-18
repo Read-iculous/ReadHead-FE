@@ -1,3 +1,5 @@
+import { message } from "./messageCatalog";
+
 export const API_ORIGIN = (
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/$/, "");
@@ -59,7 +61,7 @@ export function normalizeApiOrigin(value: string): string {
     url = new URL(value.trim());
   } catch {
     throw new Error(
-      "Nhập địa chỉ máy chủ đầy đủ, ví dụ https://readhead.example.com.",
+      message("common.errors.invalidServerUrl", "Nhập địa chỉ máy chủ đầy đủ, ví dụ https://readhead.example.com."),
     );
   }
   if (
@@ -71,7 +73,10 @@ export function normalizeApiOrigin(value: string): string {
     !["", "/"].includes(url.pathname)
   ) {
     throw new Error(
-      "Địa chỉ máy chủ chỉ gồm http(s)://tên-miền[:cổng], không kèm đường dẫn hoặc thông tin đăng nhập.",
+      message(
+        "common.errors.serverOriginOnly",
+        "Địa chỉ máy chủ chỉ gồm http(s)://tên-miền[:cổng], không kèm đường dẫn hoặc thông tin đăng nhập.",
+      ),
     );
   }
   return url.origin;

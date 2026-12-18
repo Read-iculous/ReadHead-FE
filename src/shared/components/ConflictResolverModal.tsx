@@ -21,6 +21,7 @@
  * "Conflict needs review" chip re-opens the dialog.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { translate, useTranslation } from "@/shared/i18n";
 import { AlertTriangle, ArrowLeftRight, Check, X } from "lucide-react";
 import { useSyncStatusStore } from "@/shared/stores/useSyncStatusStore";
 import {
@@ -31,33 +32,19 @@ import {
   resolveSettingsMerge,
 } from "@/shared/services/syncClient";
 
-/** Readable labels for known settings fields (raw key fallback). */
-const FIELD_LABELS: Record<string, string> = {
-  default_provider: "Nhà cung cấp AI mặc định",
-  default_model: "Mô hình mặc định",
-  target_language: "Ngôn ngữ dịch",
-  ui_language: "Ngôn ngữ giao diện",
-  explanation_level: "Mức giải thích",
-  accessibility_profile: "Hồ sơ trợ năng",
-  proactive_assistance_enabled: "Trợ giúp chủ động",
-  proactive_sensitivity: "Độ nhạy trợ giúp chủ động",
-  data_protection_mode: "Chế độ bảo vệ dữ liệu",
-  privacy_mode_enabled: "Chế độ riêng tư",
-  personalization_consent: "Đồng ý cá nhân hóa",
-  persona: "Chân dung hỗ trợ",
-  dwell_tracking_enabled: "Theo dõi thời gian đọc",
-  gaze_assist_enabled: "Hỗ trợ ánh mắt",
-  blacklisted_domains: "Danh sách miền chặn",
-};
+/** Readable label for a settings field (raw key fallback). */
+const fieldLabel = (key: string): string =>
+  translate(`sidepanel.conflict.field.${key}`, { defaultValue: key });
 
 function preview(value: unknown): string {
   if (value === undefined) return "—";
   if (value === null) return "null";
-  if (typeof value === "string") return value === "" ? "(trống)" : value;
+  if (typeof value === "string") return value === "" ? translate("sidepanel.conflict.empty") : value;
   return JSON.stringify(value);
 }
 
 export function ConflictResolverModal() {
+  const { t } = useTranslation();
   const conflict = useSyncStatusStore((state) => state.conflict);
   const conflictPending = useSyncStatusStore((state) => state.conflictPending);
   /**
@@ -88,7 +75,7 @@ export function ConflictResolverModal() {
       .filter((key) => key in serverPayload || key in localPayload)
       .map((key) => ({
         key,
-        label: FIELD_LABELS[key] ?? key,
+        label: fieldLabel(key),
         local: localPayload[key],
         server: serverPayload[key],
         differs: preview(localPayload[key]) !== preview(serverPayload[key]),
@@ -108,7 +95,7 @@ export function ConflictResolverModal() {
           }}
           className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-700"
         >
-          <AlertTriangle size={11} aria-hidden /> Xung đột cần xem lại — bấm để xử lý
+          <AlertTriangle size={11} aria-hidden /> {t("sidepanel.conflict.reopen")}
         </button>
       );
     }
@@ -150,7 +137,7 @@ export function ConflictResolverModal() {
         ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
-        aria-label="Giải quyết xung đột đồng bộ"
+        aria-label={t("sidepanel.conflict.dialogLabel")}
         data-rh-conflict-dialog=""
         className="max-h-[85%] w-full max-w-md overflow-y-auto rounded-lg border border-border bg-card p-3 shadow-xl"
       >
@@ -158,14 +145,14 @@ export function ConflictResolverModal() {
           <AlertTriangle size={14} aria-hidden />
           <h2 className="text-[12px] font-semibold">
             {deletedElsewhere
-              ? "Mục này đã bị xóa trên thiết bị khác"
-              : "Thay đổi này vừa được cập nhật trên thiết bị khác"}
+              ? t("sidepanel.conflict.deletedTitle")
+              : t("sidepanel.conflict.updatedTitle")}
           </h2>
         </div>
         <p className="mb-3 text-[11px] text-muted-foreground">
           {deletedElsewhere
-            ? "Bản ghi phía máy chủ đã bị xóa. Không có gì được khôi phục im lặng — bạn chọn cách xử lý."
-            : "Chọn giữ bản của bạn hay nhận bản từ đám mây. Đồng bộ tạm dừng cho đến khi bạn quyết định."}
+            ? t("sidepanel.conflict.deletedBody")
+            : t("sidepanel.conflict.updatedBody")}
         </p>
 
         {isSettings ? (
@@ -183,7 +170,7 @@ export function ConflictResolverModal() {
                     }`}
                     onClick={() => setFieldChoices((prev) => ({ ...prev, [row.key]: row.local }))}
                   >
-                    <span className="block text-[9px] uppercase text-muted-foreground">Của tôi</span>
+                    <span className="block text-[9px] uppercase text-muted-foreground">{t("sidepanel.conflict.mine")}</span>
                     {preview(row.local)}
                   </button>
                   <button
@@ -195,7 +182,7 @@ export function ConflictResolverModal() {
                     }`}
                     onClick={() => setFieldChoices((prev) => ({ ...prev, [row.key]: row.server }))}
                   >
-                    <span className="block text-[9px] uppercase text-muted-foreground">Của đám mây</span>
+                    <span className="block text-[9px] uppercase text-muted-foreground">{t("sidepanel.conflict.cloud")}</span>
                     {preview(row.server)}
                   </button>
                 </div>
@@ -206,7 +193,7 @@ export function ConflictResolverModal() {
           <div data-rh-conflict-diff="" className="mb-3 grid grid-cols-2 gap-2 text-[11px]">
             <div className="rounded border border-sky-500/40 bg-sky-500/10 p-1.5">
               <div className="mb-1 flex items-center gap-1 text-[9px] font-semibold uppercase text-sky-700">
-                <ArrowLeftRight size={9} aria-hidden /> Bản của tôi
+                <ArrowLeftRight size={9} aria-hidden /> {t("sidepanel.conflict.myVersion")}
               </div>
               <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all">
                 {preview(item.payload)}
@@ -214,7 +201,7 @@ export function ConflictResolverModal() {
             </div>
             <div className="rounded border border-emerald-500/40 bg-emerald-500/10 p-1.5">
               <div className="mb-1 flex items-center gap-1 text-[9px] font-semibold uppercase text-emerald-700">
-                <Check size={9} aria-hidden /> Bản trên đám mây
+                <Check size={9} aria-hidden /> {t("sidepanel.conflict.cloudVersion")}
               </div>
               <pre className="max-h-24 overflow-auto whitespace-pre-wrap break-all">
                 {serverRecord ? preview(serverRecord.payload) : "—"}
@@ -240,7 +227,7 @@ export function ConflictResolverModal() {
                 void resolveSettingsMerge({ ...defaults, ...chosen });
               }}
             >
-              Đẩy bản đã gộp
+              {t("sidepanel.conflict.pushMerged")}
             </button>
           ) : deletedElsewhere ? (
             <>
@@ -251,7 +238,7 @@ export function ConflictResolverModal() {
                 className="rounded border border-border px-2.5 py-1 text-[11px] font-medium"
                 onClick={() => void resolveDiscardLocal()}
               >
-                <X size={10} className="mr-1 inline" aria-hidden /> Bỏ thay đổi của tôi (khuyến nghị)
+                <X size={10} className="mr-1 inline" aria-hidden /> {t("sidepanel.conflict.discard")}
               </button>
               <button
                 type="button"
@@ -259,7 +246,7 @@ export function ConflictResolverModal() {
                 className="rounded border border-amber-500/50 px-2.5 py-1 text-[11px] font-medium text-amber-700"
                 onClick={() => void resolveRecreateOnServer()}
               >
-                Tạo lại trên máy chủ
+                {t("sidepanel.conflict.recreate")}
               </button>
             </>
           ) : (
@@ -271,7 +258,7 @@ export function ConflictResolverModal() {
                 className="rounded bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground"
                 onClick={() => void resolveKeepLocal()}
               >
-                Giữ thay đổi của tôi
+                {t("sidepanel.conflict.keepLocal")}
               </button>
               <button
                 type="button"
@@ -279,7 +266,7 @@ export function ConflictResolverModal() {
                 className="rounded border border-border px-2.5 py-1 text-[11px] font-medium"
                 onClick={() => void resolveAcceptCloud()}
               >
-                Nhận bản đám mây
+                {t("sidepanel.conflict.acceptCloud")}
               </button>
             </>
           )}

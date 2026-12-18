@@ -23,6 +23,7 @@
  * without React or chrome.
  */
 import type { ChatTurn } from "@/shared/stores/useChatStore";
+import { translate } from "@/shared/i18n";
 import type { UUID } from "@/shared/types/api";
 import type { BindOutcome } from "@/shared/services/conversationBindService";
 
@@ -66,8 +67,6 @@ export interface ResumptionInput {
   deps: ResumptionDeps;
 }
 
-const BUSY_DETAIL =
-  "Hội thoại này đang được stream ở tab khác. Đợi phản hồi hoàn tất rồi thử lại.";
 
 export async function autoRebindSession(input: ResumptionInput): Promise<ResumptionOutcome> {
   const { deps } = input;
@@ -95,7 +94,7 @@ export async function autoRebindSession(input: ResumptionInput): Promise<Resumpt
     case "mismatch":
       return "mismatch";
     case "busy":
-      deps.showBusy(input.sessionId, BUSY_DETAIL);
+      deps.showBusy(input.sessionId, translate("common.errors.busyOtherTab"));
       return "busy";
     case "degraded":
       return "degraded";

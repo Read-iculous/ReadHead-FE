@@ -12,6 +12,7 @@
  *  - unknown codes / non-JSON bodies degrade to a generic safe error — never crash
  */
 import type { ApiErrorBody, ApiResult, ApiResponse } from "@/shared/types/api";
+import { message } from "@/shared/services/messageCatalog";
 import { API_ORIGIN, tunnelHeaders } from "./config";
 import { reportApiError } from "./errorTelemetry";
 import { currentIdentity, getIdentityStore, resolveApiOrigin, type Identity } from "./identity";
@@ -96,7 +97,7 @@ export async function responseError(response: Response): Promise<ApiError> {
     "detail" in value &&
     typeof (value as ApiErrorBody).detail === "string"
       ? (value as ApiErrorBody)
-      : { code: "NETWORK_RESPONSE_ERROR", detail: "Không đọc được phản hồi từ máy chủ." };
+      : { code: "NETWORK_RESPONSE_ERROR", detail: message("common.errors.unreadableResponse", "Không đọc được phản hồi từ máy chủ.") };
   const retry = response.headers.get("Retry-After");
   return new ApiError(
     response.status,
@@ -193,7 +194,7 @@ async function request(
   if (!isPublic && !identity && !bearer) {
     throw new ApiError(401, {
       code: "UNAUTHORIZED",
-      detail: "Tạo hoặc kết nối hồ sơ để bắt đầu.",
+      detail: message("common.errors.noProfile", "Tạo hoặc kết nối hồ sơ để bắt đầu."),
     });
   }
 
@@ -248,7 +249,9 @@ async function request(
     // FE-31: record the failure as NETWORK_ERROR + the route pattern (the
     // reporter's build-time kill switch / Privacy gate decide no-op).
     reportApiError(error, path);
-    throw new Error("Không kết nối được backend. Kiểm tra mạng và địa chỉ API.", { cause: error });
+    throw new Error(message("common.errors.unreachable", "Không kết nối được backend. Kiểm tra mạng và địa chỉ API."), {
+      cause: error,
+    });
   }
 
   if (!response.ok) {

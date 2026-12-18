@@ -5,6 +5,7 @@
  * 200 highlights (`POST` → `422 VALIDATION_ERROR` with `field="page_url"`).
  */
 import type { ISODateTime, UUID } from "./api";
+import { translate } from "@/shared/i18n";
 
 export type HighlightColor = "yellow" | "green" | "blue" | "pink";
 
@@ -45,7 +46,7 @@ export interface HighlightUpdateRequest {
 /** Thrown on `422 VALIDATION_ERROR` with `field="page_url"` (201st highlight). */
 export class HighlightLimitError extends Error {
   constructor() {
-    super("Giới hạn 200 highlight mỗi trang đã đạt.");
+    super(translate("extension.highlight.limitPerPage", { max: 200 }));
     this.name = "HighlightLimitError";
   }
 }
@@ -57,7 +58,7 @@ export class HighlightLimitError extends Error {
  */
 export class HighlightOfflineError extends Error {
   constructor() {
-    super("Chưa thể tạo highlight khi ngoại tuyến.");
+    super(translate("extension.highlight.offlineCreate"));
     this.name = "HighlightOfflineError";
   }
 }

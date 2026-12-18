@@ -18,6 +18,7 @@
  * invents ids.
  */
 import { create } from "zustand";
+import { translate } from "@/shared/i18n";
 import { ApiError, api } from "@/shared/services/apiClient";
 import { getSessionStorageAdapter } from "@/shared/services/storageAdapter";
 import { inspectSensitiveText } from "@/shared/services/sensitiveDataInspector";
@@ -245,7 +246,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
           applySnapshot({ ...INITIAL, cacheKey: get().cacheKey });
           usePreflightStore.getState().setBlock({
             kind: "domain",
-            detail: "ReadHead đang tắt trên miền này (Privacy Blacklist).",
+            detail: translate("sidepanel.stream.domainBlocked"),
           });
           return;
         }
@@ -253,7 +254,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
           status: "idle",
           error: {
             kind: "generic",
-            detail: error instanceof Error ? error.message : "Không tạo được bài kiểm tra.",
+            detail: error instanceof Error ? error.message : translate("sidepanel.quiz.generateFailed"),
           },
         });
       }
@@ -304,7 +305,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
           if (code === "QUIZ_ALREADY_SUBMITTED") {
             applySnapshot({
               status: "active",
-              error: { kind: "generic", detail: "Bài này đã được nộp trước đó." },
+              error: { kind: "generic", detail: translate("sidepanel.quiz.alreadySubmitted") },
             });
             return;
           }
@@ -318,7 +319,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
           status: "active",
           error: {
             kind: "generic",
-            detail: error instanceof Error ? error.message : "Không nộp được bài.",
+            detail: error instanceof Error ? error.message : translate("sidepanel.quiz.submitFailed"),
           },
         });
       }

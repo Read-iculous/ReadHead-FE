@@ -10,6 +10,7 @@
  * article-context caches (`readhead.article.*`) and retry once — the write
  * path never crashes the surface on a full disk.
  */
+import { message } from "./messageCatalog";
 
 /** Normalized top-level keys (AC: DevTools shows `readhead_auth`, `readhead_settings`). */
 export const STORAGE_KEYS = {
@@ -82,7 +83,7 @@ export interface KvStorage {
 
 export class StorageQuotaError extends Error {
   constructor(cause: unknown) {
-    super("Bộ nhớ đệm đã đầy. Dữ liệu article cũ đã được dọn bớt, thử lại.", { cause });
+    super(message("common.errors.storageFull", "Bộ nhớ đệm đã đầy. Dữ liệu article cũ đã được dọn bớt, thử lại."), { cause });
     this.name = "StorageQuotaError";
   }
 }

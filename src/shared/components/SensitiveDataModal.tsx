@@ -15,6 +15,7 @@
  */
 import { useEffect, useRef } from "react";
 import { ShieldAlert } from "lucide-react";
+import { useTranslation } from "@/shared/i18n";
 
 export function SensitiveDataModal(props: {
   /** "edit" → composer-editable; "strong" → page content, no Edit. */
@@ -29,6 +30,7 @@ export function SensitiveDataModal(props: {
   onCancel: () => void;
 }) {
   const { variant, redactedPreview, matches, overrideBusy = false, onEdit, onOverride, onCancel } = props;
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -70,7 +72,7 @@ export function SensitiveDataModal(props: {
         ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
-        aria-label="Phát hiện thông tin nhạy cảm"
+        aria-label={t("sidepanel.sensitive.title")}
         data-rh-sensitive-modal=""
         className="w-full max-w-sm rounded-xl border border-amber-500/50 bg-card p-3 shadow-xl"
       >
@@ -78,12 +80,12 @@ export function SensitiveDataModal(props: {
           <ShieldAlert size={16} aria-hidden className="mt-0.5 shrink-0 text-amber-600" />
           <div className="min-w-0">
             <p className="text-[12px] font-semibold text-foreground">
-              Phát hiện thông tin nhạy cảm
+              {t("sidepanel.sensitive.title")}
             </p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {variant === "edit"
-                ? "Nội dung sắp gửi có thể chứa mật khẩu, khóa API hoặc thông tin cá nhân. Hãy chỉnh sửa trước khi gửi."
-                : "Thông tin nhạy cảm được phát hiện trong NỘI DUNG TRANG. ReadHead không thể sửa trang — nếu tiếp tục, nội dung bị gắn cờ sẽ được gửi tới nhà cung cấp AI. Hành động này sẽ được ghi vào nhật ký kiểm toán (audit log)."}
+                ? t("sidepanel.sensitive.promptBody")
+                : t("sidepanel.sensitive.pageBody")}
             </p>
           </div>
         </div>
@@ -104,7 +106,7 @@ export function SensitiveDataModal(props: {
             data-rh-sensitive-preview=""
             className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-700"
           >
-            Máy chủ: {redactedPreview}
+            {t("sidepanel.sensitive.serverPreview", { preview: redactedPreview })}
           </p>
         )}
 
@@ -117,7 +119,7 @@ export function SensitiveDataModal(props: {
               onClick={onEdit}
               className="rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent"
             >
-              Chỉnh sửa &amp; xóa
+              {t("sidepanel.sensitive.edit")}
             </button>
           )}
           <button
@@ -125,7 +127,7 @@ export function SensitiveDataModal(props: {
             onClick={onCancel}
             className="rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-accent"
           >
-            Hủy
+            {t("sidepanel.sensitive.cancel")}
           </button>
           <button
             type="button"
@@ -135,7 +137,7 @@ export function SensitiveDataModal(props: {
             disabled={overrideBusy}
             className="rounded-md bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
           >
-            {overrideBusy ? "Đang gửi…" : "Vẫn gửi (ghi audit log)"}
+            {overrideBusy ? t("sidepanel.sensitive.sending") : t("sidepanel.sensitive.override")}
           </button>
         </div>
       </div>
