@@ -4,7 +4,7 @@
  * `paragraph_text` 1–20,000 chars, `dwell_time_seconds` integer 0–3600,
  * never send a `paragraph_hash` (the backend computes its own).
  */
-import type { UUID } from "./api";
+import type { Provider, UUID } from "./api";
 
 export interface ProactiveSuggestRequest {
   page_url: string;
@@ -12,6 +12,13 @@ export interface ProactiveSuggestRequest {
   dwell_time_seconds: number;
   /** Sensitive-block override for THIS request only (Feature-H confirm). */
   bypass_protection?: boolean;
+  /**
+   * F-MODEL-2: optional per-request overrides mirroring quiz/chat — the
+   * persisted Side Panel ModelSelector pick rides along (content script);
+   * absent fields keep the account default.
+   */
+  provider?: Provider;
+  model?: string;
 }
 
 export interface ProactiveSuggestResponse {

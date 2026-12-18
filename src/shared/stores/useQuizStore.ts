@@ -20,6 +20,7 @@
 import { create } from "zustand";
 import { ApiError, api } from "@/shared/services/apiClient";
 import { getSessionStorageAdapter } from "@/shared/services/storageAdapter";
+import type { Provider } from "@/shared/types/api";
 import { inspectSensitiveText } from "@/shared/services/sensitiveDataInspector";
 import { redactedPreviewFor, CHECK_SENSITIVE_MAX_CHARS } from "@/shared/services/preflight";
 import { usePreflightStore } from "@/shared/stores/usePreflightStore";
@@ -65,6 +66,12 @@ export interface QuizState {
     pageTitle: string | null;
     pageText: string;
     bypassProtection?: boolean;
+    /**
+     * F-MODEL-2: the Side Panel ModelSelector selection rides along with
+     * the generate call (BE `provider`/`model` overrides). Absent (all
+     * content-script triggers) → BE falls back to the account default.
+     */
+    modelSelection?: { provider: Provider; model: string };
   }) => Promise<void>;
   selectAnswer: (questionId: number, optionIndex: number) => void;
   submit: () => Promise<void>;
@@ -144,7 +151,7 @@ export const useQuizStore = create<QuizState>()((set, get) => {
   return {
     ...INITIAL,
 
-    generate: async ({ pageUrl, pageTitle, pageText, bypassProtection }) => {
+    generate: async ({ pageUrl, pageTitle, pageText, bypassProtection, modelSelection }) => {
       // Client eligibility gate FIRST (spec: <300 words → helpful banner).
       if (countWords(pageText) < MIN_QUIZ_WORDS) {
         applySnapshot({
@@ -180,7 +187,13 @@ export const useQuizStore = create<QuizState>()((set, get) => {
             editable: false,
             editRange: null,
             retry: () => {
-              void get().generate({ pageUrl, pageTitle, pageText, bypassProtection: true });
+              void get().generate({
+                pageUrl,
+                pageTitle,
+                pageText,
+                bypassProtection: true,
+                modelSelection,
+              });
             },
           });
           return;
@@ -201,6 +214,10 @@ export const useQuizStore = create<QuizState>()((set, get) => {
             page_text: pageText.slice(0, 102_400),
             page_title: pageTitle ?? undefined,
             bypass_protection: bypassProtection,
+            // F-MODEL-2: the panel's active model choice overrides the
+            // account default for THIS generation (absent → BE default).
+            provider: modelSelection?.provider,
+            model: modelSelection?.model,
           },
         });
         applySnapshot({
@@ -236,7 +253,13 @@ export const useQuizStore = create<QuizState>()((set, get) => {
             editable: false,
             editRange: null,
             retry: () => {
-              void get().generate({ pageUrl, pageTitle, pageText, bypassProtection: true });
+              void get().generate({
+                pageUrl,
+                pageTitle,
+                pageText,
+                bypassProtection: true,
+                modelSelection,
+              });
             },
           });
           return;

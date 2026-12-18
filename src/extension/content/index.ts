@@ -39,6 +39,8 @@ import { rerenderEnabled } from "@/shared/services/rerenderConfig";
 import { mountRerenderButton, type RerenderButtonController } from "./RerenderButton";
 import type { Settings } from "@/shared/types/settings";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { ApiError } from "@/shared/services/apiClient";
+import { resolveModelSelection } from "@/shared/services/quizGeneration";
 import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
 import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { api } from "@/shared/services/apiClient";
@@ -397,6 +399,14 @@ function proactiveGate(): boolean {
   );
 }
 
+/**
+ * FE-13 sub-toggle ("Gợi ý kiểm tra hiểu bài cuối bài") — an undefined
+ * field (pre-BE cached records) means enabled (fail-open, `!== false`).
+ */
+function quizPromptEnabled(): boolean {
+  return proactiveGateState.settings?.quiz_prompt_enabled !== false;
+}
+
 async function refreshProactiveGate(): Promise<void> {
   proactiveGateState.online = navigator.onLine;
   try {
@@ -413,10 +423,14 @@ async function refreshProactiveGate(): Promise<void> {
   }
 
   // Toggle-off / logout / blacklist AC: visible chips vanish immediately.
-  if (!proactiveGate()) {
+  // FE-13 sub-toggle: the quiz prompt also vanishes when ONLY its own
+  // opt-out turns off (the proactive master may still be on) — the dwell
+  // chip and the dwell tracker keep running in that case.
+  if (!proactiveGate() || !quizPromptEnabled()) {
     chip?.dismiss();
-    return;
+    quizPrompt?.hide();
   }
+  if (!proactiveGate()) return;
   // Settings landed/changed → apply the current dwell threshold (45/25/15).
   ensureDwellTracker();
 }
@@ -425,6 +439,10 @@ async function refreshProactiveGate(): Promise<void> {
 async function handleProactiveHint(tick: DwellTick): Promise<void> {
   if (!proactiveGate()) return; // re-check at fire time
   try {
+    // F-MODEL-2 parity with quiz/chat: the persisted Side Panel ModelSelector
+    // pick rides along, so the hint follows the model the user chose instead
+    // of a dead account default (the silent-failure trap, diag 2026-12-18).
+    const modelSelection = await resolveModelSelection();
     const response = await api<ProactiveSuggestResponse>("/ai/proactive-suggest", {
       method: "POST",
       json: {
@@ -433,18 +451,50 @@ async function handleProactiveHint(tick: DwellTick): Promise<void> {
         // Contract: 1–20,000 chars, dwell integer 0–3600s, no paragraph_hash.
         paragraph_text: tick.paragraph.slice(0, 20_000),
         dwell_time_seconds: Math.min(3600, Math.max(0, Math.round(tick.dwellSeconds))),
+        provider: modelSelection?.provider,
+        model: modelSelection?.model,
       } satisfies ProactiveSuggestRequest,
     });
     // BE 300s dedup cache hit = plain "no suggestion" — never an error.
     if (!response.has_suggestion || !response.hint) return;
-    chip?.show({
+    showChip({
       hint: response.hint,
       paragraph: tick.paragraph,
     });
   } catch (error) {
+    // Total silence made a dead provider look like "dwell never fires"
+    // (owner report 2026-12-18). Config/provider failures get ONE visible
+    // error chip (no cooldown — dismissing it is free); everything else
+    // stays silent per FE-10 AC.
+    const code =
+      error instanceof ApiError ? (error.body?.code as string | undefined) : undefined;
+    if (code && PROACTIVE_ERROR_COPY[code]) {
+      showChip({ hint: PROACTIVE_ERROR_COPY[code], paragraph: "", error: true });
+      return;
+    }
     console.warn("[ReadHead] proactive-suggest failed (silenced)", error);
   }
 }
+
+/**
+ * show() wrapper remembering whether the CURRENT chip is an error chip —
+ * dismissing an error chip must NOT start the 5-min dwell cooldown (the
+ * reader did not reject a suggestion; the provider is just broken).
+ */
+let currentChipIsError = false;
+function showChip(data: Parameters<ProactiveChipController["show"]>[0]): void {
+  currentChipIsError = data.error === true;
+  chip?.show(data);
+}
+
+/** Config/provider failure codes → one visible error chip (vi, chip copy). */
+const PROACTIVE_ERROR_COPY: Record<string, string> = {
+  NO_ACTIVE_API_KEY: "Chưa tạo được gợi ý — chưa cấu hình key AI cho nhà cung cấp mặc định. Mở Cài đặt để thêm key.",
+  UPSTREAM_KEY_INVALID: "Chưa tạo được gợi ý — nhà cung cấp AI từ chối key hiện có. Mở Cài đặt để thay key.",
+  UPSTREAM_QUOTA_EXCEEDED: "Chưa tạo được gợi ý — nhà cung cấp AI đã hết hạn mức. Thử lại sau hoặc đổi nhà cung cấp.",
+  UPSTREAM_UNAVAILABLE: "Chưa tạo được gợi ý — nhà cung cấp AI đang quá tải. Thử lại sau ít phút.",
+  UPSTREAM_AI_ERROR: "Chưa tạo được gợi ý — nhà cung cấp AI gặp lỗi. Thử lại sau.",
+};
 
 function startDwellTracking(): void {
   const { shadow } = attachOverlay();
@@ -455,7 +505,10 @@ function startDwellTracking(): void {
       void dispatchAction("simplify", paragraph.slice(0, 20_000));
       chip?.hide(); // action consumed the chip — no cooldown
     },
-    onDismiss: () => tracker?.noteDismissed(),
+    onDismiss: () => {
+      // An error chip carries no suggestion — dismissing it is free.
+      if (!currentChipIsError) tracker?.noteDismissed();
+    },
   });
 
   ensureDwellTracker();
@@ -553,7 +606,12 @@ function startQuizPrompt(): void {
   const { shadow } = attachOverlay();
   quizPrompt = mountQuizCompletionPrompt({
     host: shadow,
-    isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
+    // Proactive discipline (owner report 18/12): the completion chip is a
+    // proactive surface — it obeys the SAME gate as the dwell chip
+    // (extensionActive = FE-41 master off / FE-16 blacklist; proactiveGate =
+    // "Trợ giúp chủ động" toggle + auth + privacy mode + online) PLUS its
+    // own sub-toggle `quiz_prompt_enabled` (undefined = enabled, fail-open).
+    isEnabled: () => extensionActive() && proactiveGate() && quizPromptEnabled(),
     // F11-C9: one-shot bookkeeping keys on page identity, not the fragment.
     getUrl: () => pageIdentityKey(location.href),
     getWordCount: () => {

@@ -88,6 +88,37 @@ describe("generateQuiz", () => {
     });
   });
 
+  it("F-MODEL-2: no explicit pick → the persisted panel ModelSelector choice rides along", async () => {
+    apiMock.mockResolvedValue({ quiz_id: "qz-2", questions: [] });
+    // The side panel writes this key on every ModelSelector switch (FE-11);
+    // content-script triggers (selection quiz, dwell auto-gen, FE-13 chip)
+    // have no panel, so they adopt the SAME persisted pick.
+    localStorage.setItem(
+      "readhead_active_model",
+      JSON.stringify({ provider: "gemini", model: "gemini-3.5-flash" }),
+    );
+    await generateQuiz({ ...BASE_INPUT, pageText: "từ ".repeat(50) });
+
+    const call = apiMock.mock.calls.find(([path]) => path === "/quiz/generate") as unknown as [
+      string,
+      { json: { provider?: string; model?: string } },
+    ];
+    expect(call[1].json.provider).toBe("gemini");
+    expect(call[1].json.model).toBe("gemini-3.5-flash");
+
+    // No persisted pick → provider/model stay undefined (BE account default).
+    localStorage.removeItem("readhead_active_model");
+    apiMock.mockClear();
+    apiMock.mockResolvedValue({ quiz_id: "qz-3", questions: [] });
+    await generateQuiz({ ...BASE_INPUT, pageText: "từ ".repeat(50) });
+    const fallback = apiMock.mock.calls.find(([path]) => path === "/quiz/generate") as unknown as [
+      string,
+      { json: { provider?: string; model?: string } },
+    ];
+    expect(fallback[1].json.provider).toBeUndefined();
+    expect(fallback[1].json.model).toBeUndefined();
+  });
+
   it("local sensitive hit → strong-warning modal + kind 'sensitive', NO network call", async () => {
     inspectMock.mockReturnValue({
       is_sensitive: true,

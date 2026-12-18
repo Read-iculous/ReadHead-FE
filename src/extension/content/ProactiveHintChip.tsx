@@ -13,13 +13,19 @@
  */
 import { StrictMode, useCallback, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Lightbulb, X } from "lucide-react";
+import { AlertTriangle, Lightbulb, X } from "lucide-react";
 
 export interface ProactiveHintData {
   /** The backend's 1-sentence plain-language cue. */
   hint: string;
   /** The paragraph that triggered it (for the simplify dispatch). */
   paragraph: string;
+  /**
+   * Provider/config failure surfacing (diag 2026-12-18): a dead default
+   * provider used to swallow the whole dwell flow silently. An error chip
+   * explains WHY nothing appeared — no action button, dismiss is free.
+   */
+  error?: boolean;
 }
 
 export interface ProactiveHintChipProps {
@@ -77,7 +83,11 @@ export function ProactiveHintChip({ data, onSimplify, onDismiss }: ProactiveHint
       }}
     >
       <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
-        <Lightbulb size={16} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+        {data.error ? (
+          <AlertTriangle size={16} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+        ) : (
+          <Lightbulb size={16} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+        )}
         <p style={{ margin: 0, flex: 1 }}>{data.hint}</p>
         <button
           type="button"
@@ -89,26 +99,28 @@ export function ProactiveHintChip({ data, onSimplify, onDismiss }: ProactiveHint
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => onSimplify(data.paragraph)}
-        style={{
-          alignSelf: "flex-start",
-          display: "inline-flex",
-          alignItems: "center",
-          gap: "6px",
-          padding: "6px 10px",
-          borderRadius: "8px",
-          border: "none",
-          backgroundColor: "hsl(var(--rh-primary))",
-          color: "hsl(var(--rh-primary-foreground))",
-          fontSize: "12px",
-          fontWeight: 600,
-          cursor: "pointer",
-        }}
-      >
-        Đơn giản hóa đoạn này
-      </button>
+      {data.error ? null : (
+        <button
+          type="button"
+          onClick={() => onSimplify(data.paragraph)}
+          style={{
+            alignSelf: "flex-start",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "6px 10px",
+            borderRadius: "8px",
+            border: "none",
+            backgroundColor: "hsl(var(--rh-primary))",
+            color: "hsl(var(--rh-primary-foreground))",
+            fontSize: "12px",
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          Đơn giản hóa đoạn này
+        </button>
+      )}
     </div>
   );
 }
