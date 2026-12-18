@@ -20,6 +20,7 @@ import { AlertCircle, CheckCircle2, Loader2, MessageSquareText, ThumbsDown, Thum
 import { api } from "@/shared/services/apiClient";
 import { translate } from "@/shared/i18n";
 import { portalUrl } from "@/shared/services/config";
+import { MarkdownLite } from "./MarkdownLite";
 
 export interface QuickActionToastState {
   /** Human label of the action ("Giải thích" / "Tóm tắt" / …). */
@@ -129,13 +130,15 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
         style={{
           maxHeight: "260px",
           overflowY: "auto",
-          whiteSpace: "pre-wrap",
           wordBreak: "break-word",
           color: "hsl(var(--rh-foreground))",
         }}
       >
-        {state.text ||
-          (streaming ? "…" : state.errorDetail ?? translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" }))}
+        {state.text ? (
+          <MarkdownLite text={state.text} streaming={streaming} />
+        ) : (
+          streaming ? "…" : state.errorDetail ?? translate("extension.toast.error", { defaultValue: "Có lỗi xảy ra" })
+        )}
       </div>
       {state.status === "error" && state.text && state.errorDetail && (
         <div role="alert" style={{ color: "#b91c1c", fontSize: "12px" }}>
