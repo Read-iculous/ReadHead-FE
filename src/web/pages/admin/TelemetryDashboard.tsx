@@ -18,7 +18,7 @@ import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { fetchAdminTelemetry } from "@/web/services/adminService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
-import { formatNumber } from "@/shared/i18n";
+import { formatNumber, useTranslation } from "@/shared/i18n";
 import type { TelemetryTimeframe } from "@/web/types/admin";
 
 const TIMEFRAMES: readonly TelemetryTimeframe[] = ["24h", "7d", "30d"];
@@ -33,6 +33,7 @@ const BREAKDOWN_LABELS = {
 export function TelemetryDashboard(): ReactNode {
   const [timeframe, setTimeframe] = useState<TelemetryTimeframe>("24h");
 
+  const { t } = useTranslation();
   const query = useQuery({
     queryKey: ["admin", "telemetry", timeframe],
     queryFn: () => fetchAdminTelemetry(timeframe),
@@ -49,8 +50,8 @@ export function TelemetryDashboard(): ReactNode {
     : [];
 
   return (
-    <section aria-label="Telemetry hệ thống" className="mt-8">
-      <div className="flex items-center gap-2" role="group" aria-label="Khung thời gian">
+    <section aria-label={t("web.admin.telemetrySection")} className="mt-8">
+      <div className="flex items-center gap-2" role="group" aria-label={t("web.admin.telemetryTimeframe")}>
         {TIMEFRAMES.map((frame) => (
           <Button
             key={frame}
@@ -66,15 +67,15 @@ export function TelemetryDashboard(): ReactNode {
       {degraded ? (
         <div className="mt-6">
           <ErrorBanner
-            title="Telemetry tạm thời không khả dụng — thử lại"
-            description="Dịch vụ telemetry đang gián đoạn. Biểu đồ dưới đây là dữ liệu lần tải cuối (làm mờ)."
+            title={t("web.admin.telemetryDegraded")}
+            description={t("web.admin.telemetryDegradedHint")}
             onDismiss={() => void query.refetch()}
           />
         </div>
       ) : query.isError ? (
         <div className="mt-6">
           <ErrorBanner
-            title="Không tải được telemetry"
+            title={t("web.admin.telemetryLoadFailed")}
             description={toApiErrorView(query.error).detail}
             onDismiss={() => void query.refetch()}
           />
@@ -90,20 +91,20 @@ export function TelemetryDashboard(): ReactNode {
       ) : telemetry ? (
         <div className={degraded ? "mt-6 space-y-6 opacity-60" : "mt-6 space-y-6"}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <MetricCard label="Tổng requests AI" value={formatNumber(telemetry.total_requests)} />
-            <MetricCard label="Tỷ lệ lỗi" value={`${(telemetry.error_rate * 100).toFixed(1)}%`} />
-            <MetricCard label="Độ trễ trung bình" value={`${Math.round(telemetry.avg_latency_ms)} ms`} />
+            <MetricCard label={t("web.admin.telemetryTotal")} value={formatNumber(telemetry.total_requests)} />
+            <MetricCard label={t("web.admin.telemetryErrorRate")} value={`${(telemetry.error_rate * 100).toFixed(1)}%`} />
+            <MetricCard label={t("web.admin.telemetryLatency")} value={`${Math.round(telemetry.avg_latency_ms)} ms`} />
           </div>
 
           {telemetry.total_requests === 0 ? (
             <EmptyState
-              title="Chưa có AI request nào trong khung thời gian này"
-              description="Số liệu sẽ xuất hiện khi người dùng bắt đầu sử dụng AI."
+              title={t("web.admin.telemetryEmpty")}
+              description={t("web.admin.telemetryEmptyHint")}
             />
           ) : (
             <>
               <div className="rounded-lg border border-border bg-card p-4">
-                <h2 className="text-sm font-semibold text-foreground">Phân bố AI provider</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("web.admin.telemetryProviders")}</h2>
                 <div className="mt-3 h-56">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -119,7 +120,7 @@ export function TelemetryDashboard(): ReactNode {
               </div>
 
               <div className="rounded-lg border border-border bg-card p-4">
-                <h2 className="text-sm font-semibold text-foreground">Lỗi theo nguyên nhân</h2>
+                <h2 className="text-sm font-semibold text-foreground">{t("web.admin.telemetryErrors")}</h2>
                 {hasBreakdown ? (
                   <ul className="mt-3 space-y-2 text-sm">
                     {(Object.keys(BREAKDOWN_LABELS) as Array<keyof typeof BREAKDOWN_LABELS>).map((key) => (
@@ -133,14 +134,14 @@ export function TelemetryDashboard(): ReactNode {
                   </ul>
                 ) : (
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Chỉ có tổng tỷ lệ lỗi (chi tiết theo nguyên nhân chưa khả dụng trên máy chủ).
+                    {t("web.admin.telemetryNoBreakdown")}
                   </p>
                 )}
               </div>
             </>
           )}
           <p className="text-xs text-muted-foreground">
-            Chỉ hiển thị số liệu tổng hợp — telemetry không bao giờ chứa nội dung đọc/prompt của người dùng.
+            {t("web.admin.telemetryPrivacy")}
           </p>
         </div>
       ) : null}

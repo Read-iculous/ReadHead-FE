@@ -49,11 +49,11 @@ export function DocsLayout(): ReactNode {
   return (
     <DocsLangContext.Provider value={{ lang, setLang }}>
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 lg:flex-row lg:gap-8 lg:px-6">
-        <aside className="lg:w-64 lg:shrink-0" aria-label="Điều hướng tài liệu">
+        <aside className="lg:w-64 lg:shrink-0" aria-label={t({ vi: "Điều hướng tài liệu", en: "Documentation navigation" }, lang)}>
           <Link to="/docs" className="text-lg font-semibold text-foreground">
             ReadHead Docs
           </Link>
-          <div className="mt-2 flex gap-1" role="group" aria-label="Ngôn ngữ tài liệu">
+          <div className="mt-2 flex gap-1" role="group" aria-label={t({ vi: "Ngôn ngữ tài liệu", en: "Documentation language" }, lang)}>
             {(["vi", "en"] as const).map((code) => (
               <Button
                 key={code}
@@ -67,7 +67,7 @@ export function DocsLayout(): ReactNode {
           </div>
           <input
             type="search"
-            aria-label="Tìm kiếm tài liệu"
+            aria-label={t({ vi: "Tìm kiếm tài liệu", en: "Search the documentation" }, lang)}
             placeholder={t({ vi: "Tìm trong tài liệu…", en: "Search the docs…" }, lang)}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -88,7 +88,7 @@ export function DocsLayout(): ReactNode {
               ))}
             </nav>
           ) : hits.length > 0 ? (
-            <ul className="mt-4 space-y-2 text-sm" aria-label="Kết quả tìm kiếm">
+            <ul className="mt-4 space-y-2 text-sm" aria-label={t({ vi: "Kết quả tìm kiếm", en: "Search results" }, lang)}>
               {hits.map((hit) => (
                 <li key={hit.article.id}>
                   <Link
@@ -154,7 +154,7 @@ export function DocsLayout(): ReactNode {
           ) : null}
 
           {query.trim() !== "" ? (
-            <section aria-label="Kết quả tìm kiếm chi tiết" className="space-y-4">
+            <section aria-label={t({ vi: "Kết quả tìm kiếm chi tiết", en: "Detailed search results" }, lang)} className="space-y-4">
               {hits.length === 0 ? (
                 <EmptyState
                   title={t({ vi: "Không có bài nào khớp từ khóa", en: "No articles match your search" }, lang)}
@@ -203,7 +203,7 @@ export function DocsLayout(): ReactNode {
           ) : (
             <div className="flex flex-col gap-8 xl:flex-row-reverse">
               {activeArticle ? (
-                <nav aria-label="Mục lục trang này" className="xl:w-52 xl:shrink-0">
+                <nav aria-label={t({ vi: "Mục lục trang này", en: "Table of contents" }, lang)} className="xl:w-52 xl:shrink-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {t({ vi: "Trong trang này", en: "On this page" }, lang)}
                   </p>

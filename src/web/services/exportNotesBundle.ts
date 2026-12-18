@@ -7,6 +7,10 @@
 import type { HighlightItem } from "@/shared/types/highlights";
 import type { HistoryItem } from "@/shared/types/analytics";
 import type { ConversationMessage } from "@/web/types/portal";
+import { translate } from "@/shared/i18n";
+
+/** Export copy follows the active UI language. */
+const L = (key: string, vars: Record<string, unknown> = {}): string => translate(`web.export.${key}`, vars);
 
 export interface ExportConversation {
   title: string;
@@ -36,34 +40,34 @@ export function buildJson(bundle: ExportBundle): string {
 }
 
 export function buildMarkdown(bundle: ExportBundle): string {
-  const lines: string[] = [`# ReadHead — Ghi chú đọc`, ``, `Xuất lúc: ${bundle.exported_at}`, ``];
+  const lines: string[] = [`# ${L("title")}`, ``, L("exportedAt", { time: bundle.exported_at }), ``];
 
   lines.push(`## Highlights (${bundle.highlights.length})`, ``);
   for (const item of bundle.highlights) {
     lines.push(`- [${item.color}] ${item.highlighted_text.replace(/\s+/g, " ")}`);
-    if (item.user_note) lines.push(`  - Ghi chú: ${item.user_note}`);
-    lines.push(`  - Nguồn: ${item.page_url} (${item.created_at})`);
+    if (item.user_note) lines.push(`  - ${L("note", { note: item.user_note })}`);
+    lines.push(`  - ${L("source", { source: `${item.page_url} (${item.created_at})` })}`);
   }
-  if (bundle.highlights.length === 0) lines.push(`_Không có highlight nào._`);
+  if (bundle.highlights.length === 0) lines.push(`_${L("noHighlights")}_`);
 
-  lines.push(``, `## Hội thoại (${bundle.conversations.length})`, ``);
+  lines.push(``, `## ${L("conversations", { count: bundle.conversations.length })}`, ``);
   for (const conv of bundle.conversations) {
     lines.push(`### ${conv.title}`);
-    if (conv.page_title) lines.push(`Nguồn: ${conv.page_title} — ${conv.page_url ?? ""}`);
+    if (conv.page_title) lines.push(L("source", { source: `${conv.page_title} — ${conv.page_url ?? ""}` }));
     for (const msg of conv.messages) {
-      lines.push(``, `**${msg.sender_role === "user" ? "Bạn" : "ReadHead"}** (${msg.created_at}):`, msg.content);
+      lines.push(``, `**${msg.sender_role === "user" ? L("you") : "ReadHead"}** (${msg.created_at}):`, msg.content);
     }
     lines.push(``);
   }
-  if (bundle.conversations.length === 0) lines.push(`_Không có hội thoại nào._`);
+  if (bundle.conversations.length === 0) lines.push(`_${L("noConversations")}_`);
 
-  lines.push(``, `## Lịch sử đọc (${bundle.history.length})`, ``);
-  lines.push(`| Thời gian | Tiêu đề | Đọc |`, `|---|---|---|`);
+  lines.push(``, `## ${L("history", { count: bundle.history.length })}`, ``);
+  lines.push(`| ${L("colTime")} | ${L("colTitle")} | ${L("colRead")} |`, `|---|---|---|`);
   for (const row of bundle.history) {
     const title = (row.page_title ?? row.page_url).replace(/\|/g, "\\|");
     lines.push(`| ${row.visited_at} | ${title} | ${row.reading_time_seconds}s |`);
   }
-  if (bundle.history.length === 0) lines.push(`_Không có lịch sử đọc nào._`);
+  if (bundle.history.length === 0) lines.push(`_${L("noHistory")}_`);
 
   return lines.join("\n");
 }
@@ -80,7 +84,7 @@ export function buildPrintableHtml(bundle: ExportBundle): string {
         ${conv.messages
           .map(
             (msg) =>
-              `<p class="msg ${esc(msg.sender_role)}"><strong>${esc(msg.sender_role === "user" ? "Bạn" : "ReadHead")}</strong> <span class="time">${esc(msg.created_at)}</span><br/>${esc(msg.content)}</p>`,
+              `<p class="msg ${esc(msg.sender_role)}"><strong>${esc(msg.sender_role === "user" ? L("you") : "ReadHead")}</strong> <span class="time">${esc(msg.created_at)}</span><br/>${esc(msg.content)}</p>`,
           )
           .join("")}
       </section>`,
@@ -90,7 +94,7 @@ export function buildPrintableHtml(bundle: ExportBundle): string {
     .map(
       (item) =>
         `<li><span class="chip ${esc(item.color)}"></span> ${esc(item.highlighted_text)}${
-          item.user_note ? `<p class="note">Ghi chú: ${esc(item.user_note)}</p>` : ""
+          item.user_note ? `<p class="note">${esc(L("note", { note: item.user_note }))}</p>` : ""
         }<p class="source">${esc(item.page_url)} — ${esc(item.created_at)}</p></li>`,
     )
     .join("");
@@ -104,7 +108,7 @@ export function buildPrintableHtml(bundle: ExportBundle): string {
 <html lang="vi">
 <head>
 <meta charset="utf-8" />
-<title>ReadHead — Ghi chú đọc</title>
+<title>${esc(L("title"))}</title>
 <style>
   body { font-family: "Segoe UI", system-ui, sans-serif; margin: 32px; color: #111; }
   h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 28px; border-bottom: 1px solid #ddd; padding-bottom: 4px; }
@@ -124,14 +128,14 @@ export function buildPrintableHtml(bundle: ExportBundle): string {
 </style>
 </head>
 <body>
-<h1>ReadHead — Ghi chú đọc 📚</h1>
-<p class="meta">Xuất lúc: ${esc(bundle.exported_at)}</p>
+<h1>${esc(L("title"))} 📚</h1>
+<p class="meta">${esc(L("exportedAt", { time: bundle.exported_at }))}</p>
 <h2>Highlights (${bundle.highlights.length})</h2>
-${bundle.highlights.length ? `<ul>${highlightItems}</ul>` : `<p class="meta">Không có highlight nào.</p>`}
-<h2>Hội thoại (${bundle.conversations.length})</h2>
-${bundle.conversations.length ? convSections : `<p class="meta">Không có hội thoại nào.</p>`}
-<h2>Lịch sử đọc (${bundle.history.length})</h2>
-${bundle.history.length ? `<table><thead><tr><th>Thời gian</th><th>Tiêu đề</th><th>Đọc</th></tr></thead><tbody>${historyRows}</tbody></table>` : `<p class="meta">Không có lịch sử đọc nào.</p>`}
+${bundle.highlights.length ? `<ul>${highlightItems}</ul>` : `<p class="meta">${esc(L("noHighlights"))}</p>`}
+<h2>${esc(L("conversations", { count: bundle.conversations.length }))}</h2>
+${bundle.conversations.length ? convSections : `<p class="meta">${esc(L("noConversations"))}</p>`}
+<h2>${esc(L("history", { count: bundle.history.length }))}</h2>
+${bundle.history.length ? `<table><thead><tr><th>${esc(L("colTime"))}</th><th>${esc(L("colTitle"))}</th><th>${esc(L("colRead"))}</th></tr></thead><tbody>${historyRows}</tbody></table>` : `<p class="meta">${esc(L("noHistory"))}</p>`}
 </body>
 </html>`;
 }

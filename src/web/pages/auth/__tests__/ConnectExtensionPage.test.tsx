@@ -101,7 +101,7 @@ describe("ConnectExtensionPage", () => {
       const button = await screen.findByRole("button", { name: "Kết nối với extension" });
       fireEvent.click(button);
       await waitFor(() => expect(screen.getByText(/Cần một bước cuối cùng/)).toBeTruthy());
-      fireEvent.click(screen.getByRole("button", { name: /Mở ReadHand để hoàn tất/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Mở ReadHead để hoàn tất/ }));
       await waitFor(() => expect(assign).toHaveBeenCalledWith("chrome-extension://ext-2/src/extension/handoff/index.html#access=…"));
     } finally {
       Object.defineProperty(window, "location", {

@@ -36,7 +36,7 @@ import {
 } from "@/web/services/adminService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
-import { formatDateTime } from "@/shared/i18n";
+import { formatDateTime, translate } from "@/shared/i18n";
 import type { AdminUserStatus, AdminUserView } from "@/web/types/admin";
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -124,11 +124,11 @@ export function UserManagementPage(): ReactNode {
       }
       const view = toApiErrorView(error);
       if (view.code === "LAST_ADMIN_LOCKOUT") {
-        toast({ variant: "destructive", title: "Không thể khóa quản trị viên hoạt động cuối cùng." });
+        toast({ variant: "destructive", title: translate("web.admin.lastAdmin") });
       } else if (view.code === "CANNOT_MODIFY_SELF_STATUS") {
-        toast({ variant: "destructive", title: "Không thể tự thay đổi trạng thái quản trị viên của chính mình." });
+        toast({ variant: "destructive", title: translate("web.admin.selfStatus") });
       } else if (view.code === "USER_NOT_FOUND") {
-        toast({ variant: "destructive", title: "Người dùng không còn tồn tại." });
+        toast({ variant: "destructive", title: translate("web.admin.userGone") });
         void query.refetch();
       } else {
         toast({ variant: "destructive", title: view.detail });
@@ -147,9 +147,9 @@ export function UserManagementPage(): ReactNode {
       const view = toApiErrorView(error);
       if (view.code === "RATE_LIMIT_EXCEEDED") {
         setResetCooldowns((current) => ({ ...current, [target.id]: 600 }));
-        toast({ variant: "destructive", title: "Đã gửi quá nhiều liên kết — hàng đợi chờ 10 phút." });
+        toast({ variant: "destructive", title: translate("web.admin.resetThrottled") });
       } else if (view.code === "USER_NOT_FOUND") {
-        toast({ variant: "destructive", title: "Người dùng không còn tồn tại." });
+        toast({ variant: "destructive", title: translate("web.admin.userGone") });
         void query.refetch();
       } else {
         toast({ variant: "destructive", title: view.detail });
@@ -166,17 +166,17 @@ export function UserManagementPage(): ReactNode {
   const totalPages = query.data?.total_pages ?? 1;
 
   return (
-    <section aria-label="Quản lý người dùng" className="mt-8">
-      <form onSubmit={onFilterSubmit} className="flex flex-wrap items-center gap-3" aria-label="Bộ lọc người dùng">
+    <section aria-label={t("web.admin.usersSection")} className="mt-8">
+      <form onSubmit={onFilterSubmit} className="flex flex-wrap items-center gap-3" aria-label={t("web.admin.usersFilter")}>
         <input
-          aria-label="Tìm kiếm người dùng"
-          placeholder="Tìm theo email / tên (tối thiểu máy chủ hỗ trợ ILIKE)"
+          aria-label={t("web.admin.usersSearch")}
+          placeholder={t("web.admin.usersSearchPlaceholder")}
           value={searchInput}
           onChange={(e) => setSearchInput(e.target.value)}
           className="w-64 rounded-md border border-input bg-background px-3 py-2 text-sm"
         />
         <select
-          aria-label="Lọc trạng thái"
+          aria-label={t("web.admin.usersStatusFilter")}
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value as AdminUserStatus | "");
@@ -190,14 +190,14 @@ export function UserManagementPage(): ReactNode {
           <option value="banned">{t("web.admin.statusBanned")}</option>
         </select>
         <span className="text-sm text-muted-foreground">
-          {query.data ? `${query.data.total} người dùng` : ""}
+          {query.data ? t("web.admin.usersTotal", { count: query.data.total }) : ""}
         </span>
       </form>
 
       {query.isError ? (
         <div className="mt-4">
           <ErrorBanner
-            title="Không tải được danh sách người dùng"
+            title={t("web.admin.usersLoadFailed")}
             description={toApiErrorView(query.error).detail}
             onDismiss={() => void query.refetch()}
           />
@@ -212,19 +212,19 @@ export function UserManagementPage(): ReactNode {
         </div>
       ) : rows.length === 0 ? (
         <div className="mt-4">
-          <EmptyState title="Không có người dùng nào khớp" description="Thử đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái." />
+          <EmptyState title={t("web.admin.usersEmpty")} description={t("web.admin.usersEmptyHint")} />
         </div>
       ) : (
         <div className="mt-4 overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="px-3 py-2">Email</th>
-                <th className="px-3 py-2">Tên</th>
-                <th className="px-3 py-2">Role</th>
-                <th className="px-3 py-2">Ngày tạo</th>
-                <th className="px-3 py-2">Trạng thái</th>
-                <th className="px-3 py-2">Thao tác</th>
+                <th className="px-3 py-2">{t("web.admin.colEmail")}</th>
+                <th className="px-3 py-2">{t("web.admin.colName")}</th>
+                <th className="px-3 py-2">{t("web.admin.colRole")}</th>
+                <th className="px-3 py-2">{t("web.admin.colCreated")}</th>
+                <th className="px-3 py-2">{t("web.admin.colStatus")}</th>
+                <th className="px-3 py-2">{t("web.admin.colActions")}</th>
               </tr>
             </thead>
             <tbody>
@@ -243,7 +243,7 @@ export function UserManagementPage(): ReactNode {
                     <td className="px-3 py-2">
                       <div className="flex items-center gap-2">
                         <select
-                          aria-label={`Đổi trạng thái ${row.email}`}
+                          aria-label={t("web.admin.changeStatusFor", { email: row.email })}
                           value={row.status}
                           disabled={isSelf || setStatus.isPending}
                           onChange={(e) =>
@@ -263,7 +263,7 @@ export function UserManagementPage(): ReactNode {
                           disabled={isSelf || cooling}
                           onClick={() => setResetTarget(row)}
                         >
-                          {cooling ? "Chờ 10 phút" : "Gửi link reset"}
+                          {cooling ? t("web.admin.resetCooling") : t("web.admin.resetSend")}
                         </Button>
                       </div>
                     </td>
@@ -275,32 +275,32 @@ export function UserManagementPage(): ReactNode {
         </div>
       )}
 
-      <nav aria-label="Phân trang" className="mt-4 flex items-center justify-center gap-4 text-sm">
+      <nav aria-label={t("web.common.pagination")} className="mt-4 flex items-center justify-center gap-4 text-sm">
         <Button variant="outline" disabled={page <= 1 || query.isFetching} onClick={() => setPage((p) => p - 1)}>
-          Trang trước
+          {t("web.common.prevPage")}
         </Button>
         <span className="text-muted-foreground">
-          Trang {page}/{Math.max(1, totalPages)}
+          {t("web.common.pageOf", { page, total: Math.max(1, totalPages) })}
         </span>
         <Button variant="outline" disabled={page >= totalPages || query.isFetching} onClick={() => setPage((p) => p + 1)}>
-          Trang sau
+          {t("web.common.nextPage")}
         </Button>
       </nav>
 
       <Dialog open={resetTarget !== null} onOpenChange={(open) => (!open ? setResetTarget(null) : undefined)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Gửi liên kết đặt lại mật khẩu</DialogTitle>
+            <DialogTitle>{t("web.admin.resetTitle")}</DialogTitle>
             <DialogDescription>
-              Gửi email đặt lại mật khẩu đến {resetTarget?.email}?
+              {t("web.admin.resetConfirm", { email: resetTarget?.email ?? "" })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setResetTarget(null)}>
-              Hủy
+              {t("web.admin.cancel")}
             </Button>
             <Button disabled={sendReset.isPending} onClick={() => resetTarget && sendReset.mutate(resetTarget)}>
-              {sendReset.isPending ? "Đang gửi…" : "Gửi"}
+              {sendReset.isPending ? t("web.admin.sending") : t("web.admin.send")}
             </Button>
           </DialogFooter>
         </DialogContent>

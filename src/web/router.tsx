@@ -173,7 +173,7 @@ export function WebRouter() {
         <Route path="feedback" element={<FeedbackReviewPage />} />
       </Route>
 
-      <Route path="*" element={<PlaceholderPage title="404 — Không tìm thấy trang" note="kiểm tra lại đường dẫn" />} />
+      <Route path="*" element={<PlaceholderPage />} />
         </Routes>
     </Suspense>
   );

@@ -29,6 +29,7 @@ import {
   type ExportConversation,
 } from "./exportNotesBundle";
 import type { WorkerRequest, WorkerResponse } from "./exportNotes.worker";
+import { translate } from "@/shared/i18n";
 
 export type ExportFormat = "md" | "pdf" | "json";
 
@@ -139,11 +140,11 @@ function downloadViaBlob(content: string, mime: string, filename: string): void 
  * no bundled font subset). Opens a printable window and invokes print. */
 function printPdf(html: string): void {
   const win = window.open("", "_blank", "width=880,height=1000");
-  if (!win) throw new Error("Trình duyệt đã chặn cửa sổ in — hãy cho phép popup để xuất PDF.");
+  if (!win) throw new Error(translate("web.export.popupBlocked"));
   win.document.open();
   win.document.write(html);
   win.document.close();
-  win.document.title = "ReadHead — Ghi chú đọc";
+  win.document.title = translate("web.export.title");
   const invoke = (): void => {
     setTimeout(() => {
       try {

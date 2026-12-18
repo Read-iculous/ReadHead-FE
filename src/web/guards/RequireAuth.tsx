@@ -13,8 +13,10 @@ import { Navigate, useLocation } from "react-router-dom";
 import type { ReactNode } from "react";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
+import { useTranslation } from "@/shared/i18n";
 
 function Splash(): ReactNode {
+  const { t } = useTranslation();
   return (
     <div
       role="status"
@@ -23,7 +25,7 @@ function Splash(): ReactNode {
     >
       <div className="flex flex-col items-center gap-3">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-        <p className="text-sm text-muted-foreground">Đang khôi phục phiên…</p>
+        <p className="text-sm text-muted-foreground">{t("web.auth.restoringSession")}</p>
       </div>
     </div>
   );
@@ -39,6 +41,7 @@ export function safeInternalRedirect(candidate: string | null): string | null {
 }
 
 export function RequireAuth({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const status = useWebAuthStore((state) => state.status);
   const boot = useWebAuthStore((state) => state.boot);
   const location = useLocation();
@@ -52,15 +55,15 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       >
         <div className="w-full max-w-md" data-rh-boot-failed>
           <ErrorBanner
-            title="Không có kết nối"
-            description="Không khôi phục được phiên đăng nhập. Kiểm tra mạng rồi thử lại — phiên của bạn vẫn được giữ."
+            title={t("web.auth.bootFailedTitle")}
+            description={t("web.auth.bootFailedHint")}
           >
             <button
               type="button"
               onClick={() => void boot()}
               className="mt-2 shrink-0 rounded-md border border-destructive/60 px-3 py-1 text-sm font-medium hover:bg-destructive/10"
             >
-              Thử lại
+              {t("web.auth.retry")}
             </button>
           </ErrorBanner>
         </div>

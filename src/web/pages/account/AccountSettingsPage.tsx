@@ -22,6 +22,7 @@ import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { notifyExtensionLogout } from "@/web/auth/extensionHandoff";
 import { deleteAccount, patchMe, patchPassword, resendVerificationEmail } from "@/web/services/webPortalService";
 import { accountChangeMessage, toApiErrorView } from "@/web/lib/errorMessages";
+import { Trans, translate, useTranslation } from "@/shared/i18n";
 
 function isPasswordAccount(user: { has_password?: boolean; linked_accounts: string[] } | null): boolean {
   // Dual-auth (BE-29): the profile carries an explicit has_password flag.
@@ -66,6 +67,7 @@ function storeResendBudget(count: number): void {
 }
 
 export function AccountSettingsPage(): ReactNode {
+  const { t } = useTranslation();
   const user = useWebAuthStore((state) => state.user);
   const refreshUser = useWebAuthStore((state) => state.refreshUser);
   const forceSignOut = useWebAuthStore((state) => state.forceSignOut);
@@ -126,8 +128,8 @@ export function AccountSettingsPage(): ReactNode {
       await refreshUser();
       toast({
         variant: "success",
-        title: "Đã đổi email — tài khoản chuyển sang trạng thái chưa xác thực.",
-        description: "Hãy kiểm tra hộp thư để xác thực email mới.",
+        title: translate("web.account.emailChanged"),
+        description: translate("web.account.emailChangedHint"),
       });
     },
     onError: (error: unknown) => {
@@ -177,8 +179,8 @@ export function AccountSettingsPage(): ReactNode {
       }
       toast({
         variant: "success",
-        title: "Đã đổi mật khẩu.",
-        description: "Thiết bị này vẫn đăng nhập; các thiết bị khác đã bị đăng xuất.",
+        title: translate("web.account.passwordChanged"),
+        description: translate("web.account.passwordChangedHint"),
       });
     },
     onError: (error: unknown) => {
@@ -272,7 +274,7 @@ export function AccountSettingsPage(): ReactNode {
         storeResendBudget(next);
         return next;
       });
-      toast({ variant: "success", title: "Đã gửi lại email xác thực." });
+      toast({ variant: "success", title: translate("web.account.resendDone") });
     } catch (error) {
       if (error instanceof ApiError && error.code === "RATE_LIMIT_EXCEEDED") {
         // F04-C2: sync the local budget with the BE fixed window — the 4th
@@ -281,7 +283,10 @@ export function AccountSettingsPage(): ReactNode {
         storeResendBudget(RESEND_LIMIT);
         toast({
           variant: "destructive",
-          title: `Bạn đã đạt giới hạn ${RESEND_LIMIT} lần gửi email/giờ. Thử lại sau ${Math.ceil((error.retryAfter ?? 60) / 60)} phút.`,
+          title: translate("web.account.resendLimitToast", {
+            limit: RESEND_LIMIT,
+            minutes: Math.ceil((error.retryAfter ?? 60) / 60),
+          }),
         });
       } else {
         toast({ variant: "destructive", title: toApiErrorView(error).detail });
@@ -296,7 +301,7 @@ export function AccountSettingsPage(): ReactNode {
     // F02-C6: re-requesting the CURRENT address is a no-op on the BE (the
     // change guard compares against user.email) — block it client-side.
     if (newEmail.trim().toLowerCase() === (user?.email ?? "").toLowerCase()) {
-      setEmailFieldError("Email mới trùng với email hiện tại của bạn.");
+      setEmailFieldError(translate("web.account.emailSame"));
       return;
     }
     changeEmail.mutate();
@@ -308,7 +313,7 @@ export function AccountSettingsPage(): ReactNode {
     if (isPasswordAccount(user)) {
       // F03-C5: the confirm field must match — blocked client-side, no request.
       if (newPassword !== confirmPassword) {
-        setPasswordNotice("Xác nhận mật khẩu không khớp với mật khẩu mới.");
+        setPasswordNotice(translate("web.account.passwordMismatch"));
         return;
       }
       // F03-C2: the 8–72 BYTE rule checked client-side (UTF-8 bytes, not
@@ -318,8 +323,8 @@ export function AccountSettingsPage(): ReactNode {
       if (bytes < 8 || bytes > 72) {
         setPasswordNotice(
           bytes < 8
-            ? `Mật khẩu mới quá ngắn: tối thiểu 8 byte (đang có ${bytes} byte).`
-            : `Mật khẩu mới quá dài: tối đa 72 byte (đang có ${bytes} byte).`,
+            ? translate("web.account.passwordTooShort", { bytes })
+            : translate("web.account.passwordTooLong", { bytes }),
         );
         return;
       }
@@ -327,9 +332,7 @@ export function AccountSettingsPage(): ReactNode {
       // explicit extra confirmation click ("allow + inline warning").
       if (newPassword === currentPassword && !samePasswordConfirmed) {
         setSamePasswordConfirmed(true);
-        setPasswordNotice(
-          "Mật khẩu mới trùng với mật khẩu hiện tại. Bấm \"Đổi mật khẩu\" lần nữa để xác nhận.",
-        );
+        setPasswordNotice(translate("web.account.passwordSame"));
         return;
       }
     }
@@ -352,7 +355,7 @@ export function AccountSettingsPage(): ReactNode {
       <header className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-semibold text-foreground">Tài khoản</h1>
+            <h1 className="text-2xl font-semibold text-foreground">{t("web.account.title")}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
           </div>
           <div className="flex items-center gap-2">
@@ -361,15 +364,15 @@ export function AccountSettingsPage(): ReactNode {
             {user.avatar_url ? (
               <img
                 src={user.avatar_url}
-                alt={`Avatar của ${user.email}`}
+                alt={t("web.account.avatarAlt", { email: user.email })}
                 className="h-10 w-10 rounded-full border border-border object-cover"
                 data-rh-avatar
               />
             ) : null}
             {user.is_verified ? (
-              <Badge variant="default">Đã xác thực</Badge>
+              <Badge variant="default">{t("web.account.verified")}</Badge>
             ) : (
-              <Badge variant="destructive">Chưa xác thực</Badge>
+              <Badge variant="destructive">{t("web.account.unverified")}</Badge>
             )}
             {user.role === "admin" ? <Badge variant="secondary">Admin</Badge> : null}
           </div>
@@ -378,11 +381,14 @@ export function AccountSettingsPage(): ReactNode {
 
       {!user.is_verified ? (
         <div className="mt-4 rounded-md border border-border bg-card p-3 text-sm">
-          Email chưa được xác thực.{" "}
+          {t("web.account.emailUnverified")}{" "}
           {resendBlocked ? (
             <span data-rh-resend-locked className="text-muted-foreground">
-              Đã đạt giới hạn {RESEND_LIMIT} lần gửi email/giờ — thử lại sau{" "}
-              {Math.floor(resendWaitSeconds / 60)}phút {resendWaitSeconds % 60}giây.
+              {t("web.account.resendLocked", {
+                limit: RESEND_LIMIT,
+                minutes: Math.floor(resendWaitSeconds / 60),
+                seconds: resendWaitSeconds % 60,
+              })}
             </span>
           ) : (
             <button
@@ -391,22 +397,22 @@ export function AccountSettingsPage(): ReactNode {
               className="text-primary underline"
               onClick={() => void resendVerification()}
             >
-              Gửi lại email xác thực
+              {t("web.account.resend")}
             </button>
           )}
         </div>
       ) : null}
 
-      <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label="Hồ sơ">
-        <h2 className="text-sm font-semibold text-foreground">Tên hiển thị</h2>
+      <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label={t("web.account.profileSection")}>
+        <h2 className="text-sm font-semibold text-foreground">{t("web.account.displayName")}</h2>
         <ProfileNameForm currentName={user.full_name ?? ""} onSaved={() => void refreshUser()} />
       </section>
 
-      <section className="mt-6 rounded-lg border border-border bg-card p-4" aria-label="Đổi email">
-        <h2 className="text-sm font-semibold text-foreground">Đổi email</h2>
+      <section className="mt-6 rounded-lg border border-border bg-card p-4" aria-label={t("web.account.changeEmail")}>
+        <h2 className="text-sm font-semibold text-foreground">{t("web.account.changeEmail")}</h2>
         {emailError ? (
           <div className="mt-3">
-            <ErrorBanner title="Không thể đổi email" description={emailError} onDismiss={() => setEmailError(null)} />
+            <ErrorBanner title={t("web.account.changeEmailFailed")} description={emailError} onDismiss={() => setEmailError(null)} />
           </div>
         ) : null}
         {/* F02-C1: USR-03 verify-pending grace — names the NEW email and makes
@@ -417,17 +423,12 @@ export function AccountSettingsPage(): ReactNode {
             data-rh-email-grace
             className="mt-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
           >
-            Chúng tôi đã gửi liên kết xác thực tới <strong>{pendingEmail}</strong>. Email hiện tại
-            của bạn vẫn hoạt động cho đến khi bạn xác thực email mới.{" "}
-            <span className="text-muted-foreground">
-              (We sent a verification link to {pendingEmail}. Your current email keeps working
-              until you verify the new one.)
-            </span>
+            <Trans i18nKey="web.account.emailGrace" values={{ email: pendingEmail }} components={{ b: <strong />, muted: <span className="text-muted-foreground" /> }} />
           </div>
         ) : null}
         <form onSubmit={onEmailSubmit} className="mt-3 space-y-3">
           <input
-            aria-label="Email mới"
+            aria-label={t("web.account.newEmail")}
             type="email"
             required
             placeholder="email@moi.example"
@@ -445,11 +446,11 @@ export function AccountSettingsPage(): ReactNode {
               current password — the BE skips the check entirely (§3.5). */}
           {isPasswordAccount(user) ? (
             <input
-              aria-label="Mật khẩu hiện tại"
+              aria-label={t("web.account.currentPassword")}
               type="password"
               required
               autoComplete="current-password"
-              placeholder="Mật khẩu hiện tại"
+              placeholder={t("web.account.currentPassword")}
               value={emailPassword}
               onChange={(e) => setEmailPassword(e.target.value)}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -462,27 +463,26 @@ export function AccountSettingsPage(): ReactNode {
             </p>
           ) : null}
           <Button type="submit" disabled={changeEmail.isPending}>
-            {changeEmail.isPending ? "Đang lưu…" : "Đổi email"}
+            {changeEmail.isPending ? t("web.account.saving") : t("web.account.changeEmail")}
           </Button>
         </form>
       </section>
 
       <section
         className="mt-6 rounded-lg border border-border bg-card p-4"
-        aria-label={isPasswordAccount(user) ? "Đổi mật khẩu" : "Đặt mật khẩu"}
+        aria-label={isPasswordAccount(user) ? t("web.account.changePassword") : t("web.account.setPassword")}
       >
         <h2 className="text-sm font-semibold text-foreground">
-          {isPasswordAccount(user) ? "Đổi mật khẩu" : "Đặt mật khẩu"}
+          {isPasswordAccount(user) ? t("web.account.changePassword") : t("web.account.setPassword")}
         </h2>
         {!isPasswordAccount(user) ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            Tài khoản này đăng nhập bằng dịch vụ xã hội. Đặt một mật khẩu để có thể đăng nhập bằng
-            email/mật khẩu song song (dual-auth).
+            {t("web.account.socialSetPassword")}
           </p>
         ) : null}
         {passwordError ? (
           <div className="mt-3">
-            <ErrorBanner title="Không thể đổi mật khẩu" description={passwordError} onDismiss={() => setPasswordError(null)} />
+            <ErrorBanner title={t("web.account.changePasswordFailed")} description={passwordError} onDismiss={() => setPasswordError(null)} />
           </div>
         ) : null}
         {passwordNotice ? (
@@ -494,11 +494,11 @@ export function AccountSettingsPage(): ReactNode {
           {isPasswordAccount(user) ? (
             <>
               <input
-                aria-label="Mật khẩu hiện tại"
+                aria-label={t("web.account.currentPassword")}
                 type="password"
                 required
                 autoComplete="current-password"
-                placeholder="Mật khẩu hiện tại"
+                placeholder={t("web.account.currentPassword")}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -512,11 +512,11 @@ export function AccountSettingsPage(): ReactNode {
             </>
           ) : null}
           <input
-            aria-label="Mật khẩu mới"
+            aria-label={t("web.account.newPassword")}
             type="password"
             required
             autoComplete="new-password"
-            placeholder="Mật khẩu mới (8–72 byte)"
+            placeholder={t("web.account.newPasswordPlaceholder")}
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -530,11 +530,11 @@ export function AccountSettingsPage(): ReactNode {
           {/* F03-C5: explicit confirm field, mismatch blocked client-side. */}
           {isPasswordAccount(user) ? (
             <input
-              aria-label="Xác nhận mật khẩu mới"
+              aria-label={t("web.account.confirmPassword")}
               type="password"
               required
               autoComplete="new-password"
-              placeholder="Xác nhận mật khẩu mới"
+              placeholder={t("web.account.confirmPassword")}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -542,31 +542,24 @@ export function AccountSettingsPage(): ReactNode {
           ) : null}
           <Button type="submit" disabled={changePassword.isPending}>
             {changePassword.isPending
-              ? "Đang lưu…"
+              ? t("web.account.saving")
               : samePasswordConfirmed
-                ? "Vẫn đổi mật khẩu"
+                ? t("web.account.changePasswordAnyway")
                 : isPasswordAccount(user)
-                  ? "Đổi mật khẩu"
-                  : "Đặt mật khẩu"}
+                  ? t("web.account.changePassword")
+                  : t("web.account.setPassword")}
           </Button>
         </form>
       </section>
 
-      <section className="mt-6 rounded-lg border border-destructive/40 bg-card p-4" aria-label="Xóa tài khoản">
-        <h2 className="text-sm font-semibold text-destructive">Vùng nguy hiểm</h2>
+      <section className="mt-6 rounded-lg border border-destructive/40 bg-card p-4" aria-label={t("web.account.deleteSection")}>
+        <h2 className="text-sm font-semibold text-destructive">{t("web.account.dangerZone")}</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Xóa tài khoản xóa toàn bộ dữ liệu (history, highlights, conversations, quizzes). Hành động
-          này không thể hoàn tác. Chưa tải dữ liệu dự phòng? Hãy dùng{" "}
-          <Link to="/dashboard" className="underline">
-            Xuất dữ liệu trên Dashboard
-          </Link>{" "}
-          trước khi tiếp tục.
+          <Trans i18nKey="web.account.deleteWarning" components={{ link: <Link to="/dashboard" className="underline" /> }} />
         </p>
         {/* F05-C1: mandatory backup disclosure (canonical English copy quoted). */}
         <p data-rh-backup-disclosure className="mt-2 text-xs text-muted-foreground">
-          Dữ liệu đã xóa có thể vẫn tồn tại trong các bản sao lưu mã hóa trong một khoảng thời gian
-          lưu giữ giới hạn. (Deleted data may persist in encrypted backups for a limited retention
-          period.)
+          {t("web.account.backupDisclosure")}
         </p>
         {user.role === "admin" ? (
           // F05-C7 (owner 2026-12-12): admin accounts cannot delete themselves.
@@ -575,19 +568,18 @@ export function AccountSettingsPage(): ReactNode {
             data-rh-admin-delete-blocked
             className="mt-3 rounded-md border border-border bg-muted/40 p-3 text-sm"
           >
-            Tài khoản quản trị viên không thể tự xóa. Việc gỡ bỏ tài khoản admin phải do một admin
-            khác thực hiện (Quản lý User).
+            {t("web.account.adminCannotDelete")}
           </p>
         ) : confirmDelete ? (
           <form onSubmit={onDeleteSubmit} className="mt-3 space-y-3">
             {isPasswordAccount(user) ? (
               <>
                 <input
-                  aria-label="Xác nhận mật khẩu để xóa tài khoản"
+                  aria-label={t("web.account.deletePasswordLabel")}
                   type="password"
                   required
                   autoComplete="current-password"
-                  placeholder="Nhập mật khẩu để xác nhận"
+                  placeholder={t("web.account.deletePasswordPlaceholder")}
                   value={deletePassword}
                   onChange={(e) => setDeletePassword(e.target.value)}
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
@@ -601,12 +593,12 @@ export function AccountSettingsPage(): ReactNode {
               </>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Tài khoản đăng nhập bằng OAuth — không cần mật khẩu.
+                {t("web.account.oauthNoPassword")}
               </p>
             )}
             <div className="flex gap-2">
               <Button type="submit" variant="destructive" disabled={removeAccount.isPending}>
-                {removeAccount.isPending ? "Đang xóa…" : "Xóa vĩnh viễn tài khoản"}
+                {removeAccount.isPending ? t("web.account.deleting") : t("web.account.deleteForever")}
               </Button>
               <Button
                 type="button"
@@ -616,29 +608,28 @@ export function AccountSettingsPage(): ReactNode {
                   setDeleteFieldError(null);
                 }}
               >
-                Hủy
+                {t("web.account.cancel")}
               </Button>
             </div>
           </form>
         ) : (
           <Button variant="destructive" className="mt-3" onClick={() => setConfirmDelete(true)}>
-            Xóa tài khoản…
+            {t("web.account.deleteAccountEllipsis")}
           </Button>
         )}
       </section>
 
       <section
         className="mt-6 rounded-lg border border-border bg-card p-4"
-        aria-label="Phiên đăng nhập"
+        aria-label={t("web.account.sessionSection")}
         data-rh-logout=""
       >
-        <h2 className="text-sm font-semibold text-foreground">Phiên đăng nhập</h2>
+        <h2 className="text-sm font-semibold text-foreground">{t("web.account.sessionSection")}</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Đăng xuất khỏi web portal. Phiên của extension dùng chung id phiên này nên cũng sẽ kết
-          thúc.
+          {t("web.account.logoutHint")}
         </p>
         <Button variant="outline" className="mt-3" disabled={pending} onClick={() => void onLogout()}>
-          {pending ? "Đang đăng xuất…" : "Đăng xuất"}
+          {pending ? t("web.account.loggingOut") : t("web.account.logout")}
         </Button>
       </section>
     </main>
@@ -647,6 +638,7 @@ export function AccountSettingsPage(): ReactNode {
 
 /** Small inline form for the display name (PATCH /users/me `full_name`). */
 function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSaved: () => void }): ReactNode {
+  const { t } = useTranslation();
   const [name, setName] = useState(currentName);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -657,13 +649,13 @@ function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSave
     // F01-C6: empty/whitespace-only names are blocked client-side — the
     // profile data never changes.
     if (!name.trim()) {
-      setNameError("Tên hiển thị không được để trống.");
+      setNameError(translate("web.account.nameEmpty"));
       return;
     }
     // F01-C4: >150 chars blocked client-side with an explicit message (the
     // BE answers 422 with the same rule; no silent clamping anywhere).
     if (name.trim().length > 150) {
-      setNameError(`Tên hiển thị tối đa 150 ký tự (đang có ${name.trim().length}).`);
+      setNameError(translate("web.account.nameTooLong", { count: name.trim().length }));
       return;
     }
     setNameError(null);
@@ -671,7 +663,7 @@ function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSave
     try {
       await patchMe({ full_name: name.trim() });
       await onSaved();
-      toast({ variant: "success", title: "Đã cập nhật tên hiển thị." });
+      toast({ variant: "success", title: translate("web.account.nameSaved") });
     } catch (error) {
       toast({ variant: "destructive", title: toApiErrorView(error).detail });
     } finally {
@@ -683,13 +675,13 @@ function ProfileNameForm({ currentName, onSaved }: { currentName: string; onSave
     <form onSubmit={onSubmit} className="mt-3">
       <div className="flex gap-2">
         <input
-          aria-label="Tên hiển thị"
+          aria-label={t("web.account.displayName")}
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
         />
         <Button type="submit" disabled={saving}>
-          {saving ? "Đang lưu…" : "Lưu"}
+          {saving ? t("web.account.saving") : t("web.account.save")}
         </Button>
       </div>
       {nameError ? (
