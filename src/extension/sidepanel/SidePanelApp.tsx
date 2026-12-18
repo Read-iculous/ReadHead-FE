@@ -1006,7 +1006,15 @@ function ChatTimeline(props: {
 }) {
   const turnCount = useChatStore((state) => state.conversations[props.sessionId]?.turns.length ?? 0);
   if (turnCount === 0) {
-    return <WelcomeView onPick={props.onPick} />;
+    // Same growth contract as MessageList below (`min-h-0 flex-1`): the
+    // welcome block fills the free space so the composer stays pinned to
+    // the panel bottom — otherwise first-open showed the composer floating
+    // mid-panel with a dead black gap under it (owner report 2026-12-18).
+    return (
+      <div data-rh-welcome-wrap="" className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto">
+        <WelcomeView onPick={props.onPick} />
+      </div>
+    );
   }
   return (
     <MessageList sessionId={props.sessionId} tabId={props.tabId} retryParams={props.retryParams} />
