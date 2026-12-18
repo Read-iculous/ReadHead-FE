@@ -192,6 +192,11 @@
   "web": {
 
     "admin": {
+      "title": "Quản trị hệ thống",
+      "navigationAria": "Điều hướng quản trị",
+      "navTelemetry": "Telemetry",
+      "navUsers": "Người dùng",
+      "navFeedback": "Feedback",
       "statusActive": "Đang hoạt động",
       "statusSuspended": "Tạm khóa",
       "statusBanned": "Bị cấm",

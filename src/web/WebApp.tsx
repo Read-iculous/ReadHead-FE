@@ -7,6 +7,7 @@
 import { useEffect } from "react";
 import { WebRouter } from "./router";
 import { useWebAuthStore } from "./auth/useWebAuthStore";
+import { WebSurfaceTheme } from "./WebSurfaceTheme";
 
 export function WebApp() {
   const boot = useWebAuthStore((state) => state.boot);
@@ -20,5 +21,10 @@ export function WebApp() {
     return () => window.removeEventListener("pageshow", onBfcacheRestore);
   }, [boot]);
 
-  return <WebRouter />;
+  return (
+    <>
+      <WebSurfaceTheme />
+      <WebRouter />
+    </>
+  );
 }

@@ -192,6 +192,11 @@
   "web": {
 
     "admin": {
+      "title": "System administration",
+      "navigationAria": "Admin navigation",
+      "navTelemetry": "Telemetry",
+      "navUsers": "Users",
+      "navFeedback": "Feedback",
       "statusActive": "Active",
       "statusSuspended": "Suspended",
       "statusBanned": "Banned",

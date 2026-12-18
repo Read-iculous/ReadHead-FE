@@ -25,6 +25,18 @@
 
 ## 3. Typography & Accessibility Fonts
 
+### Portal alignment with the extension (2026-12-18)
+
+Portal routes (account, dashboard, settings, preferences, highlights,
+conversations, quiz, admin and authentication) use the canonical extension
+palette above. `WebSurfaceTheme` selects `data-surface="portal"` on `<html>`
+before paint, so the base `--rh-*` light/dark/high-contrast tokens apply
+without duplicating colors. Saved `data-theme` and `data-contrast` remain
+unchanged. The main homepage `/` and public `/docs/*` keep their existing
+`data-surface="web"` sea-green palette; their components and shared token
+definitions are unchanged. The admin header and navigation use the shared
+Button primitive and semantic tokens, with links to Home and Account.
+
 ### 3.1 Standard Font Stack
 - **Headings & UI**: `Inter`, `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, sans-serif.
 - **Code & KaTeX**: `JetBrains Mono`, `Fira Code`, monospace.
