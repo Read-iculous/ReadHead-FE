@@ -36,6 +36,27 @@ export function ArticleBody({ article, lang }: { article: DocArticle; lang: Retu
               {t(paragraph, lang)}
             </p>
           ))}
+          {section.image ? (
+            <figure className="mt-4">
+              <img
+                src={section.image.src}
+                alt={t(section.image.alt, lang)}
+                loading="lazy"
+                className="w-full rounded-md border border-border bg-card"
+                // Screenshot slots ship before the files do: hide the figure
+                // until public/docs-img/<file> exists (never a broken image).
+                onError={(event) => {
+                  const figure = event.currentTarget.closest("figure");
+                  if (figure) figure.style.display = "none";
+                }}
+              />
+              {section.image.caption ? (
+                <figcaption className="mt-1.5 text-xs text-muted-foreground">
+                  {t(section.image.caption, lang)}
+                </figcaption>
+              ) : null}
+            </figure>
+          ) : null}
           {section.steps ? (
             <ol className="mt-3 list-decimal space-y-1.5 pl-6 text-sm leading-6 text-foreground">
               {section.steps.map((step, index) => (

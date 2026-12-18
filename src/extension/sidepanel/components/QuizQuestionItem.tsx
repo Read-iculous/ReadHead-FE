@@ -6,6 +6,7 @@
  */
 import { AlertCircle, CheckCircle2, XCircle } from "lucide-react";
 import type { QuizQuestion, QuizReviewItem } from "@/shared/types/quiz";
+import { stripCitationMarkers } from "@/shared/utils/citationMarkers";
 
 export function QuizQuestionItem(props: {
   question: QuizQuestion;
@@ -88,7 +89,7 @@ export function QuizQuestionItem(props: {
           data-rh-quiz-explanation=""
           className="mt-2 rounded-md bg-muted p-2 text-[11px] text-muted-foreground"
         >
-          {review!.explanation}
+          {stripCitationMarkers(review!.explanation)}
         </p>
       )}
     </fieldset>

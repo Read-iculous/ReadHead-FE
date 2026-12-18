@@ -115,7 +115,6 @@ describe("runTurn pre-flight gate (FE-16)", () => {
         proactive_sensitivity: "low",
         data_protection_mode: false,
         privacy_mode_enabled: false,
-        personalization_consent: false,
         persona: "general",
         dwell_tracking_enabled: true,
         gaze_assist_enabled: false,

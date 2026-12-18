@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, ListChecks, Loader2 } from "lucide-react";
 import { ApiError, api } from "@/shared/services/apiClient";
 import { translate } from "@/shared/i18n";
+import { stripCitationMarkers } from "@/shared/utils/citationMarkers";
 import type {
   QuizAnswers,
   QuizDetail,
@@ -220,7 +221,7 @@ export function QuizInlineCard(props: { quizId: string; questionCount: number })
                     index: review.review.indexOf(item) + 1,
                     defaultValue: "Câu {{index}}",
                   })}
-                  {item.explanation ? ` — ${item.explanation}` : ""}
+                  {item.explanation ? ` — ${stripCitationMarkers(item.explanation)}` : ""}
                 </span>
               </li>
             ))}

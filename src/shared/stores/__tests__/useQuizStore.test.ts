@@ -92,6 +92,34 @@ describe("generate", () => {
     expect(JSON.parse(cached!).status).toBe("active");
   });
 
+  it("F-MODEL-2: modelSelection overrides the request; absent → no provider field", async () => {
+    apiMock.mockResolvedValueOnce({ quiz_id: "quiz-2", questions: QUESTIONS });
+    await useQuizStore.getState().generate({
+      pageUrl: "https://x.test/a",
+      pageTitle: "A",
+      pageText: LONG_TEXT,
+      modelSelection: { provider: "custom", model: "GLM-5.3-Flash" },
+    });
+    const withPick = apiMock.mock.calls.find(([path]) => path === "/quiz/generate") as [
+      string,
+      { json: { provider?: string; model?: string } },
+    ];
+    expect(withPick[1].json.provider).toBe("custom");
+    expect(withPick[1].json.model).toBe("GLM-5.3-Flash");
+
+    apiMock.mockResolvedValueOnce({ quiz_id: "quiz-3", questions: QUESTIONS });
+    await useQuizStore.getState().generate({
+      pageUrl: "https://x.test/a",
+      pageTitle: "A",
+      pageText: LONG_TEXT,
+    });
+    const withoutPick = apiMock.mock.calls.filter(([path]) => path === "/quiz/generate")[
+      1
+    ] as unknown as [string, { json: { provider?: string; model?: string } }];
+    expect(withoutPick[1].json.provider).toBeUndefined();
+    expect(withoutPick[1].json.model).toBeUndefined();
+  });
+
   it("maps 422 UNREPRESENTATIVE_SOURCE → sticky error for the SAME page (no auto-retry)", async () => {
     apiMock.mockRejectedValueOnce(
       new ApiError(422, { detail: "not representative", code: "UNREPRESENTATIVE_SOURCE" }),

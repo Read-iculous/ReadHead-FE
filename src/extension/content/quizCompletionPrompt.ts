@@ -22,6 +22,12 @@ export interface QuizCompletionPromptController {
   evaluate: () => void;
   /** SPA navigation: new article → the prompt becomes eligible again. */
   resetForNavigation: (url: string) => void;
+  /**
+   * Transient hide — does NOT consume the one-shot. Used when the proactive
+   * gate turns off (settings toggle / logout / blacklist): the chip must
+   * vanish immediately, and may return for this article if the gate re-opens.
+   */
+  hide: () => void;
   dispose: () => void;
 }
 
@@ -116,6 +122,10 @@ export function mountQuizCompletionPrompt(
 
   const hide = (): void => {
     chip.style.display = "none";
+    // Transient hide does NOT consume the one-shot: forget that the chip
+    // was shown so it may return for this article once the gate re-opens
+    // (isEnabled=false still blocks every evaluate() while hidden).
+    shownForUrl = null;
   };
 
   const evaluate = (): void => {
@@ -152,7 +162,10 @@ export function mountQuizCompletionPrompt(
   };
 
   action.addEventListener("click", () => {
-    hide(); // consumed — one prompt per article regardless of the outcome
+    // Consumed — one prompt per article regardless of the outcome. Marks
+    // the URL directly (NOT via hide(), which is transient and forgets).
+    shownForUrl = options.getUrl();
+    chip.style.display = "none";
     options.onRequestQuiz();
   });
   dismiss.addEventListener("click", () => {
@@ -165,6 +178,7 @@ export function mountQuizCompletionPrompt(
   return {
     evaluate,
     resetForNavigation,
+    hide,
     dispose: () => {
       window.removeEventListener("scroll", onScroll);
       document.removeEventListener("keydown", onKeyDown, true);

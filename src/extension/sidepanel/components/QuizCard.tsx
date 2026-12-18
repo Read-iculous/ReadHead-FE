@@ -24,6 +24,7 @@ import { QuizReviewView } from "./QuizReviewView";
 import { QuizHistoryList } from "./QuizHistoryList";
 import { countWords, MIN_QUIZ_WORDS } from "@/shared/types/quiz";
 import { useQuizStore } from "@/shared/stores/useQuizStore";
+import { useActiveModelStore } from "@/shared/stores/useActiveModelStore";
 import { useChatStore } from "@/shared/stores/useChatStore";
 import type { QuizDetail } from "@/shared/types/quiz";
 
@@ -85,6 +86,11 @@ export function QuizCard(props: {
           pageUrl,
           pageTitle,
           pageText,
+          // F-MODEL-2: quiz follows the ModelSelector choice, like chat.
+          modelSelection: {
+            provider: useActiveModelStore.getState().provider,
+            model: useActiveModelStore.getState().model,
+          },
         });
       }
     })();
@@ -94,7 +100,15 @@ export function QuizCard(props: {
   const handleGenerate = useCallback(async () => {
     await initPromiseRef.current; // the cache snapshot must win the race
     if (!pageText) return;
-    await useQuizStore.getState().generate({ pageUrl, pageTitle, pageText });
+    await useQuizStore.getState().generate({
+      pageUrl,
+      pageTitle,
+      pageText,
+      modelSelection: {
+        provider: useActiveModelStore.getState().provider,
+        model: useActiveModelStore.getState().model,
+      },
+    });
   }, [pageUrl, pageTitle, pageText]);
 
   const handleSubmit = useCallback(() => {

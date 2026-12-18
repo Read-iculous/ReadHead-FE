@@ -19,6 +19,15 @@ export interface DocLink {
   external?: boolean;
 }
 
+export interface DocImage {
+  /** Path under the site root, e.g. "/docs-img/quiz-card.png". Served from
+   *  public/docs-img/ in the web build; the figure hides itself when the
+   *  file is missing so articles never render a broken image. */
+  src: string;
+  alt: LocalizedText;
+  caption?: LocalizedText;
+}
+
 export interface DocSection {
   /** Anchor id for the on-this-page TOC. */
   id: string;
@@ -26,6 +35,8 @@ export interface DocSection {
   body: LocalizedText[];
   /** Ordered walkthrough steps (rendered as an <ol>). */
   steps?: LocalizedText[];
+  /** Illustrative screenshot — rendered as a figure, hidden while the file is absent. */
+  image?: DocImage;
   warning?: LocalizedText;
   links?: DocLink[];
 }

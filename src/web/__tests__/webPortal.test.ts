@@ -170,21 +170,37 @@ describe("groupUsageByPeriod (F08)", () => {
     ]);
   });
 
-  it("folds unknown providers into Other and always renders 12 monthly buckets (owner 2026-12-16)", () => {
+  it("folds unknown providers into Other and renders a rolling 28-day month view (owner 2026-12-18)", () => {
     const grouped = groupUsageByPeriod(
       [
-        { date: "2026-11-30", provider: "mystery", model: "m", request_count: 1, input_tokens: 7, output_tokens: 0 },
-        { date: "2026-12-05", provider: "anthropic", model: "c", request_count: 1, input_tokens: 0, output_tokens: 9 },
+        { date: "2026-11-03", provider: "mystery", model: "m", request_count: 1, input_tokens: 7, output_tokens: 0 },
+        { date: "2026-11-15", provider: "anthropic", model: "c", request_count: 1, input_tokens: 0, output_tokens: 9 },
       ],
       "month",
+      "2026-11-18",
     );
-    // Owner request 2026-12-16: month mode always returns the 12 calendar
-    // months ending the current one, oldest → newest, 0-filled.
-    expect(grouped).toHaveLength(12);
+    // Owner request 2026-12-18 (HCI default): month mode is a ROLLING 28-day
+    // window of 4 fixed 7-day chunks ENDING at the anchor (2026-10-22 →
+    // 2026-11-18), oldest → newest, 0-filled.
+    expect(grouped).toHaveLength(4);
     const byBucket = new Map(grouped.map((bucket) => [bucket.bucket, bucket]));
-    expect(byBucket.get("2026-11")).toEqual({ bucket: "2026-11", Gemini: 0, OpenAI: 0, Claude: 0, Other: 7 });
-    expect(byBucket.get("2026-12")).toEqual({ bucket: "2026-12", Gemini: 0, OpenAI: 0, Claude: 9, Other: 0 });
-    expect(grouped[11].bucket).toBe(new Date().toISOString().slice(0, 7)); // newest = current month
+    expect(byBucket.get("29/10–04/11")).toEqual({ bucket: "29/10–04/11", Gemini: 0, OpenAI: 0, Claude: 0, Other: 7 });
+    expect(byBucket.get("12/11–18/11")).toEqual({ bucket: "12/11–18/11", Gemini: 0, OpenAI: 0, Claude: 9, Other: 0 });
+    expect(byBucket.get("22/10–28/10")).toEqual({ bucket: "22/10–28/10", Gemini: 0, OpenAI: 0, Claude: 0, Other: 0 });
+  });
+
+  it("anchors the week view on the picked day, 0-filled (owner 2026-12-18)", () => {
+    const grouped = groupUsageByPeriod(
+      [{ date: "2026-12-20", provider: "openai", model: "gpt", request_count: 1, input_tokens: 100, output_tokens: 50 }],
+      "week",
+      "2026-12-18",
+    );
+    expect(grouped).toHaveLength(7);
+    expect(grouped[0].bucket).toBe("2026-12-18");
+    expect(grouped[2].bucket).toBe("2026-12-20");
+    expect(grouped[2].OpenAI).toBe(150);
+    expect(grouped[6].bucket).toBe("2026-12-24");
+    expect(grouped[6].OpenAI).toBe(0);
   });
 
   it("formats tokens as K/M (F08-C6)", () => {

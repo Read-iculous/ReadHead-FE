@@ -27,6 +27,7 @@ import {
 import { ApiError, api } from "@/shared/services/apiClient";
 import { translate } from "@/shared/i18n";
 import type { QuizQuestion, QuizSubmitResponse } from "@/shared/types/quiz";
+import { stripCitationMarkers } from "@/shared/utils/citationMarkers";
 
 export interface QuizToastState {
   quizId: string;
@@ -171,7 +172,7 @@ function QuizToast({ state, onClose, onViewInConversation }: QuizToastProps) {
                       index: index + 1,
                       defaultValue: "Câu {{index}}",
                     })}
-                    {item.explanation ? ` — ${item.explanation}` : ""}
+                    {item.explanation ? ` — ${stripCitationMarkers(item.explanation)}` : ""}
                   </span>
                 </li>
               ))}

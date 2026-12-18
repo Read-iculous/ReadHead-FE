@@ -47,7 +47,6 @@ export interface ChatBubbleController {
 interface LauncherProps {
   onOpen: () => void;
 }
-
 function Launcher({ onOpen }: LauncherProps) {
   return (
     <button
@@ -81,6 +80,13 @@ export function mountChatBubbleSurface(options: {
   tabId: number | null;
   /** `chatSurfaceUrl()` — an empty string makes the controller an inert no-op. */
   url: string;
+  /** Owner request 2026-12-18: in side_panel mode the surface mounts as a
+   * LAUNCHER ONLY — no iframe (the panel hosts the chat); clicking the
+   * launcher routes to `onLaunch` (opens the side panel). Without this the
+   * side-panel mode left the page with NOTHING to click. */
+  launcherOnly?: boolean;
+  /** Called by the launcher / `open()` when `launcherOnly` is set. */
+  onLaunch?: () => void;
 }): ChatBubbleController {
   const { shadow, tabId, url } = options;
   const doc = shadow.ownerDocument;
@@ -107,8 +113,14 @@ export function mountChatBubbleSurface(options: {
 
   const render = (): void => {
     if (!alive) return;
-    if (!expanded) {
-      root.render(createElement(Launcher, { onOpen: () => controller.open() }));
+    if (!expanded || options.launcherOnly) {
+      // launcherOnly (side-panel mode): the launcher NEVER expands the
+      // in-page iframe — every click hands off to the side panel.
+      root.render(
+        createElement(Launcher, {
+          onOpen: () => (options.launcherOnly ? options.onLaunch?.() : controller.open()),
+        }),
+      );
       return;
     }
     // Expanded: panel iframe + a collapse button docked at its top edge.
@@ -161,6 +173,11 @@ export function mountChatBubbleSurface(options: {
   const controller: ChatBubbleController = {
     open: () => {
       if (!alive) return;
+      if (options.launcherOnly) {
+        // Side-panel handoff — never expand the in-page iframe.
+        options.onLaunch?.();
+        return;
+      }
       if (!expanded) {
         expanded = true;
         persist({ expanded: true });
@@ -203,6 +220,9 @@ export async function restoreChatBubbleSurface(options: {
   shadow: ShadowRoot;
   tabId: number | null;
   url: string;
+  /** Side-panel launcher-only mount (see mountChatBubbleSurface). */
+  launcherOnly?: boolean;
+  onLaunch?: () => void;
 }): Promise<ChatBubbleController | null> {
   if (!options.url) return null;
   const controller = mountChatBubbleSurface(options);
@@ -210,7 +230,8 @@ export async function restoreChatBubbleSurface(options: {
     const state = await getStorageAdapter().get<ChatBubbleState>(
       chatBubbleStateKey(options.tabId),
     );
-    if (state?.expanded) controller.open();
+    // launcherOnly never restores `expanded` — there is no in-page iframe.
+    if (state?.expanded && !options.launcherOnly) controller.open();
   } catch {
     // Storage hiccup → start collapsed; never block boot.
   }

@@ -150,6 +150,9 @@ Lưu ý vận hành provider (không phải bug của ta): `gemini-2.5-flash-lit
 | C3 | panel chat hỏi về nội dung trang → trích xuất thật → Gemini stream thật | row `conversations` theo recoveryId |
 | C5 | drag chọn ≥20 từ → chip Quiz → generate thật → trả lời 4 câu (re-walk CDP từng click, `DOM.scrollIntoViewIfNeeded`) → submit → review | row `quiz_records` có `submitted_at` |
 | D1 | write `readhead_accessibility` → bionic wrappers `data-rh-bionic-rest` + OpenDyslexic font → revert phục hồi nguyên văn text | storage.onChanged local-first |
+
+> [!NOTE]
+> **D1 đã lỗi thời (2026-12-18)**: cơ chế span-injection + `readhead_accessibility` local-first bị THAY THẾ bởi BE-38 (pretext Reader overlay — on-demand qua nút Re-render trên trang, config sync từ `rerender_config`). Scenario này chỉ còn giá trị như một bản ghi E2E lịch sử; kịch bản thay thế cần vẽ overlay trong shadow host và bấm pill.
 | D2 | Highlight chip → `<mark data-highlight-id>` + POST → pushState `/spa-away` gỡ mark → quay lại re-hydrate từ BE | row `highlights` |
 | D3 | trang riêng chứa khóa `sk-…` → chip Giải thích → preflight chặn trong trang, không stream | audit log |
 | D5 | dwell nhìn thấy ≥10s → SW POST `/reading/history` (heartbeat 5s, flush pagehide) | row `reading_history` ≥10s |

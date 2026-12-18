@@ -72,13 +72,16 @@ interface SettingsState {
   default_model: string;
   target_language: 'vi' | 'en' | 'ja' | 'zh' | 'ko' | 'fr' | 'de' | 'es';
   ui_language: 'vi' | 'en';
-  personalization_consent: boolean;
   explanation_level: 'simple' | 'standard' | 'expert';
   proactive_assistance_enabled: boolean;
   proactive_sensitivity: 'low' | 'medium' | 'high';
   data_protection_mode: boolean;
   privacy_mode_enabled: boolean;
   accessibility_profile: AccessibilityProfile;
+  // BE-38 (Live): on-demand re-render (pretext overlay) — full pretext param
+  // surface, verbatim; gates the on-page Re-render button, never auto-applies.
+  rerender_enabled?: boolean;
+  rerender_config?: RerenderConfig;
   updateSettings: (partial: Partial<SettingsState>) => void;
 }
 ```
@@ -87,7 +90,7 @@ interface SettingsState {
 > **`default_provider` is nullable** (matches backend contract §2.2): when the user deletes the active key of the provider currently set as default, the BE resets `default_provider` to `null` — the FE stores and renders `"gemini" | "openai" | "claude" | null`, never fabricating a placeholder provider.
 
 > [!NOTE]
-> **Language & consent fields are synced**: `ui_language`, `personalization_consent`, and `target_language` are all part of the cloud settings object — they are carried in the `/sync` settings payload (**Live since BE-23**: `personalization_consent` joined the settings schema in BE-23, and the sync push/pull settings mutation shares the PATCH normalization helper per BE `endpoints.md` §3.4). Any surface (Popup badge, Options selectors, Web Dashboard) must re-render reactively when a synced value arrives. `ui_language` (interface language, default `vi`) is independent from `target_language` (translation target, 8 supported languages); `personalization_consent` defaults to `false` and is an opt-in flag independent from `privacy_mode_enabled`.
+> **Language fields are synced**: `ui_language` and `target_language` are part of the cloud settings object — they are carried in the `/sync` settings payload (the sync push/pull settings mutation shares the PATCH normalization helper per BE `endpoints.md` §3.4). Any surface (Popup badge, Options selectors, Web Dashboard) must re-render reactively when a synced value arrives. `ui_language` (interface language, default `vi`) is independent from `target_language` (translation target, 8 supported languages). `personalization_consent` was REMOVED from the schema entirely (migration `0019_drop_consent`, owner decision 2026-12-18 — the gated insight-enrichment feature was removed with it). BE-38 adds the synced `rerender_enabled` + `rerender_config` (on-demand re-render, ADR-024).
 
 ### `useOnboardingStore`
 Tracks the First-Run Onboarding Wizard (FE-25). **The `onboarding_completed` flag is local-only** — persisted to `chrome.storage.local` and explicitly **excluded from cloud sync** (`/sync` payloads never contain it). Reinstalling on a new machine re-runs the wizard (with an existing-user fast-path via `GET /users/me` + `GET /api-keys`).

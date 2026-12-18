@@ -1,7 +1,6 @@
 /**
  * ProactiveHintChip tests (FE-10) — chip rendering, Simplify dispatch,
- * dismiss vs insight-dismiss callbacks and the imperative controller's
- * hide-vs-dismiss semantics.
+ * Escape-dismiss and the imperative controller's hide-vs-dismiss semantics.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
@@ -15,7 +14,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 const DATA: ProactiveHintData = {
   hint: "Đây là khái niệm then chốt của chương.",
   paragraph: "đoạn dài để đơn giản hóa",
-  insight: { domain_difficulty: "high", suggested_action: "quiz" },
 };
 
 beforeEach(() => {
@@ -28,32 +26,16 @@ afterEach(() => {
 });
 
 describe("ProactiveHintChip (FE-10)", () => {
-  it("renders the hint verbatim, the canonical Simplify action and the insight line", () => {
+  it("renders the hint verbatim and the canonical Simplify action", () => {
     render(
       <ProactiveHintChip
         data={DATA}
         onSimplify={() => undefined}
         onDismiss={() => undefined}
-        onDismissInsight={() => undefined}
       />,
     );
     expect(screen.getByText("Đây là khái niệm then chốt của chương.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Đơn giản hóa đoạn này" })).toBeTruthy();
-    // Insight line present with its own Dismiss control.
-    expect(screen.getByText(/mức độ khó cao/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Ẩn" })).toBeTruthy();
-  });
-
-  it("omits the insight line when the response carries no insight (normal case)", () => {
-    render(
-      <ProactiveHintChip
-        data={{ ...DATA, insight: null }}
-        onSimplify={() => undefined}
-        onDismiss={() => undefined}
-        onDismissInsight={() => undefined}
-      />,
-    );
-    expect(screen.queryByText(/mức độ khó/)).toBeNull();
   });
 
   it("dispatches simplify with the triggering paragraph", () => {
@@ -63,7 +45,6 @@ describe("ProactiveHintChip (FE-10)", () => {
         data={DATA}
         onSimplify={onSimplify}
         onDismiss={() => undefined}
-        onDismissInsight={() => undefined}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Đơn giản hóa đoạn này" }));
@@ -77,29 +58,23 @@ describe("ProactiveHintChip (FE-10)", () => {
         data={DATA}
         onSimplify={() => undefined}
         onDismiss={onDismiss}
-        onDismissInsight={() => undefined}
       />,
     );
     fireEvent.keyDown(container.firstElementChild as HTMLElement, { key: "Escape" });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it("chip-dismiss vs insight-dismiss hit different callbacks", () => {
+  it("the X control fires chip-level dismiss (tracker cooldown)", () => {
     const onDismiss = vi.fn();
-    const onDismissInsight = vi.fn();
     render(
       <ProactiveHintChip
         data={DATA}
         onSimplify={() => undefined}
         onDismiss={onDismiss}
-        onDismissInsight={onDismissInsight}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Ẩn gợi ý" })); // X button
+    fireEvent.click(screen.getByRole("button", { name: "Ẩn gợi ý" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(onDismissInsight).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Ẩn" })); // insight control
-    expect(onDismissInsight).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -117,7 +92,6 @@ describe("mountProactiveHintChip controller", () => {
       shadow,
       onSimplify: () => undefined,
       onDismiss,
-      onDismissInsight: () => undefined,
     });
 
     expect(controller.isVisible()).toBe(false);

@@ -18,11 +18,16 @@
  */
 import { ApiError, api } from "@/shared/services/apiClient";
 import {
+  getStorageAdapter,
+  STORAGE_KEYS,
+} from "@/shared/services/storageAdapter";
+import {
   CHECK_SENSITIVE_MAX_CHARS,
   redactedPreviewFor,
 } from "@/shared/services/preflight";
 import { inspectSensitiveText } from "@/shared/services/sensitiveDataInspector";
 import { usePreflightStore } from "@/shared/stores/usePreflightStore";
+import type { Provider } from "@/shared/types/api";
 import type { QuizGenerateResponse, QuizQuestion } from "@/shared/types/quiz";
 
 export type QuizGenerationOutcome =
@@ -43,6 +48,39 @@ export interface QuizGenerationInput {
   minWords: number;
   /** Sensitive-block override for THIS request only (Feature-H confirm). */
   bypassProtection?: boolean;
+  /**
+   * F-MODEL-2: explicit provider/model override. When absent, the PERSISTED
+   * panel ModelSelector choice (`readhead_active_model` — the same key the
+   * side panel writes on every switch) rides along, so the selection-quiz,
+   * dwell auto-gen and end-of-article chip all follow the model the user
+   * picked, exactly like panel chat turns. No persisted pick → BE falls
+   * back to the account default.
+   */
+  modelSelection?: { provider: Provider; model: string };
+}
+
+/**
+ * Resolve the per-request provider/model override: an explicit input wins;
+ * otherwise the persisted panel selection. Storage hiccups degrade to the
+ * account default (undefined) — quiz generation must never block on this.
+ *
+ * Exported for the dwell/proactive path too (content/index.ts) — same
+ * contract: the persisted Side Panel pick travels with the request.
+ */
+export async function resolveModelSelection(
+  explicit?: { provider: Provider; model: string },
+): Promise<{ provider: Provider; model: string } | undefined> {
+  if (explicit) return explicit;
+  try {
+    const persisted = await getStorageAdapter().get<{
+      provider: Provider;
+      model: string;
+    }>(STORAGE_KEYS.activeModel);
+    if (persisted?.provider && persisted?.model) return persisted;
+  } catch {
+    // Cache hiccup → account default path (provider/model stay undefined).
+  }
+  return undefined;
 }
 
 export async function generateQuiz(input: QuizGenerationInput): Promise<QuizGenerationOutcome> {
@@ -76,6 +114,7 @@ export async function generateQuiz(input: QuizGenerationInput): Promise<QuizGene
   }
 
   try {
+    const modelSelection = await resolveModelSelection(input.modelSelection);
     const response = await api<QuizGenerateResponse>("/quiz/generate", {
       method: "POST",
       json: {
@@ -83,6 +122,10 @@ export async function generateQuiz(input: QuizGenerationInput): Promise<QuizGene
         page_text: input.pageText.slice(0, 102_400),
         page_title: input.pageTitle ?? undefined,
         bypass_protection: input.bypassProtection,
+        // F-MODEL-2: the persisted panel ModelSelector choice (or an
+        // explicit caller override) — absent → BE account default.
+        provider: modelSelection?.provider,
+        model: modelSelection?.model,
       },
     });
     return {

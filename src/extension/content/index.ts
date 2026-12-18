@@ -21,12 +21,12 @@
  *    same navigation through tabs.onUpdated and re-keys the panel)
  *  - answers EXTRACT_PAGE_CONTENT requests from the Side Panel
  *  - cross-origin/sandboxed frames skip auto-extraction (guidance path)
- * FE-09 stack:
- *  - AccessibilityRenderer: OpenDyslexic + bionic + line-height presets,
- *    driven by the LOCAL-FIRST `readhead_accessibility` prefs store —
- *    `chrome.storage.onChanged` applies toggles instantly in every open
- *    tab with zero BE dependency; self-heal cleans orphans at boot; SPA
- *    navigation reverts + re-applies after a 300ms DOM settle.
+ * FE-09 stack (REPLACED by BE-38, owner decision 18/12):
+ *  - PretextOverlay: the ADR-20 Reader overlay — canvas-measured lines painted
+ *    one-by-one inside closed shadow hosts, activated ONLY by the on-page
+ *    Re-render pill (RerenderButton). The legacy span-injection
+ *    AccessibilityRenderer survives solely as `selfHeal()` (cleans orphaned
+ *    data-rh-* spans from previous extension generations at boot).
  */
 import { extractArticle, isCrossOriginFrame, type ExtractionOutcome } from "./DOMExtractor";
 import {
@@ -34,14 +34,13 @@ import {
   isBlacklistedHost,
   isCanvasOrIframeFirst,
 } from "./AccessibilityRenderer";
-import {
-  getAccessibilityPrefs,
-  isProfileInert,
-  profilesEqual,
-  subscribeAccessibilityPrefs,
-} from "@shared/services/accessibilityPrefs";
-import type { AccessibilityProfile, Settings } from "@/shared/types/settings";
+import { PretextOverlay } from "./PretextOverlay";
+import { rerenderEnabled } from "@/shared/services/rerenderConfig";
+import { mountRerenderButton, type RerenderButtonController } from "./RerenderButton";
+import type { Settings } from "@/shared/types/settings";
 import { getStorageAdapter, STORAGE_KEYS } from "@/shared/services/storageAdapter";
+import { ApiError } from "@/shared/services/apiClient";
+import { resolveModelSelection } from "@/shared/services/quizGeneration";
 import { getOrCreateTabSessionId } from "@/shared/services/tabSession";
 import { pageIdentityKey } from "@/shared/services/pageIdentity";
 import { api } from "@/shared/services/apiClient";
@@ -63,10 +62,19 @@ import { installSpaInterceptor } from "./spaInterceptor";
 import { initPortalHandshake } from "./portalHandshake";
 import { scrollToCitation } from "./citationScroll";
 import { mountQuizCompletionPrompt } from "./quizCompletionPrompt";
-import { countWords, MIN_QUIZ_WORDS } from "@/shared/types/quiz";
+import {
+  countWords,
+  MIN_QUIZ_WORDS,
+} from "@/shared/types/quiz";
 import { useQuizStore } from "@/shared/stores/useQuizStore";
 import { usePreflightStore } from "@/shared/stores/usePreflightStore";
 import { mountAutoQuizGenerator } from "./autoQuizGenerator";
+import {
+  measurePageTypography,
+  ReadingSpanTracker,
+  wordsCovered,
+  type PageTypography,
+} from "./readingPace";
 import { recordQuizTurn } from "@/shared/services/chatTurnRecorder";
 import { extractSelection, SelectionWatcher, type SelectionInfo } from "./SelectionWatcher";
 import { attachOverlay } from "./shadowRoot";
@@ -129,6 +137,16 @@ let quizPrompt: ReturnType<typeof mountQuizCompletionPrompt> | null = null;
 /** FE-36: dwell-triggered auto quiz generation (one per article per session). */
 let autoQuiz: ReturnType<typeof mountAutoQuizGenerator> | null = null;
 /**
+ * FE-36 reading-pace evidence (owner decision 18/12): typography measured
+ * once per article at load (words/line + line height + article top) turns
+ * scroll position into "words covered"; the span tracker gives the reading
+ * window. Replaces the naive fixed-45s dwell gate — auto-quiz fires once
+ * the reader covers the first 200-300 words at a plausible pace.
+ */
+let readingSpan: ReadingSpanTracker | null = null;
+let measuredTypography: PageTypography | null = null;
+let typographyMeasured = false;
+/**
  * FE-15/FE-41 device-local master switch × FE-16 domain privacy gate.
  * - Master OFF detaches EVERY in-page surface (typography reverts,
  *   chips/menus/prompt hide, tracker stops) and gates all new in-page
@@ -174,9 +192,9 @@ function applyActiveState(): void {
     // never block the others (the bubble re-mount used to be the LAST
     // statement, so a throw above it silently skipped the revive).
     try {
-      void syncAccessibility(true);
+      refreshRerenderPill(); // BE-38: pill visibility follows the re-attach
     } catch (error) {
-      console.debug("[ReadHead] typography re-attach failed", error);
+      console.debug("[ReadHead] re-render re-attach failed", error);
     }
     try {
       ensureDwellTracker();
@@ -198,8 +216,10 @@ function applyActiveState(): void {
   abortQuickActions();
   quickToastRef?.dismiss();
   quizToastRef?.dismiss();
-  renderer.revert();
-  renderedProfile = null;
+  pretextOverlay.deactivate(); // BE-38: extension off → overlay off instantly
+  rerenderActive = false;
+  rerenderPill?.setActive(false);
+  rerenderPill?.setVisible(false);
   chip?.hide();
   menu?.dismiss();
   chatBubble?.close(); // FE-34: the bubble is an in-page surface too
@@ -231,53 +251,101 @@ async function readBlacklistPatterns(): Promise<string[] | null> {
 }
 
 // ---------------------------------------------------------------------------
-// FE-09: accessibility rendering (local-first, storage-event driven)
+// BE-38: pretext Reader overlay (on-demand, pill-triggered)
 // ---------------------------------------------------------------------------
 
-const renderer = new AccessibilityRenderer();
-/** Currently rendered profile — the change-detection baseline. */
-let renderedProfile: AccessibilityProfile | null = null;
-/** SPA settle timer for revert → re-apply cycles. */
-let a11ySettleTimer: ReturnType<typeof setTimeout> | undefined;
+const pretextOverlay = new PretextOverlay();
+/** Overlay lifecycle mirror — the pill's pressed state reads it. */
+let rerenderActive = false;
+let rerenderPill: RerenderButtonController | null = null;
 
 /**
- * Domain gate: blacklisted hosts (from the cached BE settings, FE-05) and
- * canvas/iframe-first pages get ZERO typography mutation.
+ * Re-render activation gate: extension master ON, domain not blacklisted,
+ * page not canvas/iframe-first (the same zero-mutation domains as FE-09).
+ * The settings master switch only CONTROLS VISIBILITY of the pill.
  */
-async function isTypographyGated(): Promise<boolean> {
+async function isRerenderGated(): Promise<boolean> {
   if (isCanvasOrIframeFirst(document)) return true;
   try {
     const cached = await getStorageAdapter().get<{ blacklisted_domains?: string[] }>(
       STORAGE_KEYS.settings,
     );
     const patterns = cached?.blacklisted_domains ?? [];
-    if (patterns.length === 0) return false;
     return isBlacklistedHost(location.hostname, patterns);
   } catch {
-    return false; // fail open — the profile itself still applies
+    return false; // fail open — activation itself is user-initiated
   }
 }
 
-/** Apply the current local profile, honoring the gates. Idempotent. */
-async function syncAccessibility(force = false): Promise<void> {
-  const profile = await getAccessibilityPrefs();
-  if (!force && renderedProfile !== null && profilesEqual(profile, renderedProfile)) return;
-  renderedProfile = profile;
-
-  if (isProfileInert(profile) || (await isTypographyGated())) {
-    renderer.revert();
+/**
+ * Pill click → toggle the overlay for THIS page. Pending state mirrors the
+ * async layout; failures restore the pill silently (overlay stays off).
+ */
+async function toggleRerender(): Promise<void> {
+  if (rerenderActive) {
+    pretextOverlay.deactivate();
+    rerenderActive = false;
+    rerenderPill?.setActive(false);
     return;
   }
-  renderer.apply(profile);
+  rerenderPill?.setPending(true);
+  try {
+    if (await isRerenderGated()) return; // gated pages: no overlay, pill re-renders idle
+    const settings = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
+    await pretextOverlay.activate(settings);
+    rerenderActive = true;
+    rerenderPill?.setActive(true);
+  } catch (error) {
+    console.warn("[ReadHead] re-render failed (silenced)", error);
+    pretextOverlay.deactivate();
+    rerenderActive = false;
+    rerenderPill?.setActive(false);
+  } finally {
+    rerenderPill?.setPending(false);
+  }
 }
 
-function startAccessibility(): void {
-  // Self-heal FIRST: clean any orphaned data-rh-* state from a previous
-  // extension generation before applying fresh typography (§10.2).
-  renderer.selfHeal();
+/**
+ * Pill visibility follows the settings master switch + extension gate, live
+ * (chrome.storage.onChanged). The overlay itself is NOT auto-toggled: an
+ * active overlay keeps painting until the user turns it off or navigates.
+ */
+function refreshRerenderPill(): void {
+  void (async () => {
+    const visible =
+      extensionActive() &&
+      (await (async () => {
+        try {
+          const settings = await getStorageAdapter().get<Settings>(STORAGE_KEYS.settings);
+          return rerenderEnabled(settings);
+        } catch {
+          return false;
+        }
+      })());
+    rerenderPill?.setVisible(visible);
+  })();
+}
 
-  subscribeAccessibilityPrefs(() => void syncAccessibility(true));
-  void syncAccessibility(true);
+function startRerender(): void {
+  // Self-heal FIRST: clean any orphaned data-rh-* spans from a previous
+  // extension generation (the legacy ADR-10 renderer) — the overlay never
+  // touches host structure, so this is the only legacy cleanup needed.
+  new AccessibilityRenderer().selfHeal();
+
+  rerenderPill = mountRerenderButton({
+    shadow: attachOverlay().shadow,
+    onToggle: () => void toggleRerender(),
+  });
+
+  if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !changes[STORAGE_KEYS.settings]) return;
+      refreshRerenderPill();
+    });
+  }
+  window.addEventListener("online", refreshRerenderPill);
+  window.addEventListener("offline", refreshRerenderPill);
+  refreshRerenderPill();
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +399,14 @@ function proactiveGate(): boolean {
   );
 }
 
+/**
+ * FE-13 sub-toggle ("Gợi ý kiểm tra hiểu bài cuối bài") — an undefined
+ * field (pre-BE cached records) means enabled (fail-open, `!== false`).
+ */
+function quizPromptEnabled(): boolean {
+  return proactiveGateState.settings?.quiz_prompt_enabled !== false;
+}
+
 async function refreshProactiveGate(): Promise<void> {
   proactiveGateState.online = navigator.onLine;
   try {
@@ -347,10 +423,14 @@ async function refreshProactiveGate(): Promise<void> {
   }
 
   // Toggle-off / logout / blacklist AC: visible chips vanish immediately.
-  if (!proactiveGate()) {
+  // FE-13 sub-toggle: the quiz prompt also vanishes when ONLY its own
+  // opt-out turns off (the proactive master may still be on) — the dwell
+  // chip and the dwell tracker keep running in that case.
+  if (!proactiveGate() || !quizPromptEnabled()) {
     chip?.dismiss();
-    return;
+    quizPrompt?.hide();
   }
+  if (!proactiveGate()) return;
   // Settings landed/changed → apply the current dwell threshold (45/25/15).
   ensureDwellTracker();
 }
@@ -359,6 +439,10 @@ async function refreshProactiveGate(): Promise<void> {
 async function handleProactiveHint(tick: DwellTick): Promise<void> {
   if (!proactiveGate()) return; // re-check at fire time
   try {
+    // F-MODEL-2 parity with quiz/chat: the persisted Side Panel ModelSelector
+    // pick rides along, so the hint follows the model the user chose instead
+    // of a dead account default (the silent-failure trap, diag 2026-12-18).
+    const modelSelection = await resolveModelSelection();
     const response = await api<ProactiveSuggestResponse>("/ai/proactive-suggest", {
       method: "POST",
       json: {
@@ -367,28 +451,50 @@ async function handleProactiveHint(tick: DwellTick): Promise<void> {
         // Contract: 1–20,000 chars, dwell integer 0–3600s, no paragraph_hash.
         paragraph_text: tick.paragraph.slice(0, 20_000),
         dwell_time_seconds: Math.min(3600, Math.max(0, Math.round(tick.dwellSeconds))),
+        provider: modelSelection?.provider,
+        model: modelSelection?.model,
       } satisfies ProactiveSuggestRequest,
     });
     // BE 300s dedup cache hit = plain "no suggestion" — never an error.
     if (!response.has_suggestion || !response.hint) return;
-    chip?.show({
+    showChip({
       hint: response.hint,
       paragraph: tick.paragraph,
-      insight: response.insight ?? null,
     });
   } catch (error) {
+    // Total silence made a dead provider look like "dwell never fires"
+    // (owner report 2026-12-18). Config/provider failures get ONE visible
+    // error chip (no cooldown — dismissing it is free); everything else
+    // stays silent per FE-10 AC.
+    const code =
+      error instanceof ApiError ? (error.body?.code as string | undefined) : undefined;
+    if (code && PROACTIVE_ERROR_COPY[code]) {
+      showChip({ hint: PROACTIVE_ERROR_COPY[code], paragraph: "", error: true });
+      return;
+    }
     console.warn("[ReadHead] proactive-suggest failed (silenced)", error);
   }
 }
 
-/** Insight dismissal → one fire-and-forget POST; errors ignored silently. */
-function dismissInsightOnBackend(): void {
-  void api("/ai/proactive/dismiss", {
-    method: "POST",
-    // F11-C9: dismiss dedupe must match the suggest payload's page identity.
-    json: { page_url: pageIdentityKey(location.href) },
-  }).catch(() => undefined);
+/**
+ * show() wrapper remembering whether the CURRENT chip is an error chip —
+ * dismissing an error chip must NOT start the 5-min dwell cooldown (the
+ * reader did not reject a suggestion; the provider is just broken).
+ */
+let currentChipIsError = false;
+function showChip(data: Parameters<ProactiveChipController["show"]>[0]): void {
+  currentChipIsError = data.error === true;
+  chip?.show(data);
 }
+
+/** Config/provider failure codes → one visible error chip (vi, chip copy). */
+const PROACTIVE_ERROR_COPY: Record<string, string> = {
+  NO_ACTIVE_API_KEY: "Chưa tạo được gợi ý — chưa cấu hình key AI cho nhà cung cấp mặc định. Mở Cài đặt để thêm key.",
+  UPSTREAM_KEY_INVALID: "Chưa tạo được gợi ý — nhà cung cấp AI từ chối key hiện có. Mở Cài đặt để thay key.",
+  UPSTREAM_QUOTA_EXCEEDED: "Chưa tạo được gợi ý — nhà cung cấp AI đã hết hạn mức. Thử lại sau hoặc đổi nhà cung cấp.",
+  UPSTREAM_UNAVAILABLE: "Chưa tạo được gợi ý — nhà cung cấp AI đang quá tải. Thử lại sau ít phút.",
+  UPSTREAM_AI_ERROR: "Chưa tạo được gợi ý — nhà cung cấp AI gặp lỗi. Thử lại sau.",
+};
 
 function startDwellTracking(): void {
   const { shadow } = attachOverlay();
@@ -399,8 +505,10 @@ function startDwellTracking(): void {
       void dispatchAction("simplify", paragraph.slice(0, 20_000));
       chip?.hide(); // action consumed the chip — no cooldown
     },
-    onDismiss: () => tracker?.noteDismissed(),
-    onDismissInsight: dismissInsightOnBackend,
+    onDismiss: () => {
+      // An error chip carries no suggestion — dismissing it is free.
+      if (!currentChipIsError) tracker?.noteDismissed();
+    },
   });
 
   ensureDwellTracker();
@@ -498,7 +606,12 @@ function startQuizPrompt(): void {
   const { shadow } = attachOverlay();
   quizPrompt = mountQuizCompletionPrompt({
     host: shadow,
-    isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
+    // Proactive discipline (owner report 18/12): the completion chip is a
+    // proactive surface — it obeys the SAME gate as the dwell chip
+    // (extensionActive = FE-41 master off / FE-16 blacklist; proactiveGate =
+    // "Trợ giúp chủ động" toggle + auth + privacy mode + online) PLUS its
+    // own sub-toggle `quiz_prompt_enabled` (undefined = enabled, fail-open).
+    isEnabled: () => extensionActive() && proactiveGate() && quizPromptEnabled(),
     // F11-C9: one-shot bookkeeping keys on page identity, not the fragment.
     getUrl: () => pageIdentityKey(location.href),
     getWordCount: () => {
@@ -559,12 +672,23 @@ function startQuizPrompt(): void {
 
 /**
  * FE-36: dwell-triggered AUTO quiz generation. Reuses the FE-13 long-article
- * signal (cached extraction) + FE-10 dwell + scroll-to-end progress; the
+ * signal (cached extraction) + reading-pace evidence (scroll span ≥ a
+ * fraction of the typography-estimated read time, `readingPace.ts`); the
  * `auto_quiz_enabled` setting (default OFF) gates EVERY evaluation. Top
  * frames only. Evaluations are throttled (scroll fires continuously).
  */
 function startAutoQuizGenerator(quizToast: QuizToastController): void {
   if (window.top !== window.self) return; // iframes never auto-generate
+  readingSpan = new ReadingSpanTracker();
+  // Typography probe: taken once, right after load — the article's first
+  // prose paragraph gives words/line, line height and the article offset.
+  const ensureTypography = (): PageTypography | null => {
+    if (!typographyMeasured) {
+      typographyMeasured = true;
+      measuredTypography = measurePageTypography(document);
+    }
+    return measuredTypography;
+  };
   autoQuiz = mountAutoQuizGenerator({
     isEnabled: extensionActive, // FE-41 master off / FE-16 domain blocked
     // F11-C9: the per-session dedupe key + BE quiz page_url are page identity.
@@ -575,8 +699,9 @@ function startAutoQuizGenerator(quizToast: QuizToastController): void {
       return outcome?.ok ? countWords(outcome.article.textContent) : 0;
     },
     getPageText: () => (cachedExtraction?.ok ? cachedExtraction.article.textContent : null),
-    getScrollProgress: computeScrollProgress,
-    getDwellSeconds: () => tracker?.currentDwellSeconds ?? 0,
+    getWordsCovered: () =>
+      wordsCovered(ensureTypography(), window.scrollY, window.innerHeight),
+    getReadingSpanSeconds: () => readingSpan?.spanSeconds() ?? 0,
     onGenerated: ({ quizId, questions }) => {
       void (async () => {
         try {
@@ -616,6 +741,8 @@ function startAutoQuizGenerator(quizToast: QuizToastController): void {
     const now = Date.now();
     if (now - lastEvaluate < 1500) return;
     lastEvaluate = now;
+    // FE-36: feed the pace tracker BEFORE evaluating (span must be current).
+    readingSpan?.noteScroll();
     autoQuiz?.evaluate();
   };
   document.addEventListener("scroll", throttledEvaluate, { passive: true, capture: true });
@@ -623,13 +750,6 @@ function startAutoQuizGenerator(quizToast: QuizToastController): void {
 }
 
 /** Scroll progress 0..1 for the current page (0 when not scrollable). */
-function computeScrollProgress(): number {
-  const doc = document.documentElement;
-  const scrollable = doc.scrollHeight - window.innerHeight;
-  if (scrollable <= 0) return 0;
-  return Math.min(1, Math.max(0, window.scrollY / scrollable));
-}
-
 /** Ask the worker for this frame's tab id (content scripts can't read it). */
 async function resolveTabId(): Promise<number | null> {  if (cachedTabId !== null) return cachedTabId;  try {
     const envelope = await sendMessage<{ ok: boolean; value?: number | null }>({
@@ -670,6 +790,10 @@ let chatBubble: ChatBubbleController | null = null;
  */
 let bubbleMount: Promise<void> | null = null;
 
+/** Whether the live `chatBubble` is a side-panel launcher-only mount (no
+ * iframe) — lets the mode watcher skip redundant teardown/remount churn. */
+let bubbleIsLauncherOnly = false;
+
 /** Mount the bubble (if this frame may host it) and restore its state. */
 async function mountChatBubble(): Promise<void> {
   if (window.top !== window.self) return; // iframes never host the bubble
@@ -679,12 +803,20 @@ async function mountChatBubble(): Promise<void> {
   bubbleMount = (async () => {
     try {
       const tabId = await resolveTabId();
+      // Owner request 2026-12-18: in side_panel mode the bubble mounts as a
+      // LAUNCHER ONLY (click → openSidePanel) so the page ALWAYS has a
+      // visible affordance — previously the whole bubble was torn down and
+      // the page was left with nothing to click.
+      const launcherOnly = (await readPresentationMode()) === "side_panel";
       const controller = await restoreChatBubbleSurface({
         shadow: attachOverlay().shadow,
         tabId,
         url,
+        launcherOnly,
+        onLaunch: openSidePanel,
       });
       chatBubble = controller;
+      bubbleIsLauncherOnly = launcherOnly;
       // The master switch may have flipped OFF while the mount was in
       // flight — never let a late mount surface while the extension is off.
       if (controller && !extensionActive()) {
@@ -729,13 +861,17 @@ function startPresentationModeWatcher(): void {
     lastMode = mode;
     if (mode === "side_panel") {
       const wasOpen = chatBubble?.isOpen() ?? false;
-      if (chatBubble?.isMounted()) {
+      if (chatBubble?.isMounted() && !bubbleIsLauncherOnly) {
         chatBubble.close(); // no persistence write — the panel takes over
         chatBubble = null;
         // Continuity: the session chat persists, so the panel shows the
         // SAME conversation the bubble was streaming.
         if (wasOpen) void openSidePanel();
       }
+      // Owner request 2026-12-18: ALWAYS keep a launcher on the page — the
+      // side-panel mode must never leave the user with nothing to click.
+      // (A launcher-only mount is already correct — no churn.)
+      if (!chatBubble) void mountChatBubble(); // reads the mode → launcher-only
       if (changed) {
         pageToast?.show(
           translate("extension.toast.switchedSidePanel", {
@@ -747,7 +883,12 @@ function startPresentationModeWatcher(): void {
       }
       return;
     }
-    // bubble: (re-)mount the launcher when it isn't live yet.
+    // bubble: (re-)mount the full surface when the live one is missing or is
+    // still a side-panel launcher-only mount from the previous mode.
+    if (chatBubble?.isMounted() && bubbleIsLauncherOnly) {
+      chatBubble.close();
+      chatBubble = null;
+    }
     if (!chatBubble) void mountChatBubble();
     if (changed) {
       pageToast?.show(
@@ -984,10 +1125,11 @@ function bootSurfaces(): void {
       if (pageIdentityKey(url) !== lastPageKey) abortQuickActions();
       lastPageKey = pageIdentityKey(url);
       cachedExtraction = null;
-      renderer.revert();
-      renderedProfile = null;
-      clearTimeout(a11ySettleTimer);
-      a11ySettleTimer = setTimeout(() => void syncAccessibility(true), 300);
+      // BE-38: a re-render belongs to the page it was asked on — SPA
+      // navigation detaches instantly (overlay hosts removed, DOM restored).
+      pretextOverlay.deactivate();
+      rerenderActive = false;
+      rerenderPill?.setActive(false);
       // F11-C9: fragment-only navigations (…#anchor) are NOT page changes —
       // every identity-keyed consumer below sees the SAME page key, so the
       // hint cap, quiz prompt state and the reading-history bucket survive.
@@ -997,6 +1139,10 @@ function bootSurfaces(): void {
       chip?.hide();
       tracker?.resetForNavigation(pageUrl);
       paragraphWatcher.reset(); // L7: observe the new page's paragraphs
+      // FE-36: fresh pace evidence for the new article (span + typography).
+      readingSpan?.reset();
+      typographyMeasured = false;
+      measuredTypography = null;
       // FE-13: a new article becomes eligible for the completion prompt again.
       quizPrompt?.resetForNavigation(pageUrl);
       // FE-19: drop stale marks + re-hydrate highlights for the new page.
@@ -1045,8 +1191,8 @@ function bootSurfaces(): void {
   });
   void extractAndBroadcast();
 
-  // FE-09: local-first accessibility rendering (self-heal + subscribe).
-  startAccessibility();
+  // BE-38: pretext Reader overlay (self-heal legacy spans + pill button).
+  startRerender();
 
   // FE-10: dwell tracker + proactive hint chip (gated, silent-fail).
   startDwellTracking();

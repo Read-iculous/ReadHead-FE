@@ -48,6 +48,18 @@ describe("DOMExtractor — readability tier (FE-08)", () => {
     expect(outcome.ok).toBe(true);
     if (outcome.ok) expect(outcome.article.byline).toContain("Trần Văn Đọc");
   });
+
+  it("keeps block boundaries as \\n so BE can split citation paragraphs", () => {
+    const outcome = extractArticle(docFromHtml(ARTICLE_HTML));
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    // Both paragraphs present, separated by a newline (grounding contract:
+    // BE's build_messages splits page_content on "\n" to number p-N).
+    expect(outcome.article.textContent).toContain("Câu văn đọc được");
+    expect(outcome.article.textContent).toContain("Đoạn thứ hai nhiều nội dung");
+    expect(outcome.article.textContent).toMatch(/Câu văn đọc được[^\n]*\n[^\n]*Đoạn thứ hai/);
+    expect(outcome.article.textContent).not.toContain("\n\n");
+  });
 });
 
 describe("DOMExtractor — density fallback tier", () => {

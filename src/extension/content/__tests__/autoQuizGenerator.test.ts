@@ -51,8 +51,8 @@ function makeDeps(over: Partial<AutoQuizDeps> = {}): AutoQuizDeps & {
     getUrl: () => "https://example.com/article",
     getTitle: () => "Bài viết dài",
     getPageText: () => "nội dung ".repeat(400),
-    getScrollProgress: () => 0.95,
-    getDwellSeconds: () => 90,
+    getWordsCovered: () => 250, // đã đọc qua ~250 từ đầu
+    getReadingSpanSeconds: () => 60, // trong ~1 phút — pace hợp lý
     isEnabled: () => true,
     onGenerated: (result) => {
       generated.push(result);
@@ -108,12 +108,15 @@ describe("gates", () => {
       expect.objectContaining({
         pageUrl: "https://example.com/article",
         pageTitle: "Bài viết dài",
-        minWords: 300,
+        // Quiz trên đúng đoạn đã đọc (250 từ covered → budget 250 từ).
+        pageText: expect.any(String),
+        minWords: 200,
       }),
     );
+    expect(generateMock.mock.calls[0][0].pageText.split(" ")).toHaveLength(250);
   });
 
-  it("bài ngắn (<300 từ) → không gen (bài dài only)", async () => {
+  it("bài ngắn (<200 từ) → không gen (bài dài only)", async () => {
     await enableAutoQuiz();
     const deps = makeDeps({ getWordCount: () => 120 });
     const controller = mountAutoQuizGenerator(deps);
@@ -123,9 +126,21 @@ describe("gates", () => {
     });
   });
 
-  it("chưa cuộn tới cuối (92%) → không gen", async () => {
+  it("ACCEPTANCE: đọc qua 200-300 từ đầu trong 30s-1p30s → gen quiz trên đúng đoạn đó", async () => {
     await enableAutoQuiz();
-    const deps = makeDeps({ getScrollProgress: () => 0.7 });
+    const deps = makeDeps({ getWordsCovered: () => 210, getReadingSpanSeconds: () => 45 });
+    const controller = mountAutoQuizGenerator(deps);
+    controller.evaluate();
+    await vi.waitFor(() => {
+      expect(deps.generated[0]).toMatchObject({ quizId: "qz-1" });
+    });
+    // 210 từ covered → quiz dùng đúng 210 từ đầu của bài.
+    expect(generateMock.mock.calls[0][0].pageText.split(" ")).toHaveLength(210);
+  });
+
+  it("chưa đọc đủ 200 từ đầu → không gen (quá sớm)", async () => {
+    await enableAutoQuiz();
+    const deps = makeDeps({ getWordsCovered: () => 120 });
     const controller = mountAutoQuizGenerator(deps);
     controller.evaluate();
     await vi.waitFor(() => {
@@ -133,13 +148,34 @@ describe("gates", () => {
     });
   });
 
-  it("dwell chưa đủ (45s) → không gen", async () => {
+  it("đã cuộn vượt quá 350 từ đầu (bỏ lỡ cửa sổ) → không gen nữa", async () => {
     await enableAutoQuiz();
-    const deps = makeDeps({ getDwellSeconds: () => 10 });
+    const deps = makeDeps({ getWordsCovered: () => 600, getReadingSpanSeconds: () => 300 });
     const controller = mountAutoQuizGenerator(deps);
     controller.evaluate();
     await vi.waitFor(() => {
       expect(generateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("cuộn quá nhanh tới 250 từ (span 3s < 30s) → không gen", async () => {
+    await enableAutoQuiz();
+    const deps = makeDeps({ getReadingSpanSeconds: () => 3 });
+    const controller = mountAutoQuizGenerator(deps);
+    controller.evaluate();
+    await vi.waitFor(() => {
+      expect(generateMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it("đúng band nhưng span 45s < yêu cầu 300 từ (45s) biên → chấp nhận đúng 45s", async () => {
+    // 300 từ covered → required span = 300/400×60 = 45s → 45s là đủ (>=).
+    await enableAutoQuiz();
+    const deps = makeDeps({ getWordsCovered: () => 300, getReadingSpanSeconds: () => 45 });
+    const controller = mountAutoQuizGenerator(deps);
+    controller.evaluate();
+    await vi.waitFor(() => {
+      expect(deps.generated[0]).toMatchObject({ quizId: "qz-1" });
     });
   });
 

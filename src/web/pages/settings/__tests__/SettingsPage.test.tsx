@@ -23,6 +23,7 @@ const service = vi.hoisted(() => ({
   deleteApiKey: vi.fn(),
   clearAllHistory: vi.fn(),
   deleteAllConversations: vi.fn(),
+  downloadGdprExport: vi.fn(),
 }));
 
 vi.mock("@/web/services/webPortalService", () => service);
@@ -56,10 +57,20 @@ function settingsRecord(partial: Partial<Settings> = {}): Settings {
     proactive_sensitivity: "medium",
     data_protection_mode: false,
     privacy_mode_enabled: true,
-    personalization_consent: false,
     persona: "general",
     dwell_tracking_enabled: true,
     auto_quiz_enabled: false,
+    rerender_enabled: false,
+    rerender_config: {
+      font_family: "OpenDyslexic",
+      font_size: 16,
+      letter_spacing: 0,
+      line_height: 1.5,
+      bionic: true,
+      bionic_ratio: 0.4,
+      column_width: 640,
+      word_break: "normal",
+    },
     gaze_assist_enabled: false,
     blacklisted_domains: ["bank.example"],
     presentation_mode: "bubble",
@@ -93,9 +104,73 @@ beforeEach(() => {
   service.deleteApiKey.mockReset();
   service.clearAllHistory.mockReset();
   service.deleteAllConversations.mockReset();
+  service.downloadGdprExport.mockReset();
 });
 
 describe("SettingsPage (FE-38 §4.3)", () => {
+  it("sensitivity là hàng PHỤ: khóa khi Gợi ý chủ động tắt, mở khi bật", async () => {
+    // Proactive OFF (fixture mặc định) → select bị disabled.
+    service.fetchMySettings.mockResolvedValue(
+      settingsRecord({ proactive_assistance_enabled: false }),
+    );
+    renderPage();
+    const select = (await screen.findByLabelText(
+      "Độ nhạy gợi ý",
+    )) as HTMLSelectElement;
+    expect(select.disabled).toBe(true);
+    cleanup();
+
+    // Proactive ON → select mở.
+    service.fetchMySettings.mockResolvedValue(
+      settingsRecord({ proactive_assistance_enabled: true }),
+    );
+    renderPage();
+    const enabled = (await screen.findByLabelText(
+      "Độ nhạy gợi ý",
+    )) as HTMLSelectElement;
+    expect(enabled.disabled).toBe(false);
+  });
+
+  it("quiz prompt là hàng PHỤ: khóa khi Gợi ý chủ động tắt, PATCH đúng field", async () => {
+    // Proactive OFF → toggle con bị disabled.
+    service.fetchMySettings.mockResolvedValue(
+      settingsRecord({ proactive_assistance_enabled: false }),
+    );
+    renderPage();
+    const locked = (await screen.findByLabelText(
+      "Gợi ý kiểm tra hiểu bài cuối bài",
+    )) as HTMLButtonElement;
+    expect(locked.disabled).toBe(true);
+    cleanup();
+
+    // Proactive ON + field undefined (pre-BE record) → ON (fail-open).
+    service.fetchMySettings.mockResolvedValue(settingsRecord());
+    service.patchMySettings.mockResolvedValue(
+      settingsRecord({ quiz_prompt_enabled: false, version: 8 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByLabelText(
+      "Gợi ý kiểm tra hiểu bài cuối bài",
+    ) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ quiz_prompt_enabled: false, version: 7 }),
+      ),
+    );
+  });
+
+  it("GDPR export button downloads in-place (no navigation — moved from the dashboard)", async () => {
+    service.downloadGdprExport.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Xuất dữ liệu (JSON)" }));
+    await waitFor(() => expect(service.downloadGdprExport).toHaveBeenCalledTimes(1));
+  });
+
   it("gates hydration: skeleton first, controls only after GET resolves", async () => {
     let resolve!: (value: Settings) => void;
     service.fetchMySettings.mockReturnValue(
@@ -286,8 +361,76 @@ describe("SettingsPage (FE-38 §4.3)", () => {
   });
 });
 
+describe("Rerender config (BE-38 — pretext Reader overlay)", () => {
+  it("master switch OFF locks the config sub-rows; ON PATCHes rerender_enabled", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("Bật Re-render trang");
+    const fontSelect = screen.getByLabelText("Phông chữ re-render") as HTMLSelectElement;
+    expect(fontSelect.disabled).toBe(true); // locked while the master is OFF
+
+    service.patchMySettings.mockResolvedValue(
+      settingsRecord({ rerender_enabled: true, version: 8 }),
+    );
+    await user.click(screen.getByLabelText("Bật Re-render trang"));
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ rerender_enabled: true, version: 7 }),
+      ),
+    );
+  });
+
+  it("config rows PATCH the FULL merged rerender_config object", async () => {
+    service.fetchMySettings.mockResolvedValue(settingsRecord({ rerender_enabled: true }));
+    service.patchMySettings.mockResolvedValue(
+      settingsRecord({
+        rerender_enabled: true,
+        rerender_config: {
+          font_family: "OpenDyslexic",
+          font_size: 18,
+          letter_spacing: 0,
+          line_height: 1.5,
+          bionic: true,
+          bionic_ratio: 0.4,
+          column_width: 640,
+          word_break: "normal",
+        },
+        version: 8,
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const fontSelect = (await screen.findByLabelText("Phông chữ re-render")) as HTMLSelectElement;
+    expect(fontSelect.disabled).toBe(false); // editable while the master is ON
+    await user.selectOptions(fontSelect, "system_serif");
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rerender_config: expect.objectContaining({
+            font_family: "system_serif",
+            font_size: 16, // untouched knobs ride along — FULL object, no partial
+            bionic: true,
+          }),
+          version: 7,
+        }),
+      ),
+    );
+  });
+
+  it("out-of-range numeric input is rejected inline, never PATCHed (F09-C2)", async () => {
+    service.fetchMySettings.mockResolvedValue(settingsRecord({ rerender_enabled: true }));
+    const user = userEvent.setup();
+    renderPage();
+    const size = (await screen.findByLabelText("Cỡ chữ re-render")) as HTMLInputElement;
+    await user.clear(size);
+    await user.type(size, "99"); // > max 28 → rejected, React restores "16"
+    await waitFor(() => expect(size.value).toBe("16"));
+    expect(service.patchMySettings).not.toHaveBeenCalled();
+  });
+});
+
 describe("PermissionAccessSection (FE-39 §4.3)", () => {
-  it("renders the 4 boxes mirroring the hydrated settings — page-content always on + disabled", async () => {
+  it("renders the 3 boxes mirroring the hydrated settings — page-content always on + disabled", async () => {
     renderPage();
     await screen.findByLabelText("Kiểu trình bày");
     const content = screen.getByLabelText("Đọc nội dung trang") as HTMLInputElement;
@@ -295,7 +438,6 @@ describe("PermissionAccessSection (FE-39 §4.3)", () => {
     expect(content.disabled).toBe(true);
     expect((screen.getByLabelText("Thời gian đọc / lịch sử") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Camera gaze") as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByLabelText("Cá nhân hóa") as HTMLInputElement).checked).toBe(false);
   });
 
   it("the dwell checkbox PATCHes its field (and only that field)", async () => {
@@ -326,24 +468,6 @@ describe("PermissionAccessSection (FE-39 §4.3)", () => {
     );
   });
 
-  it("unchecking personalization opens the deep-link-only revoke prompt (no implicit delete)", async () => {
-    service.fetchMySettings.mockResolvedValue(settingsRecord({ personalization_consent: true }));
-    service.patchMySettings.mockResolvedValue(settingsRecord({ personalization_consent: false, version: 8 }));
-    const user = userEvent.setup();
-    renderPage();
-    await user.click(await screen.findByLabelText("Cá nhân hóa"));
-    expect(screen.getByText("Xóa dữ liệu cá nhân hóa?")).toBeTruthy();
-    expect(service.patchMySettings).not.toHaveBeenCalled();
-    expect(service.clearAllHistory).not.toHaveBeenCalled();
-    expect(service.deleteAllConversations).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Thu hồi consent" }));
-    await waitFor(() =>
-      expect(service.patchMySettings).toHaveBeenCalledWith(
-        expect.objectContaining({ personalization_consent: false, version: 7 }),
-      ),
-    );
-  });
-
   it("notes the gaze engine PAUSE (not a conflict) when Privacy Mode and gaze are both on", async () => {
     service.fetchMySettings.mockResolvedValue(
       settingsRecord({ privacy_mode_enabled: true, gaze_assist_enabled: true }),
@@ -363,7 +487,6 @@ describe("PermissionAccessSection (FE-39 §4.3)", () => {
     renderPage();
     await user.click(await screen.findByLabelText("Thời gian đọc / lịch sử"));
     expect((screen.getByLabelText("Camera gaze") as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Cá nhân hóa") as HTMLInputElement).disabled).toBe(true);
     resolvePatch(settingsRecord({ version: 8 }));
   });
 });

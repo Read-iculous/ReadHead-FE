@@ -1,8 +1,8 @@
 /**
  * ChatMessageItem (FE-12) — one conversation bubble: role, markdown body,
  * badges (ephemeral/Privacy-Mode, model, nullable token chip, amber
- * uncertainty notices), per-state notices (incomplete, interrupted + Retry,
- * "Not saved" + Copy), per-turn error banners, and citation pills.
+ * uncertainty notices), per-turn error banners, and INLINE citations
+ * (superscript jump links rendered inside the markdown body).
  *
  * Every notice is DISTINCT (spec): `finish_reason:"length"` → incomplete
  * notice; `done.uncertainty_flag` → confidence chip; inline `[UNCERTAIN]`
@@ -24,7 +24,6 @@ import {
   type RunTurnParams,
 } from "@/extension/sidepanel/streamRunner";
 import { MarkdownViewer } from "./MarkdownViewer";
-import { CitationPill } from "./CitationPill";
 import { FeedbackWidget } from "./FeedbackWidget";
 
 function openPortalSettings(): void {
@@ -192,7 +191,7 @@ function ChatMessageItemImpl(props: {
         {isUser ? (
           <p className="whitespace-pre-wrap break-words">{turn.text}</p>
         ) : (
-          <MarkdownViewer text={turn.text} streaming={turn.streaming} />
+          <MarkdownViewer text={turn.text} streaming={turn.streaming} citations={turn.citations} tabId={tabId} />
         )}
 
         {/* Nullable token chip — renders ONLY with values (contract §2.6). */}
@@ -235,14 +234,8 @@ function ChatMessageItemImpl(props: {
           )}
           <TurnErrorRow turn={turn} retry={retry} />
 
-          {/* Citation pills (BE stream events; unique by source_id). */}
-          {turn.citations.length > 0 && (
-            <div data-rh-citations="" className="flex max-w-full flex-wrap gap-1">
-              {turn.citations.map((citation) => (
-                <CitationPill key={citation.source_id} citation={citation} tabId={tabId} />
-              ))}
-            </div>
-          )}
+          {/* Citations render INLINE as superscript jump links inside the
+              markdown body (InlineCitation) — no separate pill row. */}
 
           {/*
             FE-14 feedback widget — only for COMPLETED assistant turns that

@@ -6,32 +6,29 @@
  *   AI usage chart        → GET /users/me/usage?period=day (grouped client-side)
  *   quiz accuracy + chart → GET /quiz/stats
  *   Domain Insights       → GET /users/me/reading-insights
- * Export → GET /users/me/export (GDPR bundle; 429 → disabled button with
- * countdown). Clear-all-history requires a confirm click.
+ * Owner request 2026-12-18: the "Dữ liệu của bạn" card (GDPR export +
+ * clear-all-history + the earlier notes export) was REMOVED from the
+ * dashboard — the GDPR export button now lives in Settings → Privacy
+ * Center (in-place download); clear-all-history was already there.
  */
-import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { lazy, Suspense, useMemo, useState, type ReactNode, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/feedback/skeleton";
 import { ErrorBanner } from "@/shared/components/feedback/error-banner";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
-import { toast } from "@/shared/components/ui/use-toast";
 import {
-  clearAllHistory,
-  downloadGdprExport,
   fetchDomainInsights,
   fetchMySettings,
   fetchQuizStats,
   fetchReadingStats,
   fetchUsage,
 } from "@/web/services/webPortalService";
-import { exportNotes, ExportSourcesFailed, type ExportFormat, type ExportSourceFailure } from "@/web/services/exportNotesService";
 import { toApiErrorView } from "@/web/lib/errorMessages";
 import { HistoryPanel } from "@/web/pages/dashboard/HistoryPanel";
 import { PortalNav } from "@/web/pages/PortalNav";
-import { groupUsageByPeriod } from "./usageChart";
+import { addDaysIso, groupUsageByPeriod, localHourKey, rollingWeekBuckets, todayIso } from "./usageChart";
 
 // Owner feedback 2026-12-16 ("load siêu chậm từ lúc thêm biểu đồ"): recharts
 // is a ~6 MB dev chunk that used to sit in the initial page graph. Lazy-loading
@@ -92,8 +89,6 @@ function MetricCard({
   );
 }
 
-const EXPORT_RETRY_SECONDS = 60;
-
 /** F09-C6: Dismiss suppresses the insights card for 24h (local-only). */
 const INSIGHTS_DISMISS_KEY = "readhead_web_insights_dismissed_until";
 const INSIGHTS_DISMISS_MS = 24 * 60 * 60 * 1000;
@@ -120,56 +115,77 @@ export function OverviewPage(): ReactNode {
   // F06-C8 (owner 2026-12-12): the metric cards FOLLOW the date-range filter —
   // the stats endpoint takes `from`/`to` (UTC YYYY-MM-DD, §7.10) and every
   // stats-driven card re-queries when the range changes.
-  const [rangeFrom, setRangeFrom] = useState("");
-  const [rangeTo, setRangeTo] = useState("");
-  const rangeInvalid = Boolean(rangeFrom && rangeTo && rangeFrom > rangeTo);
+  // Owner request 2026-12-18: the standalone "Kỳ thống kê" from/to form is
+  // GONE — one shared anchor (a picked date) now drives the metric cards AND
+  // both charts. HCI defaults (owner 2026-12-18): each mode remembers its own
+  // anchor, initialized so every view ENDS at today (analytics-standard
+  // recency default — the default window is always full of data):
+  //   Ngày  → today;  Tuần → today−6 (7-day window ends today);
+  //   Tháng → today (rolling 28-day window of 4×7-day chunks ends today).
+  const [anchors, setAnchors] = useState<{ day: string; week: string; month: string }>(() => {
+    const today = todayIso();
+    return { day: today, week: addDaysIso(today, -6), month: today };
+  });
 
   // F08: day/month toggle — each period is its own react-query cache entry,
   // so rapid toggling never shows stale data for the wrong tab.
   // Owner request 2026-12-16: ONE shared Ngày/Tuần/Tháng toggle drives BOTH
   // the AI-usage and quiz charts — Ngày → hourly LINE (rolling 24h),
   // Tuần → daily BARS (7 days), Tháng → monthly BARS (12 months).
+  // Owner request 2026-12-18: each mode is anchored on the picked date —
+  //   Ngày  → that exact day (hourly line only when it IS today — the BE's
+  //          `hour` period is a rolling 24 h window that ignores from/to);
+  //   Tuần  → 7 days starting at the picked day;
+  //   Tháng → the picked month, split into weekly bars.
   const [usagePeriod, setUsagePeriod] = useState<"day" | "week" | "month">("day");
-  const queryClient = useQueryClient();
+  const anchor = anchors[usagePeriod];
+  const setAnchor = (value: SetStateAction<string>): void =>
+    setAnchors((prev) => {
+      const next = typeof value === "function" ? value(prev[usagePeriod]) : value;
+      return { ...prev, [usagePeriod]: next };
+    });
+  const usageIsHourly = usagePeriod === "day";
+  /** Minutes EAST of UTC (JS `getTimezoneOffset` is the opposite sign) —
+   * the BE shifts the anchor day by this to bucket hours in the viewer's
+   * wall clock (F-MODEL-3). */
+  const tzOffsetMinutes = -new Date().getTimezoneOffset();
+  const statsWindow = useMemo((): { from: string; to: string } => {
+    if (usagePeriod === "day") return { from: anchor, to: anchor };
+    if (usagePeriod === "week") return { from: anchor, to: addDaysIso(anchor, 6) };
+    // Rolling 28-day window (4×7-day chunks) ending at the anchor.
+    return { from: addDaysIso(anchor, -27), to: anchor };
+  }, [usagePeriod, anchor]);
   const stats = useQuery({
-    queryKey: ["web", "reading-stats", rangeFrom, rangeTo],
-    queryFn: () => {
-      const fallback = defaultRange();
-      return fetchReadingStats(rangeFrom || fallback.from, rangeTo || fallback.to);
-    },
-    enabled: !rangeInvalid,
+    queryKey: ["web", "reading-stats", statsWindow.from, statsWindow.to],
+    queryFn: () => fetchReadingStats(statsWindow.from, statsWindow.to),
   });
   const usage = useQuery({
-    queryKey: ["web", "usage", usagePeriod],
+    queryKey: ["web", "usage", usagePeriod, anchor],
     // Owner feedback 2026-12-16: toggles felt slow because every click
     // refetched (default staleTime 0). Cache each window for a minute and
     // keep the previous chart on screen while a new window loads.
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     queryFn: () => {
-      // Ngày → BE `period=hour`: hourly rows for the rolling last 24 hours
-      // (no window — the BE derives it). Tuần/Tháng → daily rows over an
-      // explicit window the FE groups itself (BE ceiling 366 days).
-      if (usagePeriod === "day") return fetchUsage("hour");
-      const to = new Date().toISOString().slice(0, 10);
-      const span = usagePeriod === "week" ? 6 : 364;
-      const from = new Date(new Date().getTime() - span * 86_400_000).toISOString().slice(0, 10);
-      return fetchUsage(usagePeriod, from, to);
+      // F-MODEL-3 (diag 2026-12-19): "Ngày" is ALWAYS an hourly line for the
+      // PICKED day — the BE anchors the 24 hour buckets on `date` + the
+      // viewer's tz offset. The old rolling-24h window (a) silently dropped
+      // yesterday-evening rows after local midnight (all-zero chart every
+      // morning) and (b) degraded a picked PAST day to a single daily bar.
+      if (usageIsHourly) return fetchUsage("hour", undefined, undefined, anchor, tzOffsetMinutes);
+      return fetchUsage(usagePeriod, statsWindow.from, statsWindow.to);
     },
   });
   const quiz = useQuery({
-    queryKey: ["web", "quiz-stats", usagePeriod],
+    queryKey: ["web", "quiz-stats", usagePeriod, anchor],
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     queryFn: () => {
-      // Same shared window as the usage chart (F06-C1: /quiz/stats REQUIRES
-      // from & to for daily buckets; bucket=hour ignores them and returns
-      // the rolling last 24 hours server-side).
-      if (usagePeriod === "day") return fetchQuizStats(undefined, undefined, "hour");
-      const to = new Date().toISOString().slice(0, 10);
-      const span = usagePeriod === "week" ? 6 : 364;
-      const from = new Date(new Date().getTime() - span * 86_400_000).toISOString().slice(0, 10);
-      return fetchQuizStats(from, to);
+      // Same shared anchor as the usage chart (F06-C1: /quiz/stats REQUIRES
+      // from & to for daily buckets). F-MODEL-3: hour buckets anchor on the
+      // picked day + tz offset (never the rolling window).
+      if (usageIsHourly) return fetchQuizStats(undefined, undefined, "hour", anchor, tzOffsetMinutes);
+      return fetchQuizStats(statsWindow.from, statsWindow.to);
     },
   });
   const insights = useQuery({
@@ -182,114 +198,82 @@ export function OverviewPage(): ReactNode {
   // F09: privacy-mode/consent notes come from the cloud settings (§4.4).
   const mySettings = useQuery({ queryKey: ["web", "my-settings"], queryFn: fetchMySettings });
 
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [exportCountdown, setExportCountdown] = useState(0);
-
   function dismissInsights(): void {
     suppressInsights24h();
     setInsightsDismissed(true);
   }
 
-  const clearHistory = useMutation({
-    mutationFn: clearAllHistory,
-    onSuccess: () => {
-      setConfirmClear(false);
-      // Owner bug report 2026-12-16: refetching only stats/insights left the
-      // HistoryPanel list (separate ["web","history",…] query) stale until a
-      // manual reload. Invalidate the whole ["web"] tree instead — same
-      // convention the Privacy Center wipes already follow.
-      void queryClient.invalidateQueries({ queryKey: ["web"] });
-      toast({ variant: "success", title: t("web.dashboard.clearHistoryDone") });
-    },
-    onError: (error: unknown) => {
-      toast({ variant: "destructive", title: toApiErrorView(error).detail });
-    },
-  });
-
-  async function onExport(): Promise<void> {
-    try {
-      await downloadGdprExport();
-      toast({ variant: "success", title: t("web.dashboard.exportDone") });
-    } catch (error) {
-      const view = toApiErrorView(error);
-      if (view.code === "RATE_LIMIT_EXCEEDED") {
-        setExportCountdown(EXPORT_RETRY_SECONDS);
-        const timer = setInterval(() => {
-          setExportCountdown((n) => {
-            if (n <= 1) clearInterval(timer);
-            return Math.max(0, n - 1);
-          });
-        }, 1000);
-        toast({ variant: "destructive", title: t("web.dashboard.exportRateLimited") });
-        return;
-      }
-      toast({ variant: "destructive", title: view.detail });
-    }
-  }
-
   const usageChart = useMemo(
-    () => groupUsageByPeriod(usage.data?.items ?? [], usagePeriod === "day" ? "hour" : usagePeriod),
-    [usage.data, usagePeriod],
+    () =>
+      groupUsageByPeriod(
+        usage.data?.items ?? [],
+        usageIsHourly ? "hour" : usagePeriod,
+        anchor,
+      ),
+    [usage.data, usagePeriod, usageIsHourly, anchor],
   );
   // Owner request 2026-12-16: the quiz chart ALWAYS renders its full point
   // set — 24 hourly (line, 0-filled so the line runs unbroken), 7 daily /
-  // 12 monthly (0-filled bars). Tháng
-  // folds the BE's daily rows with an attempts-weighted average (a plain
-  // mean would let a 1-attempt day shout as loud as a 20-attempt day).
+  // weekly-chunk (0-filled) bars. Monthly buckets fold the BE's daily rows
+  // with an attempts-weighted average (a plain mean would let a 1-attempt
+  // day shout as loud as a 20-attempt day).
   const quizChart = useMemo(() => {
     const days = quiz.data?.days ?? [];
-    const now = new Date();
-    if (usagePeriod === "day") {
-      const byHour = new Map(days.map((d) => [d.date.slice(0, 13), d]));
+    if (usageIsHourly) {
+      // BE hour rows are UTC — re-key to LOCAL wall-clock hours (UTC+7) and
+      // render the FIXED 00h→23h axis of the anchor day, matching the usage
+      // chart (owner 2026-12-18: a rolling axis starting at an odd hour read
+      // as misaligned).
+      const byHour = new Map<string, { attempts: number; avg_score: number }>();
+      const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+      for (const d of sorted) {
+        // BE `avg_score` is a 0–1 ratio — ×100 to plot on the 0–100 axis.
+        byHour.set(localHourKey(d.date), { attempts: d.attempts, avg_score: d.avg_score * 100 });
+      }
       const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
-      for (let i = 23; i >= 0; i--) {
-        const iso = new Date(now.getTime() - i * 3_600_000).toISOString();
-        const hit = byHour.get(iso.slice(0, 13));
+      const pad = (n: number): string => String(n).padStart(2, "0");
+      for (let h = 0; h < 24; h++) {
+        const hit = byHour.get(`${anchor}T${pad(h)}`);
         out.push({
-          date: `${iso.slice(11, 13)}h`,
+          date: `${pad(h)}h`,
+          // Hours with no submissions count as 0 (NOT `null`) so the line
+          // runs unbroken 0→0→0 across the day — gaps read as "chart
+          // broken", a 0 stretch reads as "no activity".
           attempts: hit?.attempts ?? 0,
-          // Owner 2026-12-16 follow-up: hours with no submissions count as 0
-          // (NOT `null`) so the line runs unbroken 0→0→0 across the day —
-          // gaps read as "chart broken", a 0 stretch reads as "no activity".
-          // BE `avg_score` is a 0–1 ratio — ×100 to plot on the 0–100 axis.
-          avg_score: hit ? hit.avg_score * 100 : 0,
+          avg_score: hit?.avg_score ?? 0,
         });
       }
       return out;
     }
+    const byDay = new Map(days.map((d) => [d.date.slice(0, 10), d]));
     if (usagePeriod === "week") {
-      const byDay = new Map(days.map((d) => [d.date.slice(0, 10), d]));
       const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
-      for (let i = 6; i >= 0; i--) {
-        const day = new Date(now.getTime() - i * 86_400_000).toISOString().slice(0, 10);
+      for (let i = 0; i < 7; i++) {
+        const day = addDaysIso(anchor, i);
         const hit = byDay.get(day);
         // 0–1 ratio → ×100 for the 0–100 axis.
         out.push({ date: day.slice(5), attempts: hit?.attempts ?? 0, avg_score: hit ? hit.avg_score * 100 : 0 });
       }
       return out;
     }
-    const byMonth = new Map<string, { attempts: number; weighted: number }>();
-    for (const day of days) {
-      const key = day.date.slice(0, 7);
-      const acc = byMonth.get(key) ?? { attempts: 0, weighted: 0 };
-      acc.attempts += day.attempts;
-      acc.weighted += day.avg_score * day.attempts;
-      byMonth.set(key, acc);
-    }
-    const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
-    for (let i = 11; i >= 0; i--) {
-      const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))
-        .toISOString()
-        .slice(0, 7);
-      const acc = byMonth.get(month);
-      out.push({
-        date: month,
-        attempts: acc?.attempts ?? 0,
-        avg_score: acc && acc.attempts > 0 ? (acc.weighted / acc.attempts) * 100 : 0,
-      });
-    }
-    return out;
-  }, [quiz.data, usagePeriod]);
+    // Tháng → one weighted bar per 7-day chunk of the rolling 28-day window
+    // ending at the anchor (owner 2026-12-18, HCI default).
+    return rollingWeekBuckets(anchor).map(({ label, from, to }) => {
+      let attempts = 0;
+      let weighted = 0;
+      for (const [date, day] of byDay) {
+        if (date >= from && date <= to) {
+          attempts += day.attempts;
+          weighted += day.avg_score * day.attempts;
+        }
+      }
+      return {
+        date: label,
+        attempts,
+        avg_score: attempts > 0 ? (weighted / attempts) * 100 : 0,
+      };
+    });
+  }, [quiz.data, usagePeriod, usageIsHourly, anchor]);
   // F06-C5: deterministic order even when two domains tie on visits.
   const topDomains = [...(stats.data?.top_domains ?? [])]
     .sort((a, b) => b.visits - a.visits || a.domain.localeCompare(b.domain))
@@ -312,33 +296,10 @@ export function OverviewPage(): ReactNode {
     return Date.now() < until;
   });
 
-  // F10: export-notes state (partial failure notice + in-flight cancel).
-  // The failure notice carries the format so Retry works after the run's
-  // `finally` cleared the in-flight ref (F10-C3).
-  const [exportPending, setExportPending] = useState(false);
-  const [exportFailure, setExportFailure] = useState<{ format: ExportFormat; failures: ExportSourceFailure[] } | null>(null);
-  const exportRunRef = useRef<{ format: ExportFormat; abort: AbortController } | null>(null);
-
-  async function runExport(format: ExportFormat): Promise<void> {
-    setExportFailure(null);
-    setExportPending(true);
-    const abort = new AbortController();
-    exportRunRef.current = { format, abort };
-    try {
-      await exportNotes(format, abort.signal);
-    } catch (error) {
-      if (abort.signal.aborted) {
-        // F10-C7: cancelled — nothing is written, the notice simply resets.
-      } else if (error instanceof ExportSourcesFailed) {
-        setExportFailure({ format, failures: error.failures });
-      } else {
-        toast({ variant: "destructive", title: toApiErrorView(error).detail });
-      }
-    } finally {
-      exportRunRef.current = null;
-      setExportPending(false);
-    }
-  }
+  // F10 export-notes (MD/PDF/JSON) was REMOVED 2026-12-18 (owner request):
+  // it folded highlights — which are capped at a max record count, unlike
+  // quiz attempts and conversations — into one bundle, so the export could
+  // silently misrepresent the data. Only the GDPR full export (F11) remains.
 
   return (
     <main className="mx-auto max-w-4xl px-6 pb-10 pt-4">
@@ -360,46 +321,9 @@ export function OverviewPage(): ReactNode {
         </div>
       ) : null}
 
-      {/* F06-C8: the range filter drives the stats-sourced cards below. */}
-      <form
-        aria-label={t("web.dashboard.rangeAria")}
-        className="mt-6 flex flex-wrap items-center gap-2 text-sm"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <span className="text-muted-foreground">{t("web.dashboard.rangeLabel")}</span>
-        <input
-          aria-label={t("web.dashboard.rangeFromAria")}
-          type="date"
-          value={rangeFrom}
-          onChange={(e) => setRangeFrom(e.target.value)}
-          className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
-        />
-        <span className="text-muted-foreground">→</span>
-        <input
-          aria-label={t("web.dashboard.rangeToAria")}
-          type="date"
-          value={rangeTo}
-          onChange={(e) => setRangeTo(e.target.value)}
-          className="rounded-md border border-input bg-background px-3 py-1.5 text-sm"
-        />
-        {(rangeFrom || rangeTo) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setRangeFrom("");
-              setRangeTo("");
-            }}
-          >
-            {t("web.dashboard.rangeClear")}
-          </Button>
-        )}
-        {rangeInvalid ? (
-          <span role="alert" className="text-destructive">
-            {t("web.dashboard.rangeInvalid")}
-          </span>
-        ) : null}
-      </form>
+      {/* Owner request 2026-12-18: the "Kỳ thống kê" from/to form was removed —
+          the shared anchor picker inside each chart card now drives every
+          stats-sourced card below. */}
 
       <section aria-label={t("web.dashboard.metricsAria")} className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
         {stats.isLoading || usage.isLoading || quiz.isLoading ? (
@@ -413,17 +337,14 @@ export function OverviewPage(): ReactNode {
             <MetricCard
               label={t("web.dashboard.metricArticles")}
               value={String(stats.data?.articles_count ?? 0)}
-              hint={rangeFrom || rangeTo ? t("web.dashboard.hintSelectedRange") : t("web.dashboard.hint7days")}
+              hint={t("web.dashboard.hintSelectedRange")}
               error={stats.isError}
               onRetry={() => void stats.refetch()}
             />
             <MetricCard
               label={t("web.dashboard.metricReadingTime")}
               value={formatDuration(stats.data?.total_reading_time_seconds ?? 0)}
-              // F06-C1: the unfiltered window IS the last 7 UTC days (BE
-              // requires both bounds) — the hint must say so, not claim
-              // "Toàn bộ lịch sử".
-              hint={rangeFrom || rangeTo ? t("web.dashboard.hintSelectedRange") : t("web.dashboard.hint7days")}
+              hint={t("web.dashboard.hintSelectedRange")}
               error={stats.isError}
               onRetry={() => void stats.refetch()}
             />
@@ -454,6 +375,9 @@ export function OverviewPage(): ReactNode {
           <DashboardCharts
             usagePeriod={usagePeriod}
             setUsagePeriod={setUsagePeriod}
+            anchor={anchor}
+            setAnchor={setAnchor}
+            usageIsHourly={usageIsHourly}
             usageLoading={usage.isLoading}
             quizLoading={quiz.isLoading}
             usageChart={usageChart}
@@ -535,17 +459,6 @@ export function OverviewPage(): ReactNode {
               {t("web.dashboard.insightsPrivacyNote")}
             </p>
           ) : null}
-          {/* F09-C4: viewing insights does NOT require personalization consent —
-              note links to the Privacy Center for the setting. */}
-          {mySettings.data && !mySettings.data.personalization_consent ? (
-            <p className="mt-2 text-xs text-muted-foreground" data-rh-insights-consent-note>
-              {t("web.dashboard.insightsConsentNote")}{" "}
-              <Link to="/settings" className="underline">
-                {t("web.dashboard.privacyCenter")}
-              </Link>
-              .
-            </p>
-          ) : null}
           {insights.isLoading || mySettings.isLoading ? (
             <Skeleton className="mt-3 h-32" />
           ) : insightRows.length === 0 ? (
@@ -610,111 +523,6 @@ export function OverviewPage(): ReactNode {
       <div className="mt-8">
         <HistoryPanel />
       </div>
-
-      <section className="mt-8 rounded-lg border border-border bg-card p-4" aria-label={t("web.dashboard.dataPrivacyAria")}>
-        <h2 className="text-sm font-semibold text-foreground">{t("web.dashboard.yourDataTitle")}</h2>
-
-        {/* F10: Export notes — MD/PDF/JSON, assembled client-side from
-            highlights + conversations + history (spec §4.2). Partial failure
-            NEVER writes a file silently: the notice names the failed source
-            and offers Retry. Large exports run in a web worker; the page
-            stays interactive while the download is prepared. */}
-        <div className="mt-3" aria-label={t("web.dashboard.exportNotesAria")} data-rh-export-notes>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="outline"
-              disabled={exportPending}
-              onClick={() => void runExport("md")}
-            >
-              {t("web.dashboard.exportNotesMd")}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={exportPending}
-              onClick={() => void runExport("pdf")}
-            >
-              {t("web.dashboard.exportNotesPdf")}
-            </Button>
-            <Button
-              variant="outline"
-              disabled={exportPending}
-              onClick={() => void runExport("json")}
-            >
-              {t("web.dashboard.exportNotesJson")}
-            </Button>
-            {exportPending ? (
-              <Button
-                variant="ghost"
-                onClick={() => exportRunRef.current?.abort.abort()}
-                data-rh-export-cancel
-              >
-                {t("web.dashboard.cancel")}
-              </Button>
-            ) : null}
-          </div>
-          {exportFailure ? (
-            <div
-              role="alert"
-              className="mt-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
-              data-rh-export-failure
-            >
-              <p>
-                {t("web.dashboard.exportFailurePrefix")}{" "}
-                <strong>{exportFailure.failures.map((f) => f.source).join(", ")}</strong>
-                {t("web.dashboard.exportFailureSuffix")}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => void runExport(exportFailure.format)}
-              >
-                {t("web.dashboard.retry")}
-              </Button>
-            </div>
-          ) : null}
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("web.dashboard.exportNotesFootnote")}
-          </p>
-        </div>
-
-        <div className="mt-5 border-t border-border pt-4">
-          {/* F11-C3: Privacy Mode notice on the GDPR bundle (spec §4.2). */}
-          {mySettings.data?.privacy_mode_enabled ? (
-            <p className="mb-2 text-xs text-muted-foreground" data-rh-gdpr-privacy-note>
-              {t("web.dashboard.gdprPrivacyNote")}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap gap-3">
-            <Button variant="outline" disabled={exportCountdown > 0} onClick={() => void onExport()} data-rh-gdpr-export>
-              {exportCountdown > 0 ? t("web.dashboard.gdprExportCountdown", { seconds: exportCountdown }) : t("web.dashboard.gdprExport")}
-            </Button>
-            {confirmClear ? (
-              <>
-                <Button
-                  variant="destructive"
-                  disabled={clearHistory.isPending}
-                  onClick={() => clearHistory.mutate()}
-                >
-                  {t("web.dashboard.confirmClearHistory")}
-                </Button>
-                <Button variant="ghost" onClick={() => setConfirmClear(false)}>
-                  {t("web.dashboard.cancel")}
-                </Button>
-              </>
-            ) : (
-              <Button variant="ghost" onClick={() => setConfirmClear(true)}>
-                {t("web.dashboard.clearHistoryButton")}
-              </Button>
-            )}
-          </div>
-          {/* F11-C7: scope message — the bundle is the user's ENTIRE data,
-              worded consistently with the Privacy Center copy. */}
-          <p className="mt-2 text-xs text-muted-foreground">
-            {t("web.dashboard.gdprScopeNote")}
-          </p>
-        </div>
-      </section>
     </main>
   );
 }

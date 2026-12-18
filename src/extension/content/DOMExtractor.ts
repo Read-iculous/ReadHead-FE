@@ -24,7 +24,7 @@ export interface ExtractedArticle {
   url: string;
   title: string;
   byline: string | null;
-  /** Whitespace-normalized plain text, ≤ 102,400 UTF-8 bytes. */
+  /** Plain text, block boundaries kept as "\n", ≤ 102,400 UTF-8 bytes. */
   textContent: string;
   excerpt: string;
   /** 0 = readability, 1 = density fallback, 2 = protected (degraded). */
@@ -40,7 +40,16 @@ const PROTECTED_MESSAGE =
   "Trang này được bảo vệ nội dung. Hãy bôi đen đoạn văn cụ thể để hỏi AI.";
 
 function normalizeWhitespace(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
+  // Collapse intra-line whitespace ONLY — block boundaries (\n between
+  // Readability blocks) must SURVIVE: the BE splits `page_content` on "\n"
+  // to build the per-paragraph citation ids (p-N, grounding.py). Collapsing
+  // everything to one line used to make the WHOLE article a single p-1, so
+  // every citation scrolled to the same first-300-chars snippet.
+  return text
+    .replace(/[^\S\n]+/g, " ") // spaces/tabs → single space (keep \n)
+    .replace(/\n[^\S\n]*/g, "\n") // strip spaces around line breaks
+    .replace(/\n+/g, "\n") // blank lines → single \n
+    .trim();
 }
 
 /**
@@ -64,10 +73,13 @@ export function findDensestContainer(doc: Document): string | null {
   let bestScore = 0;
   for (const candidate of candidates) {
     // Direct text nodes only — container nesting must not double-count.
-    let directText = "";
+    // Nodes are joined with "\n" (they sit between block children) so the
+    // BE paragraph splitter sees block boundaries, not one giant line.
+    const parts: string[] = [];
     for (const node of candidate.childNodes) {
-      if (node.nodeType === Node.TEXT_NODE) directText += node.textContent ?? "";
+      if (node.nodeType === Node.TEXT_NODE) parts.push(node.textContent ?? "");
     }
+    let directText = parts.join("\n");
     directText = normalizeWhitespace(directText);
     if (directText.length < PROTECTED_THRESHOLD_CHARS) continue;
     const descendants = candidate.querySelectorAll("*").length;

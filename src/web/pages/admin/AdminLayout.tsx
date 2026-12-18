@@ -7,7 +7,7 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
 import type { JSX } from "react";
 import { useTranslation } from "react-i18next";
-import { Activity, BookOpenText, MessageSquare, UserRound, Users } from "lucide-react";
+import { Activity, BookOpenText, MessageSquare, MessageSquareWarning, UserRound, Users } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 
 export function AdminLayout(): JSX.Element {
@@ -16,6 +16,7 @@ export function AdminLayout(): JSX.Element {
     { to: "/admin/telemetry", label: t("web.admin.navTelemetry"), icon: Activity },
     { to: "/admin/users", label: t("web.admin.navUsers"), icon: Users },
     { to: "/admin/feedback", label: t("web.admin.navFeedback"), icon: MessageSquare },
+    { to: "/admin/system-feedback", label: t("web.admin.navSystemFeedback"), icon: MessageSquareWarning },
   ];
 
   return (

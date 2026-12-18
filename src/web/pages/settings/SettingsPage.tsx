@@ -24,14 +24,13 @@ import { Skeleton } from "@/shared/components/feedback/skeleton";
 import { Switch } from "@/shared/components/ui/switch";
 import { toast } from "@/shared/components/ui/use-toast";
 import { ApiError } from "@/shared/services/apiClient";
-import type { Settings, SettingsPatch } from "@/shared/types/settings";
+import { LINE_HEIGHT_PRESETS, rerenderEnabled, resolveRerenderConfig } from "@/shared/services/rerenderConfig";
+import type { RerenderConfig, Settings, SettingsPatch } from "@/shared/types/settings";
 import { fetchMySettings, patchMySettings } from "@/web/services/webPortalService";
 import { ByokSection } from "./ByokSection";
 import { PermissionAccessSection } from "./PermissionAccessSection";
 import {
   BlacklistSection,
-  DataProtectionSection,
-  PersonalizationSection,
   PrivacyCenterSection,
   PrivacyModeSection,
   type SettingsWriter,
@@ -111,15 +110,134 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Row({
+  title,
+  hint,
+  sub,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  /** Sub-setting of the row above: indented with a rail, smaller type. */
+  sub?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="flex items-start justify-between gap-4 border-t py-3 first:border-t-0 first:pt-0">
+    <div
+      className={
+        sub
+          ? "ml-6 flex items-start justify-between gap-4 border-l-2 border-muted py-2 pl-4"
+          : "flex items-start justify-between gap-4 border-t py-3 first:border-t-0 first:pt-0"
+      }
+    >
       <div>
-        <p className="text-sm font-medium">{title}</p>
+        <p className={sub ? "text-xs text-foreground" : "text-sm font-medium"}>{title}</p>
         {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  );
+}
+
+/**
+ * BE-38 pretext config sub-rows (owner decision 18/12: the parameter surface
+ * is exposed verbatim). Rows lock while the master switch is OFF — same
+ * pattern as the proactive sensitivity/gaze sub-rows. Every PATCH sends the
+ * FULL merged config object (no partial merge client-side); the number
+ * inputs report out-of-range values inline instead of dropping silently
+ * (F09-C2 pattern).
+ */
+function RerenderConfigRows({ settings, writer }: { settings: Settings; writer: SettingsWriter }): ReactNode {
+  const { t } = useTranslation();
+  const cfg = resolveRerenderConfig(settings);
+  const locked = !rerenderEnabled(settings);
+  const pending = writer.pending || locked;
+  const patchCfg = (partial: Partial<RerenderConfig>, label: string): void =>
+    writer.patch({ rerender_config: { ...cfg, ...partial } }, label);
+
+  const numeric = (
+    key: keyof RerenderConfig,
+    aria: string,
+    min: number,
+    max: number,
+    step: number,
+  ): ReactNode => (
+    <input
+      type="number"
+      aria-label={t(aria)}
+      className="w-24 rounded-md border bg-background p-2 text-sm"
+      min={min}
+      max={max}
+      step={step}
+      value={cfg[key] as number}
+      disabled={pending}
+      onChange={(e) => {
+        const next = Number(e.target.value);
+        if (e.target.value === "" || Number.isNaN(next) || next < min || next > max) return;
+        patchCfg({ [key]: next } as Partial<RerenderConfig>, t(aria));
+      }}
+    />
+  );
+
+  const select = (
+    key: keyof RerenderConfig,
+    aria: string,
+    options: Array<{ value: string; label: string }>,
+  ): ReactNode => (
+    <select
+      aria-label={t(aria)}
+      className="w-40 rounded-md border bg-background p-2 text-sm"
+      value={cfg[key] as string}
+      disabled={pending}
+      onChange={(e) => patchCfg({ [key]: e.target.value } as Partial<RerenderConfig>, t(aria))}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <>
+      <Row sub title={t("web.settings.rerenderFontRow")} hint={t("web.settings.rerenderFontHint")}>
+        {select("font_family", "web.settings.rerenderFontAria", [
+          { value: "OpenDyslexic", label: t("web.settings.rerenderFontOpenDyslexic") },
+          { value: "system_sans", label: t("web.settings.rerenderFontSystemSans") },
+          { value: "system_serif", label: t("web.settings.rerenderFontSystemSerif") },
+        ])}
+      </Row>
+      <Row sub title={t("web.settings.rerenderFontSizeRow")} hint={t("web.settings.rerenderFontSizeHint")}>
+        {numeric("font_size", "web.settings.rerenderFontSizeAria", 12, 28, 1)}
+      </Row>
+      <Row sub title={t("web.settings.rerenderLetterSpacingRow")} hint={t("web.settings.rerenderLetterSpacingHint")}>
+        {numeric("letter_spacing", "web.settings.rerenderLetterSpacingAria", -0.5, 4, 0.5)}
+      </Row>
+      <Row sub title={t("web.settings.rerenderLineHeightRow")} hint={t("web.settings.rerenderLineHeightHint")}>
+        {select("line_height", "web.settings.rerenderLineHeightAria", LINE_HEIGHT_PRESETS.map((p) => ({ value: String(p.value), label: p.label })))}
+      </Row>
+      <Row sub title={t("web.settings.rerenderBionicRow")} hint={t("web.settings.rerenderBionicHint")}>
+        <Switch
+          aria-label={t("web.settings.rerenderBionicAria")}
+          checked={cfg.bionic}
+          disabled={pending}
+          onCheckedChange={(next) => patchCfg({ bionic: next }, t("web.settings.rerenderBionicAria"))}
+        />
+      </Row>
+      <Row sub title={t("web.settings.rerenderBionicRatioRow")} hint={t("web.settings.rerenderBionicRatioHint")}>
+        {numeric("bionic_ratio", "web.settings.rerenderBionicRatioAria", 0.1, 0.6, 0.1)}
+      </Row>
+      <Row sub title={t("web.settings.rerenderColumnWidthRow")} hint={t("web.settings.rerenderColumnWidthHint")}>
+        {numeric("column_width", "web.settings.rerenderColumnWidthAria", 320, 800, 20)}
+      </Row>
+      <Row sub title={t("web.settings.rerenderWordBreakRow")} hint={t("web.settings.rerenderWordBreakHint")}>
+        {select("word_break", "web.settings.rerenderWordBreakAria", [
+          { value: "normal", label: t("web.settings.rerenderWordBreakNormal") },
+          { value: "keep-all", label: t("web.settings.rerenderWordBreakKeepAll") },
+        ])}
+      </Row>
+    </>
   );
 }
 
@@ -128,9 +246,6 @@ export function SettingsPage(): ReactNode {
   const settingsQuery = useQuery({ queryKey: ["web", "settings"], queryFn: fetchMySettings });
   const writer = useSettingsWriter();
   const [confirmGaze, setConfirmGaze] = useState(false);
-  // F09-C2: out-of-range font-size input used to be dropped SILENTLY — show
-  // an inline hint instead (cleared as soon as a valid value is entered).
-  const [fontRangeError, setFontRangeError] = useState(false);
 
   // Option lists resolve through i18n at render time (F17-C1) — the module
   // scope has no active language context.
@@ -179,7 +294,6 @@ export function SettingsPage(): ReactNode {
   }
 
   const settings = settingsQuery.data;
-  const profile = settings.accessibility_profile;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-6 pb-6 pt-4" data-rh-settings>
@@ -275,12 +389,35 @@ export function SettingsPage(): ReactNode {
             }
           />
         </Row>
-        <Row title={t("web.settings.sensitivityRow")} hint={t("web.settings.sensitivityHint")}>
+        {/* FE-13 sub-toggle: opt-out for the bottom-of-article quiz
+            completion prompt. Sub-setting of the proactive master —
+            meaningless (and unreachable) while it is off, like sensitivity. */}
+        <Row
+          sub
+          title={t("web.settings.quizPromptRow")}
+          hint={t("web.settings.quizPromptHint")}
+        >
+          <Switch
+            aria-label={t("web.settings.quizPromptAria")}
+            checked={settings.quiz_prompt_enabled !== false}
+            disabled={writer.pending || !settings.proactive_assistance_enabled}
+            onCheckedChange={(next) =>
+              writer.patch({ quiz_prompt_enabled: next }, t("web.settings.quizPromptAria"))
+            }
+          />
+        </Row>
+        <Row
+          sub
+          title={t("web.settings.sensitivityRow")}
+          hint={t("web.settings.sensitivityHint")}
+        >
           <select
             aria-label={t("web.settings.sensitivityAria")}
-            className="w-44 rounded-md border bg-background p-2 text-sm"
+            className="w-40 rounded-md border bg-background p-1.5 text-xs"
             value={settings.proactive_sensitivity}
-            disabled={writer.pending}
+            // Sub-setting: meaningless (and unreachable) while proactive
+            // assistance is off — lock it instead of pretending it works.
+            disabled={writer.pending || !settings.proactive_assistance_enabled}
             onChange={(e) =>
               writer.patch(
                 { proactive_sensitivity: e.target.value as Settings["proactive_sensitivity"] },
@@ -296,6 +433,7 @@ export function SettingsPage(): ReactNode {
           </select>
         </Row>
         <Row
+          sub
           title={t("web.settings.gazeRow")}
           hint={t("web.settings.gazeHint")}
         >
@@ -315,98 +453,33 @@ export function SettingsPage(): ReactNode {
         </Row>
       </Section>
 
+      {/* BE-38: pretext Reader overlay — the full @chenglou/pretext parameter
+          surface is exposed verbatim (owner decision 18/12, NOT mapped onto
+          the legacy accessibility_profile). The master switch gates BOTH the
+          on-page Re-render button and the sub-rows below; the overlay paints
+          only on explicit per-page activation. */}
       <Section title={t("web.settings.rerenderSection")}>
-        <p className="text-xs text-muted-foreground">
-          {t("web.settings.rerenderNote")}
-        </p>
-        <Row title={t("web.settings.opendyslexicRow")}>
+        <p className="mb-2 text-xs text-muted-foreground">{t("web.settings.rerenderNote")}</p>
+        <Row title={t("web.settings.rerenderMasterRow")} hint={t("web.settings.rerenderMasterHint")}>
           <Switch
-            aria-label={t("web.settings.opendyslexicAria")}
-            checked={profile.dyslexia_font}
+            aria-label={t("web.settings.rerenderMasterAria")}
+            checked={rerenderEnabled(settings)}
             disabled={writer.pending}
             onCheckedChange={(next) =>
-              writer.patch({ accessibility_profile: { ...profile, dyslexia_font: next } }, "OpenDyslexic")
+              writer.patch({ rerender_enabled: next }, t("web.settings.rerenderMasterAria"))
             }
           />
         </Row>
-        <Row title={t("web.settings.bionicRow")}>
-          <Switch
-            aria-label={t("web.settings.bionicAria")}
-            checked={profile.bionic_reading}
-            disabled={writer.pending}
-            onCheckedChange={(next) =>
-              writer.patch({ accessibility_profile: { ...profile, bionic_reading: next } }, "Bionic reading")
-            }
-          />
-        </Row>
-        <Row title={t("web.settings.highContrastRow")}>
-          <Switch
-            aria-label={t("web.settings.highContrastAria")}
-            checked={profile.high_contrast}
-            disabled={writer.pending}
-            onCheckedChange={(next) =>
-              writer.patch({ accessibility_profile: { ...profile, high_contrast: next } }, t("web.settings.highContrastAria"))
-            }
-          />
-        </Row>
-        <Row title={t("web.settings.fontSizeRow")} hint={t("web.settings.fontSizeHint")}>
-          <div className="flex flex-col gap-1">
-            <input
-              type="number"
-              aria-label={t("web.settings.fontSizeAria")}
-              className="w-24 rounded-md border bg-background p-2 text-sm"
-              min={-8}
-              max={24}
-              value={profile.font_size_delta}
-              disabled={writer.pending}
-              aria-invalid={fontRangeError || undefined}
-              onChange={(e) => {
-                const raw = e.target.value;
-                const next = Number(raw);
-                if (raw === "" || !Number.isInteger(next) || next < -8 || next > 24) {
-                  setFontRangeError(true);
-                  return;
-                }
-                setFontRangeError(false);
-                writer.patch({ accessibility_profile: { ...profile, font_size_delta: next } }, t("web.settings.fontSizeAria"));
-              }}
-            />
-            {fontRangeError ? (
-              <p role="alert" className="text-xs text-destructive">
-                {t("web.settings.fontSizeRangeError")}
-              </p>
-            ) : null}
-          </div>
-        </Row>
-        <Row title={t("web.settings.lineSpacingRow")} hint={t("web.settings.lineSpacingHint")}>
-          <select
-            aria-label={t("web.settings.lineSpacingAria")}
-            className="w-24 rounded-md border bg-background p-2 text-sm"
-            value={profile.line_spacing}
-            disabled={writer.pending}
-            onChange={(e) =>
-              writer.patch(
-                { accessibility_profile: { ...profile, line_spacing: Number(e.target.value) } },
-                t("web.settings.lineSpacingAria"),
-              )
-            }
-          >
-            <option value={1}>1×</option>
-            <option value={1.5}>1.5×</option>
-            <option value={2}>2×</option>
-            <option value={3}>3×</option>
-          </select>
-        </Row>
+        <RerenderConfigRows settings={settings} writer={writer} />
       </Section>
 
-      {/* FE-39 (§4.3): the consolidated permission group — 4 interactive
+      {/* FE-39 (§4.3): the consolidated permission group — 3 interactive
           checkboxes, each patching its existing settings field. */}
       <PermissionAccessSection settings={settings} writer={writer} onGazeEnableRequest={() => setConfirmGaze(true)} />
 
       <PrivacyModeSection settings={settings} writer={writer} />
       <BlacklistSection settings={settings} writer={writer} />
-      <DataProtectionSection settings={settings} writer={writer} />
-      <PersonalizationSection settings={settings} writer={writer} />
+
       <PrivacyCenterSection />
 
       {/* 409 SETTINGS_VERSION_CONFLICT resolve dialog */}

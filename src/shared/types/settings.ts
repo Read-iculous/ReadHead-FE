@@ -57,6 +57,33 @@ export type ProactiveSensitivity = "low" | "medium" | "high";
 export type Persona = "general" | "student" | "researcher" | "accessibility" | "language_learner";
 /** FE-34 chat-surface presentation (Spec v2 §3.6, live since BE-36). */
 export type PresentationMode = "bubble" | "side_panel";
+/** BE-38: @chenglou/pretext Reader-overlay font family options. */
+export type RerenderFontFamily = "OpenDyslexic" | "system_sans" | "system_serif";
+/** BE-38: pretext `wordBreak` option. */
+export type RerenderWordBreak = "normal" | "keep-all";
+
+/**
+ * BE-38: the full @chenglou/pretext parameter surface for the Reader overlay,
+ * exposed verbatim (owner decision 18/12 — NOT mapped onto the legacy
+ * `accessibility_profile`). The overlay paints only after the user presses
+ * the on-page Re-render button (`rerender_enabled` gates button + sub-rows).
+ * Optional so records from BE versions before BE-38 hydrate cleanly.
+ */
+export interface RerenderConfig {
+  font_family: RerenderFontFamily;
+  /** px, 12..28. */
+  font_size: number;
+  /** CSS px, -0.5..4. */
+  letter_spacing: number;
+  /** Multiplier — design-system presets 1.5/1.75/2.0. */
+  line_height: number;
+  bionic: boolean;
+  /** Bold prefix ratio, 0.1..0.6. */
+  bionic_ratio: number;
+  /** Pretext `maxWidth` in px, 320..800. */
+  column_width: number;
+  word_break: RerenderWordBreak;
+}
 
 export interface Settings {
   id: UUID;
@@ -77,7 +104,6 @@ export interface Settings {
   proactive_sensitivity: ProactiveSensitivity;
   data_protection_mode: boolean;
   privacy_mode_enabled: boolean;
-  personalization_consent: boolean;
   /** BE-35, default "general". */
   persona: Persona;
   /** BE-35, default true. */
@@ -87,6 +113,16 @@ export interface Settings {
    * Web Portal toggle ships with the 5c settings restructure, FE-38).
    */
   auto_quiz_enabled: boolean;
+  /**
+   * Per-feature opt-out for the FE-13 bottom-of-article quiz completion
+   * prompt ("Bạn đã đọc gần hết bài — kiểm tra mức độ hiểu bài?"). Default
+   * TRUE (keep the prompt). Optional so records from BE versions before the
+   * field landed hydrate cleanly — readers MUST treat undefined as enabled
+   * (`!== false`, matching the fail-open pattern). A sub-setting of
+   * `proactive_assistance_enabled` in the Settings UI only; the BE field is
+   * independent by design.
+   */
+  quiz_prompt_enabled?: boolean;
   /** BE-35, default false — gaze-adaptive placeholder (client not implemented). */
   gaze_assist_enabled: boolean;
   /** Max 100 hostname/patterns, ≤255 chars each, no URLs, no `/` or `:`. */
@@ -98,6 +134,10 @@ export interface Settings {
    * MUST go through `resolvePresentationMode` for the default.
    */
   presentation_mode?: PresentationMode;
+  /** BE-38, default false — gates the on-page Re-render button + sub-rows. */
+  rerender_enabled?: boolean;
+  /** BE-38 pretext parameter surface; readers must default pre-BE-38 records. */
+  rerender_config?: RerenderConfig;
   /** Optimistic-concurrency version; stale → 409 SETTINGS_VERSION_CONFLICT. */
   version: number;
   updated_at: ISODateTime;

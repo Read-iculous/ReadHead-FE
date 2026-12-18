@@ -8,6 +8,7 @@
  */
 import { useMemo, useState, createContext, useContext, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useSearchParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { EmptyState } from "@/shared/components/feedback/empty-state";
 import { DOC_ARTICLES, DOCS_VERSION } from "@/web/docs/articles";
@@ -50,7 +51,14 @@ export function DocsLayout(): ReactNode {
     <DocsLangContext.Provider value={{ lang, setLang }}>
       <div className="mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 lg:flex-row lg:gap-8 lg:px-6">
         <aside className="lg:w-64 lg:shrink-0" aria-label="Điều hướng tài liệu">
-          <Link to="/docs" className="text-lg font-semibold text-foreground">
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft size={14} aria-hidden />
+            Dashboard
+          </Link>
+          <Link to="/docs" className="mt-3 block text-lg font-semibold text-foreground">
             ReadHead Docs
           </Link>
           <div className="mt-2 flex gap-1" role="group" aria-label="Ngôn ngữ tài liệu">

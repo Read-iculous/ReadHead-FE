@@ -106,11 +106,51 @@ export const MIN_QUIZ_WORDS = 300;
 /** BE-enforced minimum `page_text` for quiz generation (20 whitespace words). */
 export const MIN_QUIZ_SOURCE_WORDS = 20;
 
-/** FE-36 auto-gen trigger: "bài dài" shares the FE-13 long-article gate. */
-export const AUTO_QUIZ_MIN_WORDS = MIN_QUIZ_WORDS;
+/**
+ * FE-36 auto-gen trigger band (owner decision 18/12, revised): fire EARLY —
+ * once the reader has covered the first 200-300 words of the article (not
+ * at the 92% bottom, which is the separate FE-13 completion prompt).
+ * AUTO_QUIZ_MAX_TRIGGER_WORDS adds a small catch margin because evaluations
+ * are throttled (scroll can jump past the band between ticks).
+ */
+export const AUTO_QUIZ_MIN_WORDS = 200;
+export const AUTO_QUIZ_MAX_WORDS = 300;
+export const AUTO_QUIZ_MAX_TRIGGER_WORDS = 350;
 
-/** FE-36 auto-gen: minimum dwell seconds on the page before auto-generating. */
-export const AUTO_QUIZ_MIN_DWELL_SECONDS = 45;
+/**
+ * Reading-pace gate: a plausible reader covers 200-300 words in roughly
+ * 30s-1m30s (130-400 wpm). The trigger therefore requires a reading span
+ * of at least MAX(30s, words ÷ 400wpm) — a 3-second speed-scroll to the
+ * same depth can never qualify.
+ */
+export const AUTO_QUIZ_MIN_SPAN_SECONDS = 30;
+export const AUTO_QUIZ_MAX_WPM = 400;
+
+/** Reading span (seconds) required before a quiz may auto-generate. */
+export function requiredReadingSpanSeconds(wordsCovered: number): number {
+  const seconds = (wordsCovered / AUTO_QUIZ_MAX_WPM) * 60;
+  return Math.max(AUTO_QUIZ_MIN_SPAN_SECONDS, seconds);
+}
+
+/**
+ * Word budget of the generated quiz: exactly the portion the reader has
+ * covered, clamped to the 200-300 band (BE needs ≥ 20 words).
+ */
+export function quizWordBudget(wordsCovered: number): number {
+  return Math.min(AUTO_QUIZ_MAX_WORDS, Math.max(AUTO_QUIZ_MIN_WORDS, Math.floor(wordsCovered)));
+}
+
+/**
+ * Slice the MOST RECENTLY READ words — the window of `budget` words ending
+ * at the current covered position (owner refinement 18/12: quiz hỏi về
+ * 200-300 từ gần nhất, không phải 200-300 từ đầu bài).
+ */
+export function sliceRecentWords(text: string, wordsCovered: number, budget: number): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const end = Math.min(words.length, Math.max(0, Math.floor(wordsCovered)));
+  const start = Math.max(0, end - budget);
+  return words.slice(start, end).join(" ");
+}
 
 /** Pure word counter (whitespace tokens) for the eligibility gate. */
 export function countWords(text: string): number {
