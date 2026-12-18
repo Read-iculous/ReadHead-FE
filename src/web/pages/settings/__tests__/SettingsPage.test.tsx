@@ -131,6 +131,38 @@ describe("SettingsPage (FE-38 §4.3)", () => {
     expect(enabled.disabled).toBe(false);
   });
 
+  it("quiz prompt là hàng PHỤ: khóa khi Gợi ý chủ động tắt, PATCH đúng field", async () => {
+    // Proactive OFF → toggle con bị disabled.
+    service.fetchMySettings.mockResolvedValue(
+      settingsRecord({ proactive_assistance_enabled: false }),
+    );
+    renderPage();
+    const locked = (await screen.findByLabelText(
+      "Gợi ý kiểm tra hiểu bài cuối bài",
+    )) as HTMLButtonElement;
+    expect(locked.disabled).toBe(true);
+    cleanup();
+
+    // Proactive ON + field undefined (pre-BE record) → ON (fail-open).
+    service.fetchMySettings.mockResolvedValue(settingsRecord());
+    service.patchMySettings.mockResolvedValue(
+      settingsRecord({ quiz_prompt_enabled: false, version: 8 }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByLabelText(
+      "Gợi ý kiểm tra hiểu bài cuối bài",
+    ) as HTMLButtonElement;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(service.patchMySettings).toHaveBeenCalledWith(
+        expect.objectContaining({ quiz_prompt_enabled: false, version: 7 }),
+      ),
+    );
+  });
+
   it("GDPR export button downloads in-place (no navigation — moved from the dashboard)", async () => {
     service.downloadGdprExport.mockResolvedValue(undefined);
     const user = userEvent.setup();

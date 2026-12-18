@@ -389,6 +389,23 @@ export function SettingsPage(): ReactNode {
             }
           />
         </Row>
+        {/* FE-13 sub-toggle: opt-out for the bottom-of-article quiz
+            completion prompt. Sub-setting of the proactive master —
+            meaningless (and unreachable) while it is off, like sensitivity. */}
+        <Row
+          sub
+          title={t("web.settings.quizPromptRow")}
+          hint={t("web.settings.quizPromptHint")}
+        >
+          <Switch
+            aria-label={t("web.settings.quizPromptAria")}
+            checked={settings.quiz_prompt_enabled !== false}
+            disabled={writer.pending || !settings.proactive_assistance_enabled}
+            onCheckedChange={(next) =>
+              writer.patch({ quiz_prompt_enabled: next }, t("web.settings.quizPromptAria"))
+            }
+          />
+        </Row>
         <Row
           sub
           title={t("web.settings.sensitivityRow")}

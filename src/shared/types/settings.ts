@@ -113,6 +113,16 @@ export interface Settings {
    * Web Portal toggle ships with the 5c settings restructure, FE-38).
    */
   auto_quiz_enabled: boolean;
+  /**
+   * Per-feature opt-out for the FE-13 bottom-of-article quiz completion
+   * prompt ("Bạn đã đọc gần hết bài — kiểm tra mức độ hiểu bài?"). Default
+   * TRUE (keep the prompt). Optional so records from BE versions before the
+   * field landed hydrate cleanly — readers MUST treat undefined as enabled
+   * (`!== false`, matching the fail-open pattern). A sub-setting of
+   * `proactive_assistance_enabled` in the Settings UI only; the BE field is
+   * independent by design.
+   */
+  quiz_prompt_enabled?: boolean;
   /** BE-35, default false — gaze-adaptive placeholder (client not implemented). */
   gaze_assist_enabled: boolean;
   /** Max 100 hostname/patterns, ≤255 chars each, no URLs, no `/` or `:`. */

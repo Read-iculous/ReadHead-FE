@@ -133,6 +133,43 @@ describe("one-shot per article", () => {
     controller!.evaluate();
     expect(chip().style.display).toBe("flex"); // fresh article → eligible again
   });
+
+  it("hide() vanishes the chip WITHOUT consuming the one-shot (gate toggle)", () => {
+    // "Trợ giúp chủ động" turned off mid-read → the chip must vanish at
+    // once, but re-enabling the gate lets it come back for this article.
+    let enabled = true;
+    controller = mountQuizCompletionPrompt({
+      host: host as unknown as ShadowRoot,
+      getUrl: () => url,
+      getWordCount: () => wordCount,
+      isEnabled: () => enabled,
+      onRequestQuiz: () => undefined,
+    });
+    setScroll(0.95);
+    controller!.evaluate();
+    expect(chip().style.display).toBe("flex");
+
+    enabled = false;
+    controller!.hide();
+    expect(chip().style.display).toBe("none");
+
+    enabled = true;
+    controller!.evaluate();
+    expect(chip().style.display).toBe("flex"); // gate re-open → visible again
+  });
+
+  it("isEnabled gate blocks the prompt before it ever shows", () => {
+    controller = mountQuizCompletionPrompt({
+      host: host as unknown as ShadowRoot,
+      getUrl: () => url,
+      getWordCount: () => wordCount,
+      isEnabled: () => false,
+      onRequestQuiz: () => undefined,
+    });
+    setScroll(0.95);
+    controller!.evaluate();
+    expect(chip().style.display).toBe("none");
+  });
 });
 
 describe("actions", () => {

@@ -44,6 +44,8 @@ const FIELD_LABELS: Record<string, string> = {
   data_protection_mode: "Chế độ bảo vệ dữ liệu",
   privacy_mode_enabled: "Chế độ riêng tư",
   persona: "Chân dung hỗ trợ",
+  auto_quiz_enabled: "Tự tạo quiz khi đọc",
+  quiz_prompt_enabled: "Gợi ý kiểm tra hiểu bài cuối bài",
   dwell_tracking_enabled: "Theo dõi thời gian đọc",
   gaze_assist_enabled: "Hỗ trợ ánh mắt",
   rerender_enabled: "Re-render trang",
