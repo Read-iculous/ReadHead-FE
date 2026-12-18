@@ -21,7 +21,11 @@
       "dismiss": "Dismiss",
       "quiz": "Quiz",
       "quizTooShort": "Need at least {{minWords}} words to create a quiz",
-      "summarizeSelection": "Summarize selection"
+      "summarizeSelection": "Summarize selection",
+      "highlightTitle": "Highlight this text",
+      "highlightButton": "Highlight",
+      "truncatedShort": "Trimmed to 10 KB",
+      "wholeArticle": "{{label}} (whole article)"
     },
     "toast": {
       "streamingLabel": "Answering…",
@@ -43,7 +47,9 @@
       "keyInvalid": "Invalid API key — check it in Settings.",
       "quota": "The API key's quota has been exceeded.",
       "tabMismatch": "This conversation belongs to another page — try again on this page.",
-      "rateLimited": "You are sending too fast — wait a moment, then try again."
+      "rateLimited": "You are sending too fast — wait a moment, then try again.",
+      "helpful": "Helpful",
+      "notHelpful": "Not helpful"
     },
     "updateBanner": {
       "text": "ReadHead was updated — reload this page.",
@@ -58,7 +64,29 @@
       "notePlaceholder": "Add a note to this highlight…",
       "save": "Save",
       "delete": "Delete highlight",
-      "limitReached": "Highlight limit reached (200 per page)"
+      "limitReached": "Highlight limit reached (200 per page)",
+      "color": {
+        "yellow": "Yellow",
+        "green": "Green",
+        "blue": "Blue",
+        "pink": "Pink"
+      },
+      "popoverLabel": "Highlight note — {{color}}",
+      "orphaned": "This highlight is no longer on the page (the content changed) — you can still edit or delete it.",
+      "privacyNote": "Privacy Mode — the highlight is still saved",
+      "colorGroup": "Highlight color",
+      "colorOption": "Color {{color}}",
+      "personalNote": "Personal note",
+      "notePlaceholderShort": "Add a note…",
+      "remaining": "{{remaining}}/{{max}} highlights left on this page",
+      "deleteShort": "Delete",
+      "offlineCreate": "Can't create a highlight while offline.",
+      "limitPerPage": "Reached the limit of {{max}} highlights per page.",
+      "saveFailed": "Couldn't save the highlight.",
+      "savedOffline": "Saved — will sync when you're back online.",
+      "deletedElsewhere": "This highlight was deleted on another device.",
+      "updateFailed": "Couldn't save the highlight changes.",
+      "deleteFailed": "Couldn't delete the highlight on the server."
     },
     "onboarding": {
       "brand": "READHEAD",
@@ -136,6 +164,27 @@
         "reviewScore": "Result: {{score}}/{{total}} correct",
         "reviewItem": "Question {{index}}"
       }
+    },
+    "hint": {
+      "dismiss": "Hide hint",
+      "simplify": "Simplify this paragraph",
+      "insightHigh": "This paragraph is highly difficult — you can check your understanding.",
+      "insightMedium": "This paragraph is moderately difficult — you can check your understanding.",
+      "hide": "Hide"
+    },
+    "quizPrompt": {
+      "label": "You've nearly finished the article — check your understanding?",
+      "action": "Check",
+      "dismiss": "Hide quiz suggestion"
+    },
+    "extract": {
+      "protected": "This page protects its content. Select a specific passage to ask the AI."
+    },
+    "handoff": {
+      "missing": "Connection data not found. Go back to the Web Portal and try again.",
+      "connected": "ReadHead extension connected. This tab will close automatically…",
+      "failed": "Couldn't verify your sign-in. Go back to the Web Portal, sign in again and try once more.",
+      "connecting": "Connecting to ReadHead…"
     }
   },
   "sidepanel": {

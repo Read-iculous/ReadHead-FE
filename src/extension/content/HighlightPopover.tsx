@@ -31,13 +31,9 @@ import {
   type HighlightItem,
 } from "@/shared/types/highlights";
 import { HIGHLIGHT_MARK_STYLES } from "./HighlightManager";
+import { translate } from "@/shared/i18n";
 
-const COLOR_LABEL: Record<HighlightColor, string> = {
-  yellow: "Vàng",
-  green: "Xanh lá",
-  blue: "Xanh dương",
-  pink: "Hồng",
-};
+const colorLabel = (color: HighlightColor): string => translate(`extension.highlight.color.${color}`);
 
 const REMAINING_WARN_THRESHOLD = 20;
 /** Debounce window for the note auto-save while typing (spec F06-C2 "áp dụng ngay"). */
@@ -200,7 +196,7 @@ export function HighlightPopover({
   return (
     <div
       role="dialog"
-      aria-label={`Ghi chú highlight — màu ${COLOR_LABEL[item.color]}`}
+      aria-label={translate("extension.highlight.popoverLabel", { color: colorLabel(item.color) })}
       data-rh-highlight-popover=""
       style={{
         ...style,
@@ -223,7 +219,7 @@ export function HighlightPopover({
     >
       {missing && (
         <p style={{ margin: 0, color: "var(--rh-status-warning)" }}>
-          Highlight không còn trên trang này (nội dung đã thay đổi) — vẫn chỉnh sửa/xóa được.
+          {translate("extension.highlight.orphaned")}
         </p>
       )}
 
@@ -240,16 +236,16 @@ export function HighlightPopover({
             color: "hsl(var(--rh-secondary-foreground))",
           }}
         >
-          Privacy Mode — vẫn lưu highlight
+          {translate("extension.highlight.privacyNote")}
         </span>
       )}
 
-      <div role="group" aria-label="Màu highlight" style={{ display: "flex", gap: "6px" }}>
+      <div role="group" aria-label={translate("extension.highlight.colorGroup")} style={{ display: "flex", gap: "6px" }}>
         {HIGHLIGHT_COLORS.map((color) => (
           <button
             key={color}
             type="button"
-            aria-label={`Màu ${COLOR_LABEL[color]}`}
+            aria-label={translate("extension.highlight.colorOption", { color: colorLabel(color) })}
             aria-pressed={item.color === color}
             onClick={() => onColorChange(color)}
             style={{
@@ -269,8 +265,8 @@ export function HighlightPopover({
       </div>
 
       <textarea
-        aria-label="Ghi chú cá nhân"
-        placeholder="Thêm ghi chú…"
+        aria-label={translate("extension.highlight.personalNote")}
+        placeholder={translate("extension.highlight.notePlaceholderShort")}
         value={note}
         maxLength={10_000}
         onChange={(event) => handleNoteChange(event.target.value)}
@@ -294,7 +290,7 @@ export function HighlightPopover({
           {remaining === null
             ? ""
             : remaining <= REMAINING_WARN_THRESHOLD
-              ? `Còn ${remaining}/${MAX_HIGHLIGHTS_PER_PAGE} highlight cho trang này`
+              ? translate("extension.highlight.remaining", { remaining, max: MAX_HIGHLIGHTS_PER_PAGE })
               : ""}
         </span>
         <button
@@ -314,7 +310,7 @@ export function HighlightPopover({
             cursor: "pointer",
           }}
         >
-          <Trash2 size={12} aria-hidden /> Xóa
+          <Trash2 size={12} aria-hidden /> {translate("extension.highlight.deleteShort")}
         </button>
       </div>
     </div>

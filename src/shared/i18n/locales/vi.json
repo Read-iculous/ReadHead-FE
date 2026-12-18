@@ -21,7 +21,11 @@
       "dismiss": "Bỏ qua",
       "quiz": "Quiz",
       "quizTooShort": "Cần tối thiểu {{minWords}} từ để tạo quiz",
-      "summarizeSelection": "Tóm tắt đoạn chọn"
+      "summarizeSelection": "Tóm tắt đoạn chọn",
+      "highlightTitle": "Đánh dấu (Highlight)",
+      "highlightButton": "Highlight",
+      "truncatedShort": "Đã cắt còn 10 KB",
+      "wholeArticle": "{{label}} toàn bài"
     },
     "toast": {
       "streamingLabel": "Đang trả lời…",
@@ -43,7 +47,9 @@
       "keyInvalid": "API key không hợp lệ — kiểm tra lại trong Cài đặt.",
       "quota": "Đã vượt hạn mức của API key.",
       "tabMismatch": "Hội thoại này thuộc về một trang khác — hãy thử lại trên trang này.",
-      "rateLimited": "Bạn đang gửi quá nhanh — hãy đợi một lát rồi thử lại."
+      "rateLimited": "Bạn đang gửi quá nhanh — hãy đợi một lát rồi thử lại.",
+      "helpful": "Hữu ích",
+      "notHelpful": "Chưa hữu ích"
     },
     "updateBanner": {
       "text": "ReadHead đã được cập nhật — hãy tải lại trang này.",
@@ -58,7 +64,29 @@
       "notePlaceholder": "Thêm ghi chú cho đánh dấu…",
       "save": "Lưu",
       "delete": "Xóa đánh dấu",
-      "limitReached": "Đã đạt giới hạn đánh dấu (200 mỗi trang)"
+      "limitReached": "Đã đạt giới hạn đánh dấu (200 mỗi trang)",
+      "color": {
+        "yellow": "Vàng",
+        "green": "Xanh lá",
+        "blue": "Xanh dương",
+        "pink": "Hồng"
+      },
+      "popoverLabel": "Ghi chú highlight — màu {{color}}",
+      "orphaned": "Highlight không còn trên trang này (nội dung đã thay đổi) — vẫn chỉnh sửa/xóa được.",
+      "privacyNote": "Privacy Mode — vẫn lưu highlight",
+      "colorGroup": "Màu highlight",
+      "colorOption": "Màu {{color}}",
+      "personalNote": "Ghi chú cá nhân",
+      "notePlaceholderShort": "Thêm ghi chú…",
+      "remaining": "Còn {{remaining}}/{{max}} highlight cho trang này",
+      "deleteShort": "Xóa",
+      "offlineCreate": "Chưa thể tạo highlight khi ngoại tuyến.",
+      "limitPerPage": "Đã đạt giới hạn {{max}} highlight mỗi trang.",
+      "saveFailed": "Không thể lưu highlight.",
+      "savedOffline": "Đã lưu — sẽ đồng bộ khi có mạng.",
+      "deletedElsewhere": "Highlight đã bị xóa trên thiết bị khác.",
+      "updateFailed": "Không thể lưu thay đổi highlight.",
+      "deleteFailed": "Không thể xóa highlight trên máy chủ."
     },
     "onboarding": {
       "brand": "READHEAD",
@@ -136,6 +164,27 @@
         "reviewScore": "Kết quả: {{score}}/{{total}} đúng",
         "reviewItem": "Câu {{index}}"
       }
+    },
+    "hint": {
+      "dismiss": "Ẩn gợi ý",
+      "simplify": "Đơn giản hóa đoạn này",
+      "insightHigh": "Đoạn này nằm ở mức độ khó cao — bạn có thể kiểm tra mức hiểu bài.",
+      "insightMedium": "Đoạn này nằm ở mức độ khó trung bình — bạn có thể kiểm tra mức hiểu bài.",
+      "hide": "Ẩn"
+    },
+    "quizPrompt": {
+      "label": "Bạn đã đọc gần hết bài — kiểm tra mức độ hiểu bài?",
+      "action": "Kiểm tra",
+      "dismiss": "Ẩn gợi ý kiểm tra"
+    },
+    "extract": {
+      "protected": "Trang này được bảo vệ nội dung. Hãy bôi đen đoạn văn cụ thể để hỏi AI."
+    },
+    "handoff": {
+      "missing": "Không tìm thấy dữ liệu kết nối. Hãy quay lại Web Portal và thử lại.",
+      "connected": "Đã kết nối ReadHead extension. Tab này sẽ tự đóng…",
+      "failed": "Không thể xác thực phiên đăng nhập. Hãy quay lại Web Portal, đăng nhập lại và thử lần nữa.",
+      "connecting": "Đang kết nối với ReadHead…"
     }
   },
   "sidepanel": {

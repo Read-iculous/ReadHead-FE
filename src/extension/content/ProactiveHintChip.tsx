@@ -20,6 +20,7 @@
 import { StrictMode, useCallback, useEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Lightbulb, X } from "lucide-react";
+import { translate } from "@/shared/i18n";
 
 export interface ProactiveHintData {
   /** The backend's 1-sentence plain-language cue. */
@@ -96,7 +97,7 @@ export function ProactiveHintChip({
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Ẩn gợi ý"
+          aria-label={translate("extension.hint.dismiss")}
           style={closeButtonStyle}
         >
           <X size={14} aria-hidden />
@@ -121,7 +122,7 @@ export function ProactiveHintChip({
           cursor: "pointer",
         }}
       >
-        Đơn giản hóa đoạn này
+        {translate("extension.hint.simplify")}
       </button>
 
       {data.insight && (
@@ -139,11 +140,12 @@ export function ProactiveHintChip({
           }}
         >
           <span style={{ flex: 1 }}>
-            Đoạn này nằm ở mức độ khó {data.insight.domain_difficulty === "high" ? "cao" : "trung bình"} —
-            bạn có thể kiểm tra mức hiểu bài.
+            {data.insight.domain_difficulty === "high"
+              ? translate("extension.hint.insightHigh")
+              : translate("extension.hint.insightMedium")}
           </span>
           <button type="button" onClick={onDismissInsight} style={insightDismissStyle}>
-            Ẩn
+            {translate("extension.hint.hide")}
           </button>
         </div>
       )}

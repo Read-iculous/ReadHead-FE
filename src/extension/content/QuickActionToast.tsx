@@ -205,7 +205,7 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
                 type="button"
                 data-rh-quick-toast-thumb-up=""
                 aria-label="Helpful"
-                title="Hữu ích"
+                title={translate("extension.toast.helpful")}
                 onClick={() => submitRating("helpful")}
                 style={{
                   display: "inline-flex",
@@ -223,7 +223,7 @@ function Toast({ state, onClose, onViewInConversation }: ToastProps) {
                 type="button"
                 data-rh-quick-toast-thumb-down=""
                 aria-label="Unhelpful"
-                title="Chưa hữu ích"
+                title={translate("extension.toast.notHelpful")}
                 onClick={() => submitRating("unhelpful")}
                 style={{
                   display: "inline-flex",

@@ -152,7 +152,7 @@ export function FloatingMenu({ selection, onAction, onHighlight, onDismiss }: Fl
           }}
         >
           <Icon size={14} aria-hidden />
-          <span>{label}</span>
+          <span>{translate(`extension.bubble.${action}`, { defaultValue: label })}</span>
         </button>
       ))}
       {(() => {
@@ -196,8 +196,8 @@ export function FloatingMenu({ selection, onAction, onHighlight, onDismiss }: Fl
       <button
         type="button"
         onClick={() => onHighlight(selection.text)}
-        title="Đánh dấu (Highlight)"
-        aria-label="Highlight"
+        title={translate("extension.bubble.highlightTitle")}
+        aria-label={translate("extension.bubble.highlightButton")}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -213,7 +213,7 @@ export function FloatingMenu({ selection, onAction, onHighlight, onDismiss }: Fl
         }}
       >
         <BookOpen size={14} aria-hidden />
-        <span>Highlight</span>
+        <span>{translate("extension.bubble.highlightButton")}</span>
       </button>
       {selection.truncated && (
         <span
@@ -226,7 +226,7 @@ export function FloatingMenu({ selection, onAction, onHighlight, onDismiss }: Fl
             fontSize: "10px",
           }}
         >
-          Đã cắt còn 10 KB
+          {translate("extension.bubble.truncatedShort")}
         </span>
       )}
     </div>

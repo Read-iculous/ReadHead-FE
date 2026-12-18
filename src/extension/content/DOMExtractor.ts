@@ -16,6 +16,7 @@
  */
 import { Readability, isProbablyReaderable } from "@mozilla/readability";
 import { limitUtf8Bytes, utf8ByteLength } from "@/shared/utils/utf8";
+import { translate } from "@/shared/i18n";
 
 export const PAGE_CONTENT_BYTE_CAP = 102_400;
 export const PROTECTED_THRESHOLD_CHARS = 150;
@@ -36,8 +37,7 @@ export type ExtractionOutcome =
   | { ok: true; article: ExtractedArticle }
   | { ok: false; reason: "protected"; message: string };
 
-const PROTECTED_MESSAGE =
-  "Trang này được bảo vệ nội dung. Hãy bôi đen đoạn văn cụ thể để hỏi AI.";
+const protectedMessage = (): string => translate("extension.extract.protected");
 
 function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -89,7 +89,7 @@ function articleFrom(
 ): ExtractionOutcome {
   const textContent = normalizeWhitespace(text);
   if (textContent.length < PROTECTED_THRESHOLD_CHARS) {
-    return { ok: false, reason: "protected", message: PROTECTED_MESSAGE };
+    return { ok: false, reason: "protected", message: protectedMessage() };
   }
   const truncated = utf8ByteLength(textContent) > PAGE_CONTENT_BYTE_CAP;
   const capped = truncated ? limitUtf8Bytes(textContent, PAGE_CONTENT_BYTE_CAP) : textContent;
@@ -135,5 +135,5 @@ export function extractArticle(sourceDoc: Document, url?: string): ExtractionOut
   }
 
   // Fallback 2: protected / paywalled — explicit guidance, never a crash.
-  return { ok: false, reason: "protected", message: PROTECTED_MESSAGE };
+  return { ok: false, reason: "protected", message: protectedMessage() };
 }

@@ -16,6 +16,7 @@
  *    never triggers a prompt.
  */
 import { MIN_QUIZ_WORDS } from "@/shared/types/quiz";
+import { translate } from "@/shared/i18n";
 
 export interface QuizCompletionPromptController {
   /** Re-evaluate eligibility + visibility (call on scroll/load). */
@@ -71,11 +72,11 @@ export function mountQuizCompletionPrompt(
   chip.setAttribute("role", "status");
 
   const label = document.createElement("span");
-  label.textContent = "Bạn đã đọc gần hết bài — kiểm tra mức độ hiểu bài?";
+  label.textContent = translate("extension.quizPrompt.label");
 
   const action = document.createElement("button");
   action.type = "button";
-  action.textContent = "Kiểm tra";
+  action.textContent = translate("extension.quizPrompt.action");
   action.setAttribute("data-rh-quiz-prompt-action", "");
   action.style.cssText = [
     "flex-shrink:0",
@@ -92,7 +93,7 @@ export function mountQuizCompletionPrompt(
   const dismiss = document.createElement("button");
   dismiss.type = "button";
   dismiss.textContent = "×";
-  dismiss.setAttribute("aria-label", "Ẩn gợi ý kiểm tra");
+  dismiss.setAttribute("aria-label", translate("extension.quizPrompt.dismiss"));
   dismiss.setAttribute("data-rh-quiz-prompt-dismiss", "");
   dismiss.style.cssText = [
     "flex-shrink:0",
