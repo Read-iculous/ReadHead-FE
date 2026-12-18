@@ -11,6 +11,10 @@ import type {
   AdminUserStatus,
   AdminUsersPage,
   TelemetryTimeframe,
+  SystemFeedbackCategory,
+  SystemFeedbackItem,
+  SystemFeedbackPage,
+  SystemFeedbackStatus,
 } from "@/web/types/admin";
 
 function bearer(): { bearer: string } {
@@ -84,5 +88,38 @@ export async function fetchAdminFeedback(
       rating: filters.rating || undefined,
       report_reason: filters.reason || undefined,
     },
+  });
+}
+
+/**
+ * F-FDBK � `GET /admin/system-feedback`: the free-form portal feedback
+ * stream (bug reports / suggestions), enriched with submitter emails by
+ * the BE; filterable by triage status and category.
+ */
+export async function fetchAdminSystemFeedback(
+  page = 1,
+  filters: { status?: SystemFeedbackStatus | ""; category?: SystemFeedbackCategory | "" } = {},
+): Promise<SystemFeedbackPage> {
+  return api<SystemFeedbackPage>("/admin/system-feedback", {
+    ...bearer(),
+    query: {
+      page,
+      page_size: 50,
+      status: filters.status || undefined,
+      category: filters.category || undefined,
+    },
+  });
+}
+
+/** F-FDBK � `PATCH /admin/system-feedback/{id}`: move one submission through
+ * the open ? read ? resolved triage lifecycle; returns the updated row. */
+export async function patchAdminSystemFeedbackStatus(
+  id: string,
+  status: SystemFeedbackStatus,
+): Promise<SystemFeedbackItem> {
+  return api<SystemFeedbackItem>(`/admin/system-feedback/${id}`, {
+    method: "PATCH",
+    ...bearer(),
+    json: { status },
   });
 }

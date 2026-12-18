@@ -144,7 +144,11 @@ export function OverviewPage(): ReactNode {
       const next = typeof value === "function" ? value(prev[usagePeriod]) : value;
       return { ...prev, [usagePeriod]: next };
     });
-  const usageIsHourly = usagePeriod === "day" && anchor === todayIso();
+  const usageIsHourly = usagePeriod === "day";
+  /** Minutes EAST of UTC (JS `getTimezoneOffset` is the opposite sign) —
+   * the BE shifts the anchor day by this to bucket hours in the viewer's
+   * wall clock (F-MODEL-3). */
+  const tzOffsetMinutes = -new Date().getTimezoneOffset();
   const statsWindow = useMemo((): { from: string; to: string } => {
     if (usagePeriod === "day") return { from: anchor, to: anchor };
     if (usagePeriod === "week") return { from: anchor, to: addDaysIso(anchor, 6) };
@@ -163,10 +167,12 @@ export function OverviewPage(): ReactNode {
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     queryFn: () => {
-      // Today → BE `period=hour`: hourly rows for the rolling last 24 hours
-      // (no window — the BE derives it). A past day / week / month → daily
-      // rows over the explicit window (BE ceiling 366 days).
-      if (usageIsHourly) return fetchUsage("hour");
+      // F-MODEL-3 (diag 2026-12-19): "Ngày" is ALWAYS an hourly line for the
+      // PICKED day — the BE anchors the 24 hour buckets on `date` + the
+      // viewer's tz offset. The old rolling-24h window (a) silently dropped
+      // yesterday-evening rows after local midnight (all-zero chart every
+      // morning) and (b) degraded a picked PAST day to a single daily bar.
+      if (usageIsHourly) return fetchUsage("hour", undefined, undefined, anchor, tzOffsetMinutes);
       return fetchUsage(usagePeriod, statsWindow.from, statsWindow.to);
     },
   });
@@ -175,10 +181,10 @@ export function OverviewPage(): ReactNode {
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     queryFn: () => {
-      // Same shared window as the usage chart (F06-C1: /quiz/stats REQUIRES
-      // from & to for daily buckets; bucket=hour ignores them and returns
-      // the rolling last 24 hours server-side).
-      if (usageIsHourly) return fetchQuizStats(undefined, undefined, "hour");
+      // Same shared anchor as the usage chart (F06-C1: /quiz/stats REQUIRES
+      // from & to for daily buckets). F-MODEL-3: hour buckets anchor on the
+      // picked day + tz offset (never the rolling window).
+      if (usageIsHourly) return fetchQuizStats(undefined, undefined, "hour", anchor, tzOffsetMinutes);
       return fetchQuizStats(statsWindow.from, statsWindow.to);
     },
   });
@@ -240,18 +246,6 @@ export function OverviewPage(): ReactNode {
       return out;
     }
     const byDay = new Map(days.map((d) => [d.date.slice(0, 10), d]));
-    if (usagePeriod === "day") {
-      // A single PAST day — the BE's hourly bucket is a rolling 24 h window,
-      // so a picked historical day renders as one daily point.
-      const hit = byDay.get(anchor);
-      return [
-        {
-          date: anchor.slice(5),
-          attempts: hit?.attempts ?? 0,
-          avg_score: hit ? hit.avg_score * 100 : 0,
-        },
-      ];
-    }
     if (usagePeriod === "week") {
       const out: Array<{ date: string; attempts: number; avg_score: number }> = [];
       for (let i = 0; i < 7; i++) {

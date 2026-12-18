@@ -58,3 +58,44 @@ export type AdminFeedbackPage = {
   page_size: number;
   total_pages: number;
 };
+
+/* F-FDBK — system feedback (portal account page → admin triage). Distinct
+ * from AiFeedbackRecord: free-form suggestions/bug reports, not AI ratings. */
+
+export type SystemFeedbackStatus = "open" | "read" | "resolved";
+
+export const SYSTEM_FEEDBACK_STATUSES: readonly SystemFeedbackStatus[] = [
+  "open",
+  "read",
+  "resolved",
+];
+
+export type SystemFeedbackCategory = "bug" | "suggestion" | "question" | "other";
+
+export const SYSTEM_FEEDBACK_CATEGORIES: readonly SystemFeedbackCategory[] = [
+  "bug",
+  "suggestion",
+  "question",
+  "other",
+];
+
+export interface SystemFeedbackItem {
+  id: UUID;
+  user_id: UUID;
+  category: SystemFeedbackCategory;
+  message: string;
+  page_url: string | null;
+  status: SystemFeedbackStatus;
+  /** Admin list only — the owner's own list omits it (they know who they are). */
+  user_email?: string | null;
+  created_at: ISODateTime;
+  updated_at: ISODateTime;
+}
+
+export interface SystemFeedbackPage {
+  items: SystemFeedbackItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}

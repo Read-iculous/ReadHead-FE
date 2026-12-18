@@ -18,6 +18,11 @@ import type {
 } from "@/shared/types/settings";
 import type { Provider } from "@/shared/types/api";
 import type {
+  SystemFeedbackCategory,
+  SystemFeedbackItem,
+  SystemFeedbackPage,
+} from "@/web/types/admin";
+import type {
   ConversationMessage,
   ConversationSummary,
   Page,
@@ -125,14 +130,28 @@ export async function downloadGdprExport(): Promise<void> {
 
 /** F08-C1 + owner request 2026-12-16: `day`/`week`/`month` pass an explicit
  * window (day = per-day rows the FE groups; week = 7 days; month = 12
- * months, BE ceiling 366 days). `hour` takes no window — the BE returns
- * hourly rows for the rolling last 24 hours. */
+ * months, BE ceiling 366 days). `hour` takes an ANCHOR DAY + the user's tz
+ * offset (F-MODEL-3, diag 2026-12-19): the BE returns the 24 UTC hour
+ * buckets covering that LOCAL calendar day — the old rolling-24h window
+ * silently dropped yesterday-evening rows after local midnight, emptying
+ * the "Ngày" line chart every morning. */
 export async function fetchUsage(
   period: UsagePeriod,
   from?: string,
   to?: string,
+  hourDate?: string,
+  tzOffsetMinutes?: number,
 ): Promise<UsageResponse> {
-  return api<UsageResponse>("/users/me/usage", { ...bearer(), query: { period, from, to } });
+  return api<UsageResponse>("/users/me/usage", {
+    ...bearer(),
+    query: {
+      period,
+      from,
+      to,
+      date: hourDate,
+      tz_offset_minutes: tzOffsetMinutes,
+    },
+  });
 }
 
 export async function fetchReadingStats(from?: string, to?: string): Promise<ReadingStats> {
@@ -147,8 +166,19 @@ export async function fetchQuizStats(
   from?: string,
   to?: string,
   bucket: "day" | "hour" = "day",
+  hourDate?: string,
+  tzOffsetMinutes?: number,
 ): Promise<QuizStats> {
-  return api<QuizStats>("/quiz/stats", { ...bearer(), query: { from, to, bucket } });
+  return api<QuizStats>("/quiz/stats", {
+    ...bearer(),
+    query: {
+      from,
+      to,
+      bucket,
+      date: hourDate,
+      tz_offset_minutes: tzOffsetMinutes,
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -381,3 +411,32 @@ export async function patchMySettings(patch: SettingsPatch): Promise<Settings> {
   return saved;
 }
 
+
+/* F-FDBK � system feedback from the portal account page. Free-form
+ * suggestions / bug reports reviewed by admins (`/admin/system-feedback`);
+ * NOT the per-message AI rating channel (`/ai/feedback`). */
+
+export async function submitSystemFeedback(input: {
+  category: SystemFeedbackCategory;
+  message: string;
+  page_url?: string;
+}): Promise<SystemFeedbackItem> {
+  return api<SystemFeedbackItem>("/users/me/feedback", {
+    method: "POST",
+    ...bearer(),
+    json: {
+      category: input.category,
+      message: input.message,
+      page_url: input.page_url,
+    },
+  });
+}
+
+/** The owner's own submissions � shown with their triage status on the
+ * account page so the user can see an admin picked the report up. */
+export async function fetchMySystemFeedback(page = 1): Promise<SystemFeedbackPage> {
+  return api<SystemFeedbackPage>("/users/me/feedback", {
+    ...bearer(),
+    query: { page, page_size: 10 },
+  });
+}

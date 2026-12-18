@@ -22,6 +22,7 @@ import { useWebAuthStore } from "@/web/auth/useWebAuthStore";
 import { notifyExtensionLogout } from "@/web/auth/extensionHandoff";
 import { deleteAccount, patchMe, patchPassword, resendVerificationEmail } from "@/web/services/webPortalService";
 import { accountChangeMessage, toApiErrorView } from "@/web/lib/errorMessages";
+import { SystemFeedbackSection } from "@/web/pages/account/SystemFeedbackSection";
 
 function isPasswordAccount(user: { has_password?: boolean; linked_accounts: string[] } | null): boolean {
   // Dual-auth (BE-29): the profile carries an explicit has_password flag.
@@ -551,6 +552,8 @@ export function AccountSettingsPage(): ReactNode {
           </Button>
         </form>
       </section>
+
+      <SystemFeedbackSection />
 
       <section className="mt-6 rounded-lg border border-destructive/40 bg-card p-4" aria-label="Xóa tài khoản">
         <h2 className="text-sm font-semibold text-destructive">Vùng nguy hiểm</h2>
