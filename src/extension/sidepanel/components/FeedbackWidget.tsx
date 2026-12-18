@@ -31,6 +31,7 @@ import {
   type AIFeedbackRequest,
 } from "@/shared/types/feedback";
 import { FeedbackReportPopover } from "./FeedbackReportPopover";
+import { translate, useTranslation } from "@/shared/i18n";
 
 /** Trailing debounce window — rapid multi-clicks collapse into one call. */
 export const FEEDBACK_DEBOUNCE_MS = 600;
@@ -46,6 +47,7 @@ export function FeedbackWidget(props: {
   debounceMs?: number;
 }) {
   const { messageId, debounceMs = FEEDBACK_DEBOUNCE_MS } = props;
+  const { t } = useTranslation();
 
   const [rating, setRating] = useState<AIFeedbackRating | null>(null);
   const [reason, setReason] = useState<AIFeedbackReason | null>(null);
@@ -89,7 +91,7 @@ export function FeedbackWidget(props: {
     if (!navigator.onLine) {
       setNotice({
         kind: "offline",
-        text: "Đánh giá sẽ đồng bộ khi bạn trực tuyến lại — hãy bấm lại sau khi kết nối.",
+        text: translate("sidepanel.feedback.offline"),
       });
       return;
     }
@@ -114,13 +116,15 @@ export function FeedbackWidget(props: {
           setReason(null); // reset chips to the canonical list
           setNotice({
             kind: "validation",
-            text: `Dữ liệu không hợp lệ${error.field ? ` (${error.field})` : ""} — hãy chọn lại lý do và gửi lại.`,
+            text: error.field
+              ? translate("sidepanel.feedback.invalidField", { field: error.field })
+              : translate("sidepanel.feedback.invalid"),
           });
           return;
         }
         if (error.status === 429 && error.code === "RATE_LIMIT_EXCEEDED") {
           setCooldown(Math.max(1, Math.ceil(error.retryAfter ?? 30)));
-          setNotice({ kind: "error", text: "Đã gửi quá nhiều phản hồi. Vui lòng chờ một lát." });
+          setNotice({ kind: "error", text: translate("sidepanel.feedback.rateLimited") });
           return;
         }
       }
@@ -129,8 +133,8 @@ export function FeedbackWidget(props: {
         kind: "error",
         text:
           error instanceof Error
-            ? `Không gửi được đánh giá: ${error.message} — hãy bấm lại.`
-            : "Không gửi được đánh giá — hãy bấm lại.",
+            ? translate("sidepanel.feedback.sendFailedDetail", { detail: error.message })
+            : translate("sidepanel.feedback.sendFailed"),
       });
     } finally {
       setSubmitting(false);
@@ -185,7 +189,7 @@ export function FeedbackWidget(props: {
       <div className="flex items-center gap-1">
         <button
           type="button"
-          aria-label="Hữu ích"
+          aria-label={t("sidepanel.feedback.helpful")}
           aria-pressed={rating === "helpful"}
           data-rh-feedback-up=""
           data-active={rating === "helpful" || undefined}
@@ -202,7 +206,7 @@ export function FeedbackWidget(props: {
         </button>
         <button
           type="button"
-          aria-label="Không hữu ích"
+          aria-label={t("sidepanel.feedback.notHelpfulLabel")}
           aria-pressed={rating === "unhelpful"}
           data-rh-feedback-down=""
           data-active={rating === "unhelpful" || undefined}
@@ -219,12 +223,12 @@ export function FeedbackWidget(props: {
         </button>
         {disabledByCooldown && (
           <span data-rh-feedback-cooldown="" className="text-[10px] text-muted-foreground">
-            Vui lòng chờ {cooldown}s
+            {t("sidepanel.feedback.cooldown", { seconds: cooldown })}
           </span>
         )}
         {submitting && (
           <span data-rh-feedback-submitting="" className="text-[10px] text-muted-foreground">
-            Đang gửi…
+            {t("sidepanel.feedback.sending")}
           </span>
         )}
       </div>

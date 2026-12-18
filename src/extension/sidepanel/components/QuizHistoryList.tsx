@@ -22,6 +22,7 @@ import { api } from "@/shared/services/apiClient";
 import { filterHistoryForPage } from "@/shared/stores/useQuizStore";
 import type { PageData } from "@/shared/types/api";
 import type { QuizDetail, QuizHistoryItem } from "@/shared/types/quiz";
+import { translate, useTranslation } from "@/shared/i18n";
 
 export function QuizHistoryList(props: {
   pageUrl: string;
@@ -32,6 +33,7 @@ export function QuizHistoryList(props: {
   onReview: (detail: QuizDetail) => void;
 }) {
   const { pageUrl, pageTitle, onPreview, onReview } = props;
+  const { t } = useTranslation();
   /** null = initial load in progress. */
   const [items, setItems] = useState<QuizHistoryItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +53,7 @@ export function QuizHistoryList(props: {
         setError(null);
       } catch (err) {
         if (requestRef.current !== requestId) return;
-        setError(err instanceof Error ? err.message : "Không tải được lịch sử bài kiểm tra.");
+        setError(err instanceof Error ? err.message : translate("sidepanel.quiz.historyLoadFailed"));
       }
     })();
   }, [pageUrl, pageTitle]);
@@ -67,7 +69,7 @@ export function QuizHistoryList(props: {
         setItems(filterHistoryForPage(page.items, pageUrl, pageTitle));
         setError(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Không tải được lịch sử bài kiểm tra.");
+        setError(err instanceof Error ? err.message : translate("sidepanel.quiz.historyLoadFailed"));
       } finally {
         setRefreshing(false);
       }
@@ -78,12 +80,12 @@ export function QuizHistoryList(props: {
     <div data-rh-quiz-history="" className="flex flex-col gap-2 border-t border-border pt-3">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-          <History size={12} aria-hidden /> Bài kiểm tra của trang này
+          <History size={12} aria-hidden /> {t("sidepanel.quiz.historyTitle")}
         </span>
         <button
           type="button"
-          aria-label="Làm mới lịch sử"
-          title="Làm mới lịch sử"
+          aria-label={t("sidepanel.quiz.historyRefresh")}
+          title={t("sidepanel.quiz.historyRefresh")}
           onClick={handleRefresh}
           disabled={refreshing}
           className="rounded-md border border-border p-1 text-muted-foreground hover:bg-accent disabled:opacity-50"
@@ -95,7 +97,7 @@ export function QuizHistoryList(props: {
       {error && <p className="text-[11px] text-red-600">{error}</p>}
 
       {items !== null && items.length === 0 && (
-        <p className="text-[11px] text-muted-foreground">Chưa có bài kiểm tra nào cho trang này.</p>
+        <p className="text-[11px] text-muted-foreground">{t("sidepanel.quiz.historyEmpty")}</p>
       )}
 
       {items !== null && items.length > 0 && (
@@ -117,6 +119,7 @@ function QuizHistoryRow(props: {
   onReview: (detail: QuizDetail) => void;
 }) {
   const { item, onPreview, onReview } = props;
+  const { t } = useTranslation();
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
@@ -138,7 +141,7 @@ function QuizHistoryRow(props: {
     } catch (err) {
       // Privacy-Mode Redis TTL expiry (404) or outage → per-row hint only.
       setPreviewError(
-        err instanceof Error ? err.message : "Bài kiểm tra này không còn khả dụng.",
+        err instanceof Error ? err.message : translate("sidepanel.quiz.notAvailable"),
       );
     } finally {
       setPreviewLoading(false);
@@ -172,14 +175,14 @@ function QuizHistoryRow(props: {
           data-rh-quiz-history-score=""
           className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-700"
         >
-          {previewLoading ? "Đang mở…" : `${item.score}/${item.total_questions}`}
+          {previewLoading ? t("sidepanel.quiz.opening") : `${item.score}/${item.total_questions}`}
         </span>
       ) : (
         <span
           data-rh-quiz-history-not-taken=""
           className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-muted-foreground"
         >
-          {previewLoading ? "Đang mở…" : "Chưa làm"}
+          {previewLoading ? t("sidepanel.quiz.opening") : t("sidepanel.quiz.notTaken")}
         </span>
       )}
       {previewError && (

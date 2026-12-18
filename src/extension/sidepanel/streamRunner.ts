@@ -20,6 +20,7 @@ import {
   errorPolicyFor,
 } from "@/shared/services/aiStreamPolicy";
 import type { Citation, StreamErrorData, StreamEvent } from "@/shared/types/ai";
+import { translate } from "@/shared/i18n";
 import {
   ApiError,
   SESSION_END_CODES,
@@ -145,7 +146,7 @@ async function gateOutboundRequest(
   if (isBlacklistedUrl(params.pageUrl, settings?.blacklisted_domains ?? [])) {
     preflight.setBlock({
       kind: "domain",
-      detail: "ReadHead đang tắt trên miền này (Privacy Blacklist).",
+      detail: translate("sidepanel.stream.domainBlocked"),
     });
     return "blocked";
   }
@@ -350,7 +351,7 @@ function handleStreamError(
     const mismatchedConversationId = chat.getConversation(sessionId).conversationId;
     chat.failTurn(sessionId, turnId, {
       code: error.code,
-      detail: "Hội thoại này thuộc về một trang khác — hãy bắt đầu hội thoại mới trên trang này.",
+      detail: translate("sidepanel.app.tabMismatch"),
     });
     chat.detachConversation(sessionId);
     params.onTabMismatch?.(mismatchedConversationId);
@@ -370,7 +371,7 @@ function handleStreamError(
   if (error.code === "DOMAIN_BLOCKED_BY_PRIVACY") {
     usePreflightStore.getState().setBlock({
       kind: "domain",
-      detail: "ReadHead đang tắt trên miền này (Privacy Blacklist).",
+      detail: translate("sidepanel.stream.domainBlocked"),
     });
   }
   if (errorPolicyFor(error.code) === "busy") {
@@ -421,7 +422,7 @@ function handleStreamFailure(
   if (error instanceof StreamConcurrencyError) {
     chat.failTurn(sessionId, turnId, {
       code: "STREAM_CONCURRENCY",
-      detail: "Đã đạt giới hạn stream đồng thời. Dừng một stream khác rồi thử lại.",
+      detail: translate("sidepanel.stream.concurrentLimit"),
     });
     return;
   }
@@ -445,7 +446,7 @@ function handleStreamFailure(
   console.warn("[ReadHead] stream failure (unmapped)", params.sessionId, error);
   chat.failTurn(sessionId, turnId, {
     code: "STREAM_CLIENT_ERROR",
-    detail: error instanceof Error ? error.message : "Lỗi không xác định",
+    detail: error instanceof Error ? error.message : translate("sidepanel.stream.unknown"),
   });
 }
 

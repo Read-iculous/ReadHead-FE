@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { deleteAllConversationsBulk, type BulkWipeResult } from "@/shared/services/conversationHistoryService";
+import { Trans, translate, useTranslation } from "@/shared/i18n";
 
 export function BulkWipeDialog(props: {
   open: boolean;
@@ -18,6 +19,7 @@ export function BulkWipeDialog(props: {
   onWiped: (result: BulkWipeResult) => void;
 }) {
   const { open, onClose, onWiped } = props;
+  const { t } = useTranslation();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function BulkWipeDialog(props: {
         setResult(wipe);
         onWiped(wipe);
       } catch {
-        setError("Không xóa được hội thoại — kiểm tra mạng và thử lại.");
+        setError(translate("sidepanel.history.wipeFailed"));
       } finally {
         setBusy(false);
       }
@@ -95,7 +97,7 @@ export function BulkWipeDialog(props: {
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Xóa tất cả hội thoại"
+        aria-label={t("sidepanel.history.wipeAll")}
         data-rh-bulk-wipe-dialog=""
         tabIndex={-1}
         onKeyDown={handleKeyDown}
@@ -113,17 +115,16 @@ export function BulkWipeDialog(props: {
         }}
       >
         <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
-          Xóa tất cả hội thoại?
+          {t("sidepanel.history.wipeTitle")}
         </h2>
         <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.55 }}>
-          Thao tác này xóa vĩnh viễn <strong>tất cả hội thoại trên mọi thiết bị</strong> của bạn.
-          Lịch sử đọc <strong>không</strong> bị ảnh hưởng — nó có nút xóa riêng ở Web Dashboard.
+          <Trans i18nKey="sidepanel.history.wipeBody" components={{ b: <strong /> }} />
         </p>
         <p
           data-rh-bulk-wipe-backup=""
           style={{ margin: "8px 0 0", fontSize: 11, color: "hsl(var(--rh-muted-foreground))" }}
         >
-          Dữ liệu đã xóa có thể còn tồn tại trong bản sao lưu mã hóa trong thời gian lưu giữ có hạn.
+          {t("sidepanel.history.wipeBackup")}
         </p>
 
         {result ? (
@@ -138,9 +139,9 @@ export function BulkWipeDialog(props: {
               fontSize: 12,
             }}
           >
-            Đã xóa {result.deleted_count} hội thoại.
+            {t("sidepanel.history.wipeDone", { count: result.deleted_count })}
             {result.skipped_streaming > 0
-              ? ` ${result.skipped_streaming} hội thoại vẫn đang stream và CHƯA bị xóa.`
+              ? ` ${t("sidepanel.history.wipeSkipped", { count: result.skipped_streaming })}`
               : ""}
           </div>
         ) : null}
@@ -166,7 +167,7 @@ export function BulkWipeDialog(props: {
               cursor: busy ? "wait" : "pointer",
             }}
           >
-            {result ? "Đóng" : "Hủy"}
+            {result ? t("sidepanel.history.closeButton") : t("sidepanel.history.cancel")}
           </button>
           {!result && (
             <button
@@ -185,7 +186,7 @@ export function BulkWipeDialog(props: {
                 cursor: busy ? "wait" : "pointer",
               }}
             >
-              {busy ? "Đang xóa…" : "Xóa tất cả hội thoại"}
+              {busy ? t("sidepanel.history.wiping") : t("sidepanel.history.wipeAll")}
             </button>
           )}
         </div>

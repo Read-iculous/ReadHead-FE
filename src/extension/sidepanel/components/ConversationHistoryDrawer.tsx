@@ -21,7 +21,7 @@ import {
 } from "@/shared/services/conversationHistoryService";
 import { BulkWipeDialog } from "./BulkWipeDialog";
 import { isImeComposing } from "@/shared/utils/keyboard";
-import { formatRelativeTime } from "@/shared/i18n";
+import { formatRelativeTime, translate, useTranslation } from "@/shared/i18n";
 
 const PAGE_SIZE = 20;
 
@@ -46,6 +46,7 @@ export function ConversationHistoryDrawer(props: {
   onActiveConversationDeleted: (conversationId: string) => void;
 }) {
   const { open, activeConversationId, onClose, onOpenConversation, onActiveConversationDeleted } = props;
+  const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [items, setItems] = useState<ConversationHistoryItem[] | null>(null);
   const [page, setPage] = useState(1);
@@ -73,7 +74,7 @@ export function ConversationHistoryDrawer(props: {
     } catch (err) {
       if (requestRef.current !== requestId) return;
       if (append) return; // older "load more" failure is non-fatal
-      setError(err instanceof Error ? err.message : "Không tải được lịch sử hội thoại.");
+      setError(err instanceof Error ? err.message : translate("sidepanel.history.loadFailed"));
     } finally {
       if (append) setLoadingMore(false);
     }
@@ -99,7 +100,7 @@ export function ConversationHistoryDrawer(props: {
     if (!edit) return;
     const title = edit.title.trim();
     if (title.length < 1 || title.length > 255) {
-      setEdit({ ...edit, error: "Tiêu đề phải từ 1 đến 255 ký tự." });
+      setEdit({ ...edit, error: translate("sidepanel.history.titleLength") });
       return;
     }
     void (async () => {
@@ -115,13 +116,13 @@ export function ConversationHistoryDrawer(props: {
         if (err instanceof ApiError && (err.code === "CONVERSATION_NOT_FOUND" || err.status === 404)) {
           // Tombstoned by another device — refresh, the row disappears.
           setEdit(null);
-          setNotice("Hội thoại đã bị xóa trên thiết bị khác.");
+          setNotice(translate("sidepanel.history.deletedElsewhere"));
           refresh();
           return;
         }
         setEdit({
           ...edit,
-          error: err instanceof Error ? err.message : "Không đổi được tiêu đề.",
+          error: err instanceof Error ? err.message : translate("sidepanel.history.renameFailed"),
         });
       }
     })();
@@ -137,15 +138,13 @@ export function ConversationHistoryDrawer(props: {
         if (item.id === activeConversationId) onActiveConversationDeleted(item.id);
       } catch (err) {
         if (err instanceof ApiError && err.code === "CONVERSATION_BUSY") {
-          setNotice(
-            "Hội thoại này đang stream. Hãy chờ phản hồi kết thúc (hoặc dừng stream) trước khi xóa.",
-          );
+          setNotice(translate("sidepanel.history.deleteBusy"));
         } else if (err instanceof ApiError && (err.code === "CONVERSATION_NOT_FOUND" || err.status === 404)) {
           setItems((prev) => prev?.filter((row) => row.id !== item.id) ?? null);
-          setNotice("Hội thoại đã bị xóa trên thiết bị khác.");
+          setNotice(translate("sidepanel.history.deletedElsewhere"));
           if (item.id === activeConversationId) onActiveConversationDeleted(item.id);
         } else {
-          setNotice(err instanceof Error ? err.message : "Không xóa được hội thoại.");
+          setNotice(err instanceof Error ? err.message : translate("sidepanel.history.deleteFailed"));
         }
       } finally {
         setDeletingId(null);
@@ -158,7 +157,7 @@ export function ConversationHistoryDrawer(props: {
   return (
     <section
       data-rh-history-drawer=""
-      aria-label="Lịch sử hội thoại"
+      aria-label={t("sidepanel.history.title")}
       style={{
         position: "absolute",
         inset: 0,
@@ -178,11 +177,11 @@ export function ConversationHistoryDrawer(props: {
         }}
       >
         <History size={14} aria-hidden />
-        <strong style={{ fontSize: 13 }}>Lịch sử hội thoại</strong>
+        <strong style={{ fontSize: 13 }}>{t("sidepanel.history.title")}</strong>
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 6 }}>
           <button
             type="button"
-            aria-label="Làm mới danh sách"
+            aria-label={t("sidepanel.history.refresh")}
             onClick={refresh}
             style={{
               display: "inline-flex",
@@ -199,7 +198,7 @@ export function ConversationHistoryDrawer(props: {
           <button
             type="button"
             data-rh-history-close=""
-            aria-label="Đóng lịch sử hội thoại"
+            aria-label={t("sidepanel.history.close")}
             onClick={onClose}
             style={{
               display: "inline-flex",
@@ -221,8 +220,8 @@ export function ConversationHistoryDrawer(props: {
           <Search size={12} aria-hidden style={{ color: "hsl(var(--rh-muted-foreground))" }} />
           <input
             data-rh-history-search=""
-            aria-label="Tìm hội thoại"
-            placeholder="Tìm theo tiêu đề…"
+            aria-label={t("sidepanel.history.search")}
+            placeholder={t("sidepanel.history.searchPlaceholder")}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             style={{
@@ -252,18 +251,18 @@ export function ConversationHistoryDrawer(props: {
           <div role="alert" style={{ fontSize: 12, color: "#dc2626" }}>
             <p style={{ margin: "0 0 8px" }}>{error}</p>
             <button type="button" onClick={refresh} style={{ fontSize: 12, cursor: "pointer" }}>
-              Thử lại
+              {t("sidepanel.chat.retry")}
             </button>
           </div>
         ) : items === null ? (
-          <div data-rh-history-skeleton="" role="status" aria-label="Đang tải lịch sử" style={{ display: "grid", gap: 8 }}>
+          <div data-rh-history-skeleton="" role="status" aria-label={t("sidepanel.history.loading")} style={{ display: "grid", gap: 8 }}>
             <div style={{ height: 44, borderRadius: 10, backgroundColor: "hsl(var(--rh-muted))" }} />
             <div style={{ height: 44, borderRadius: 10, backgroundColor: "hsl(var(--rh-muted))" }} />
             <div style={{ height: 44, borderRadius: 10, backgroundColor: "hsl(var(--rh-muted))" }} />
           </div>
         ) : items.length === 0 ? (
           <p style={{ textAlign: "center", fontSize: 12, color: "hsl(var(--rh-muted-foreground))" }}>
-            {search ? "Không có hội thoại nào khớp tìm kiếm." : "Chưa có hội thoại nào — bắt đầu trò chuyện trên trang đang đọc."}
+            {search ? t("sidepanel.history.noMatch") : t("sidepanel.history.empty")}
           </p>
         ) : (
           <ul data-rh-history-list="" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
@@ -284,7 +283,7 @@ export function ConversationHistoryDrawer(props: {
                     <div>
                       <input
                         data-rh-history-rename=""
-                        aria-label="Tiêu đề hội thoại"
+                        aria-label={t("sidepanel.history.titleInput")}
                         value={edit.title}
                         autoFocus
                         onChange={(event) => setEdit({ ...edit, title: event.target.value })}
@@ -309,10 +308,10 @@ export function ConversationHistoryDrawer(props: {
                       ) : null}
                       <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                         <button type="button" data-rh-history-rename-save="" onClick={saveRename} style={{ fontSize: 11, cursor: "pointer" }}>
-                          Lưu
+                          {t("sidepanel.history.save")}
                         </button>
                         <button type="button" onClick={() => setEdit(null)} style={{ fontSize: 11, cursor: "pointer" }}>
-                          Hủy
+                          {t("sidepanel.history.cancel")}
                         </button>
                       </div>
                     </div>
@@ -321,7 +320,7 @@ export function ConversationHistoryDrawer(props: {
                       <button
                         type="button"
                         data-rh-history-open=""
-                        aria-label={`Mở hội thoại: ${item.title}`}
+                        aria-label={t("sidepanel.history.open", { title: item.title })}
                         onClick={() => onOpenConversation(item)}
                         style={{
                           flex: 1,
@@ -347,22 +346,22 @@ export function ConversationHistoryDrawer(props: {
                           {item.title}
                         </span>
                         <span style={{ display: "block", marginTop: 2, fontSize: 10, color: "hsl(var(--rh-muted-foreground))" }}>
-                          {item.page_title ?? item.page_url ?? "Trò chuyện ngoài trang"} · {formatRelativeDate(item.updated_at)}
+                          {item.page_title ?? item.page_url ?? t("sidepanel.history.offPage")} · {formatRelativeDate(item.updated_at)}
                         </span>
                       </button>
                       <button
                         type="button"
                         data-rh-history-rename-trigger=""
-                        aria-label={`Đổi tên hội thoại: ${item.title}`}
+                        aria-label={t("sidepanel.history.renameLabel", { title: item.title })}
                         onClick={() => startRename(item)}
                         style={{ fontSize: 11, cursor: "pointer", border: "1px solid hsl(var(--rh-border))", borderRadius: 8, padding: "4px 8px", backgroundColor: "transparent", color: "inherit" }}
                       >
-                        Đổi tên
+                        {t("sidepanel.history.rename")}
                       </button>
                       <button
                         type="button"
                         data-rh-history-delete=""
-                        aria-label={`Xóa hội thoại: ${item.title}`}
+                        aria-label={t("sidepanel.history.deleteLabel", { title: item.title })}
                         disabled={deletingId === item.id}
                         onClick={() => handleDelete(item)}
                         style={{
@@ -402,7 +401,7 @@ export function ConversationHistoryDrawer(props: {
               cursor: "pointer",
             }}
           >
-            {loadingMore ? "Đang tải…" : "Tải thêm hội thoại"}
+            {loadingMore ? t("sidepanel.history.loadingMore") : t("sidepanel.history.loadMore")}
           </button>
         )}
       </div>
@@ -424,7 +423,7 @@ export function ConversationHistoryDrawer(props: {
             cursor: "pointer",
           }}
         >
-          Xóa tất cả hội thoại…
+          {t("sidepanel.history.wipeAllEllipsis")}
         </button>
       </footer>
 

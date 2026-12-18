@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { ApiError } from "@/shared/services/apiClient";
 import { fetchMessagePage, type HistoryMessage } from "@/shared/services/conversationHistoryService";
-import { formatDateTime } from "@/shared/i18n";
+import { formatDateTime, translate, useTranslation } from "@/shared/i18n";
 
 const PAGE_SIZE = 50;
 
@@ -32,6 +32,7 @@ export function ConversationThread(props: {
   onNotFound: (conversationId: string) => void;
 }) {
   const { conversationId, title, onClose, onNotFound } = props;
+  const { t } = useTranslation();
   /** Chronological; desc-page `loadedUpTo` pages already merged. */
   const [messages, setMessages] = useState<HistoryMessage[] | null>(null);
   const [loadedPages, setLoadedPages] = useState(0);
@@ -59,7 +60,7 @@ export function ConversationThread(props: {
           onNotFound(conversationId);
           return;
         }
-        setError(err instanceof Error ? err.message : "Không tải được hội thoại.");
+        setError(err instanceof Error ? err.message : translate("sidepanel.history.threadLoadFailed"));
       }
     })();
     // The component is mounted per conversation (parent keys it), so the
@@ -95,7 +96,7 @@ export function ConversationThread(props: {
           onNotFound(conversationId);
           return;
         }
-        setError(err instanceof Error ? err.message : "Không tải được tin nhắn cũ hơn.");
+        setError(err instanceof Error ? err.message : translate("sidepanel.history.olderLoadFailed"));
       } finally {
         loadOlderRef.current = false;
         setLoadingOlder(false);
@@ -106,7 +107,7 @@ export function ConversationThread(props: {
   return (
     <section
       data-rh-thread=""
-      aria-label={`Hội thoại: ${title}`}
+      aria-label={t("sidepanel.history.threadLabel", { title })}
       style={{ display: "flex", minHeight: 0, flex: 1, flexDirection: "column" }}
     >
       <header
@@ -121,7 +122,7 @@ export function ConversationThread(props: {
         <button
           type="button"
           data-rh-thread-back=""
-          aria-label="Quay lại danh sách hội thoại"
+          aria-label={t("sidepanel.history.backToList")}
           onClick={onClose}
           style={{
             display: "inline-flex",
@@ -141,7 +142,7 @@ export function ConversationThread(props: {
           {title}
         </strong>
         <span style={{ marginLeft: "auto", fontSize: 10, color: "hsl(var(--rh-muted-foreground))" }}>
-          Chỉ đọc
+          {t("sidepanel.history.readOnly")}
         </span>
       </header>
 
@@ -154,7 +155,7 @@ export function ConversationThread(props: {
         style={{ minHeight: 0, flex: 1, overflowY: "auto", padding: "12px 12px 16px" }}
       >
         {loadingOlder && (
-          <div data-rh-thread-older-skeleton="" role="status" aria-label="Đang tải tin nhắn cũ hơn" style={{ textAlign: "center", padding: 8 }}>
+          <div data-rh-thread-older-skeleton="" role="status" aria-label={t("sidepanel.history.loadingOlder")} style={{ textAlign: "center", padding: 8 }}>
             <div
               style={{
                 height: 10,
@@ -169,12 +170,12 @@ export function ConversationThread(props: {
         )}
         {!hasMore && messages !== null && messages.length > 0 && (
           <p style={{ textAlign: "center", fontSize: 10, color: "hsl(var(--rh-muted-foreground))" }}>
-            Đầu hội thoại
+            {t("sidepanel.history.threadStart")}
           </p>
         )}
 
         {messages === null && !error ? (
-          <div data-rh-thread-skeleton="" role="status" aria-label="Đang tải hội thoại" style={{ display: "grid", gap: 8 }}>
+          <div data-rh-thread-skeleton="" role="status" aria-label={t("sidepanel.history.loadingThread")} style={{ display: "grid", gap: 8 }}>
             <div style={{ height: 34, width: "70%", borderRadius: 10, backgroundColor: "hsl(var(--rh-muted))" }} />
             <div style={{ height: 34, width: "60%", marginLeft: "auto", borderRadius: 10, backgroundColor: "hsl(var(--rh-muted))" }} />
             <div style={{ height: 34, width: "75%", borderRadius: 10, backgroundColor: "hsl(var(--rh-muted))" }} />
@@ -185,7 +186,7 @@ export function ConversationThread(props: {
           </p>
         ) : (messages ?? []).length === 0 ? (
           <p style={{ textAlign: "center", fontSize: 12, color: "hsl(var(--rh-muted-foreground))" }}>
-            Hội thoại này chưa có tin nhắn nào.
+            {t("sidepanel.history.threadEmpty")}
           </p>
         ) : (
           <ol data-rh-thread-messages="" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>

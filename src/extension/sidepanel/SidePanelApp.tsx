@@ -22,7 +22,7 @@ import {
   type TabView,
 } from "@/extension/sidepanel/tabIsolation";
 import { HeaderBar } from "@/extension/sidepanel/components/HeaderBar";
-import { formatDateTime, translate } from "@/shared/i18n";
+import { formatDateTime, translate, useTranslation } from "@/shared/i18n";
 import { WelcomeView } from "@/extension/sidepanel/components/WelcomeView";
 import { MessageList } from "@/extension/sidepanel/components/MessageList";
 import {
@@ -144,6 +144,7 @@ async function maybeResumeConversation(view: TabView): Promise<void> {
 const isBubbleSurface = typeof window !== "undefined" && window.self !== window.top;
 
 export function SidePanelApp() {
+  const { t } = useTranslation();
   const [booting, setBooting] = useState(true);
   /** True once boot concluded there is NO recoverable session. */
   const [needsConnection, setNeedsConnection] = useState(false);
@@ -541,21 +542,19 @@ export function SidePanelApp() {
           case "busy":
             useChatStore
               .getState()
-              .setBusyModal({ sessionId: current.readingSessionId, detail: "Hội thoại này đang stream ở tab khác." });
+              .setBusyModal({ sessionId: current.readingSessionId, detail: translate("sidepanel.app.busyOtherTab") });
             break;
           case "mismatch":
-            showToast(
-              "Hội thoại này thuộc về một trang khác — không gắn vào tab này. Hãy bắt đầu hội thoại mới.",
-            );
+            showToast(translate("sidepanel.app.bindMismatch"));
             break;
           case "degraded":
-            showToast("Máy chủ đang giảm tải — thử lại sau ít phút.");
+            showToast(translate("sidepanel.app.degraded"));
             break;
           case "not-found":
-            showToast("Hội thoại đã bị xóa.");
+            showToast(translate("sidepanel.app.conversationDeleted"));
             break; // the drawer's tombstone-aware refresh removes the row
           case "unreachable":
-            showToast("Không kết nối được backend — thử lại khi có mạng.");
+            showToast(translate("sidepanel.app.unreachable"));
             break;
         }
       })();
@@ -573,7 +572,7 @@ export function SidePanelApp() {
         stopStream(current.readingSessionId);
         chat.clearConversation(current.readingSessionId);
         setThread((prev) => (prev?.conversationId === conversationId ? null : prev));
-        showToast("Hội thoại của tab này đã bị xóa — bắt đầu trò chuyện mới khi bạn sẵn sàng.");
+        showToast(translate("sidepanel.app.tabConversationDeleted"));
       }
     },
     [showToast],
@@ -587,7 +586,7 @@ export function SidePanelApp() {
       if (current && useChatStore.getState().getConversation(current.readingSessionId).conversationId === conversationId) {
         useChatStore.getState().clearConversation(current.readingSessionId);
       }
-      showToast("Hội thoại này đã bị xóa trên một thiết bị khác.");
+      showToast(translate("sidepanel.app.deletedElsewhere"));
     },
     [showToast],
   );
@@ -630,7 +629,7 @@ export function SidePanelApp() {
             // fall through to the notice
           }
         }
-        showToast("Không chuyển được chế độ trình bày — thử lại nhé.");
+        showToast(translate("sidepanel.app.presentationSwitchFailed"));
       }
     })();
   }, [showToast]);
@@ -681,7 +680,7 @@ export function SidePanelApp() {
   const handleTabMismatch = useCallback(
     (conversationId: string | null) => {
       setThread((prev) => (prev && prev.conversationId === conversationId ? null : prev));
-      showToast("Hội thoại này thuộc về một trang khác — hãy bắt đầu hội thoại mới trên trang này.");
+      showToast(translate("sidepanel.app.tabMismatch"));
     },
     [showToast],
   );
@@ -768,8 +767,8 @@ export function SidePanelApp() {
           role="status"
           className="border-b border-border bg-muted/60 px-3 py-1.5 text-[11px] text-muted-foreground"
         >
-          Đang ngoại tuyến — thay đổi được lưu hàng đợi và đồng bộ khi có mạng.
-          {outboxCount > 0 ? ` Đang chờ đồng bộ: ${outboxCount}/500.` : ""}
+          {t("sidepanel.app.offlineBanner")}
+          {outboxCount > 0 ? ` ${t("sidepanel.app.offlinePending", { count: outboxCount })}` : ""}
         </div>
       )}
       {outboxFull && (
@@ -778,8 +777,7 @@ export function SidePanelApp() {
           role="alert"
           className="border-b border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] font-medium text-red-700"
         >
-          Bộ nhớ ngoại tuyến đã đầy (500/500). Kết nối lại Internet để đồng bộ trước khi tiếp tục —
-          thay đổi mới không thể lưu offline.
+          {t("sidepanel.app.outboxFull")}
         </div>
       )}
 
@@ -816,8 +814,7 @@ export function SidePanelApp() {
                 role="status"
                 className="border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700"
               >
-                ReadHead đang tắt trên máy này — các phản hồi đang chạy đã dừng. Bật lại từ popup
-                để tiếp tục.
+                {t("sidepanel.app.masterOff")}
               </div>
             )}
             {draftRecovery && (
@@ -827,8 +824,8 @@ export function SidePanelApp() {
                 className="border-b border-border bg-muted/40 px-3 py-1.5 text-[10px] text-muted-foreground"
               >
                 {draftRecovery.cleared
-                  ? "Bản nháp cũ trên trang này đã hết hạn (30 ngày) và được dọn."
-                  : `Đã khôi phục bản nháp chưa gửi · lưu ${formatDateTime(draftRecovery.savedAt)}`}
+                  ? t("sidepanel.app.draftExpired")
+                  : t("sidepanel.app.draftRestored", { time: formatDateTime(draftRecovery.savedAt) })}
               </div>
             )}
             <ChatTimeline
@@ -903,6 +900,7 @@ export function SidePanelApp() {
  * anywhere downstream (FR-ERR-04): the user re-sends manually.
  */
 function ReconnectToast() {
+  const { t } = useTranslation();
   const lastReconnectAt = useNetworkStore((state) => state.lastReconnectAt);
   const [visible, setVisible] = useState(false);
   const seenRef = useRef(0);
@@ -931,7 +929,7 @@ function ReconnectToast() {
       role="status"
       className="fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-medium text-emerald-700 shadow-md"
     >
-      Đã kết nối lại Internet — bản nháp vẫn còn, hãy bấm Gửi khi sẵn sàng.
+      {t("sidepanel.app.reconnected")}
     </div>
   );
 }

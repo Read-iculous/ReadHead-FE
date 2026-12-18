@@ -22,6 +22,7 @@ import { useAuthStore } from "@/shared/stores/useAuthStore";
 import { useSettingsStore } from "@/shared/stores/useSettingsStore";
 import { api } from "@/shared/services/apiClient";
 import { isExtension, portalUrl } from "@/shared/services/config";
+import { translate, useTranslation } from "@/shared/i18n";
 
 export interface ModelOption {
   provider: Provider;
@@ -49,6 +50,7 @@ const PROVIDER_LABEL: Record<string, string> = {
 };
 
 export function ModelSelector() {
+  const { t } = useTranslation();
   const authed = useAuthStore((state) => state.isAuthenticated);
   // A re-handoff re-mirrors the identity (account switch) — the key list
   // MUST reload for the new account, otherwise the dropdown keeps showing
@@ -172,7 +174,7 @@ export function ModelSelector() {
         addIfNew(
           serverDefaultProvider,
           serverDefaultModel,
-          `${PROVIDER_LABEL[serverDefaultProvider] ?? serverDefaultProvider} (mặc định)`,
+          translate("sidepanel.model.defaultSuffix", { provider: PROVIDER_LABEL[serverDefaultProvider] ?? serverDefaultProvider }),
         );
       }
     }
@@ -184,7 +186,7 @@ export function ModelSelector() {
   if (!authed) {
     return (
       <span data-rh-model="signed-out" style={mutedStyle}>
-        Kết nối hồ sơ để chọn model
+        {t("sidepanel.model.connectFirst")}
       </span>
     );
   }
@@ -193,7 +195,7 @@ export function ModelSelector() {
     <div data-rh-model="" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
         <select
-          aria-label="Chọn model AI"
+          aria-label={t("sidepanel.model.select")}
           value={model}
           disabled={selectOptions !== null && selectOptions.length === 0}
           onChange={(event) => {
@@ -222,9 +224,9 @@ export function ModelSelector() {
           }}
         >
           {selectOptions === null ? (
-            <option value={model}>Đang tải…</option>
+            <option value={model}>{t("sidepanel.model.loading")}</option>
           ) : selectOptions.length === 0 ? (
-            <option value={model}>Chưa có key nào</option>
+            <option value={model}>{t("sidepanel.model.noKeys")}</option>
           ) : (
             selectOptions.map((option) => (
               <option key={option.model} value={option.model}>
@@ -253,8 +255,7 @@ export function ModelSelector() {
         >
           <TriangleAlert size={13} aria-hidden style={{ flexShrink: 0 }} />
           <span style={{ flex: 1 }}>
-            Không có key {PROVIDER_LABEL[selected.provider] ?? selected.provider} đang hoạt
-            động. Cấu hình trong Cài đặt
+            {t("sidepanel.model.noActiveKey", { provider: PROVIDER_LABEL[selected.provider] ?? selected.provider })}
           </span>
           <button
             type="button"
@@ -267,14 +268,14 @@ export function ModelSelector() {
             }}
             style={openButtonStyle}
           >
-            Mở
+            {t("sidepanel.model.open")}
           </button>
         </div>
       )}
 
       {failed && (
         <span data-rh-model-error="true" style={mutedStyle}>
-          Không tải được danh sách key — thử lại sau.
+          {t("sidepanel.model.loadFailed")}
         </span>
       )}
     </div>

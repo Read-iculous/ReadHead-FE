@@ -24,6 +24,7 @@ import "prismjs/components/prism-json";
 import "prismjs/components/prism-bash";
 import "prismjs/components/prism-css";
 import "prismjs/components/prism-markup";
+import { useTranslation } from "@/shared/i18n";
 
 const PRISM_LANGS: Record<string, keyof typeof languages | undefined> = {
   ts: "typescript",
@@ -56,6 +57,7 @@ function highlightCode(code: string, lang: string | undefined): string {
 
 /** Code block with language label + functional Copy button (FE-12 AC). */
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation();
   const codeRef = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -79,7 +81,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
         className="absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded border border-border bg-card px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
       >
         {copied ? <Check size={11} aria-hidden /> : <Copy size={11} aria-hidden />}
-        {copied ? "Đã copy" : "Copy"}
+        {copied ? t("sidepanel.chat.copied") : t("sidepanel.chat.copy")}
       </button>
       <pre
         ref={codeRef}

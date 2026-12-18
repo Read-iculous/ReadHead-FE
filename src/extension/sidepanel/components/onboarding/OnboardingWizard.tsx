@@ -38,6 +38,7 @@ import {
 import { hasSession, refreshAccessToken, verifySession } from "@/shared/services/extensionTokenStore";
 import { isExtension } from "@/shared/services/config";
 import { onExtensionMessage } from "@/extension/background/messageBus";
+import { useTranslation } from "@/shared/i18n";
 import {
   AuthStep,
   DoneStep,
@@ -45,11 +46,11 @@ import {
   RecoveryStep,
 } from "./OnboardingWizardSteps";
 
-const STEPS: Array<{ key: OnboardingStep; label: string }> = [
-  { key: "auth", label: "Đăng nhập" },
-  { key: "profile", label: "Hồ sơ" },
-  { key: "recovery", label: "Mã khôi phục" },
-  { key: "done", label: "Hoàn tất" },
+const STEPS: Array<{ key: OnboardingStep; labelKey: string }> = [
+  { key: "auth", labelKey: "extension.onboarding.stepAuth" },
+  { key: "profile", labelKey: "extension.onboarding.stepProfile" },
+  { key: "recovery", labelKey: "extension.onboarding.stepRecovery" },
+  { key: "done", labelKey: "extension.onboarding.stepDone" },
 ];
 
 export interface OnboardingWizardProps {
@@ -96,11 +97,8 @@ export async function ensureJwtIdentity(userId?: string | null): Promise<boolean
   }
 }
 
-/** Inline alert copy when the identity mirror cannot be restored on finish. */
-const FINISH_BLOCKED_COPY =
-  "Không khôi phục được phiên đăng nhập — kiểm tra máy chủ ReadHead đang chạy rồi bấm lại. Nếu vẫn lỗi: bấm \"Đăng nhập lại qua Web Portal\" để nhận phiên mới.";
-
 export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNode {
+  const { t } = useTranslation();
   const [state, setState] = useState<OnboardingState | null>(null);
   const [finishBlocked, setFinishBlocked] = useState(false);
   const online = useNetworkStore((state) => state.online);
@@ -234,7 +232,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
         {/* Progress indicator */}
         <ol
           className="mt-4 flex items-center justify-center gap-1.5"
-          aria-label="Tiến trình thiết lập"
+          aria-label={t("extension.onboarding.stepperLabel")}
           data-rh-onboarding-stepper=""
         >
           {STEPS.map((entry, index) => (
@@ -244,7 +242,7 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
                 className={`h-1.5 w-10 rounded-full transition ${
                   index <= activeIndex ? "bg-primary" : "bg-muted"
                 }`}
-                title={entry.label}
+                title={t(entry.labelKey)}
               />
             </li>
           ))}
@@ -267,13 +265,13 @@ export function OnboardingWizard({ onComplete }: OnboardingWizardProps): ReactNo
           ) : state.step === "recovery" ? (
             <RecoveryStep
               recoveryId={identity?.userId ?? ""}
-              serverAddress={state.draft.serverAddress ?? "Máy chủ mặc định"}
+              serverAddress={state.draft.serverAddress ?? t("extension.onboarding.defaultServer")}
               onNext={() => void applyTransition({ step: "done" })}
             />
           ) : (
             <DoneStep
               fullName={user?.full_name ?? state.draft.fullName ?? null}
-              error={finishBlocked ? FINISH_BLOCKED_COPY : null}
+              error={finishBlocked ? t("extension.onboarding.finishBlocked") : null}
               onReconnect={() => void handleReconnect()}
               onFinish={() => void handleFinish()}
             />

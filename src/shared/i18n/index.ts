@@ -176,6 +176,13 @@ export function translate(
   return i18n.t(key, options) as string;
 }
 
+/**
+ * React surfaces import the hook from here (not from react-i18next directly)
+ * so the shared instance is guaranteed to be initialised first, and the
+ * component re-renders when the UI language changes.
+ */
+export { Trans, useTranslation } from "react-i18next";
+
 // ---------------------------------------------------------------------------
 // Intl formatting (AC: never hardcoded date/number formats)
 // ---------------------------------------------------------------------------
