@@ -52,7 +52,14 @@ export function todayIso(): string {
  * user's local wall-clock hour (Vietnam UTC+7). Returns `YYYY-MM-DDTHH` in
  * LOCAL time. */
 export function localHourKey(iso: string): string {
-  const instant = iso.endsWith("Z") ? new Date(iso) : new Date(`${iso}:00:00Z`);
+  // The usage endpoint returns timestamptz isoformat (`...T09:00:00+00:00`);
+  // quiz hour rows return naive UTC (`...T09`). Accept BOTH + `Z` — feeding
+  // `+00:00` through the old `+ ":00:00Z"` path produced Invalid Date and an
+  // all-zero hourly axis (owner bug report 2026-12-18).
+  const normalized =
+    iso.endsWith("Z") || /[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}:00:00Z`;
+  const instant = new Date(normalized);
+  if (Number.isNaN(instant.getTime())) return "";
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${instant.getFullYear()}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}T${pad(instant.getHours())}`;
 }
