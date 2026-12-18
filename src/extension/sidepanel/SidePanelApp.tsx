@@ -303,6 +303,10 @@ export function SidePanelApp() {
     };
   }, []);
 
+  // FE-27 read-only conversation thread (drawer, see below). Declared before
+  // the tab-isolation effect, which closes the thread when a quiz card opens.
+  const [thread, setThread] = useState<{ conversationId: string; title: string } | null>(null);
+
   // Tab isolation wiring — one coordinator for the panel lifetime.
   useEffect(() => {
     const coordinator = new TabIsolationCoordinator({
@@ -464,7 +468,6 @@ export function SidePanelApp() {
   // a conversation to a tab (FR-SYN-08); every bind outcome maps to UI.
   // ---------------------------------------------------------------------------
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [thread, setThread] = useState<{ conversationId: string; title: string } | null>(null);
   /**
    * F-QUIZ-COLD-OPEN: drain the worker's pending quiz-open flag at mount.
    * The live `QUIZ_OPEN_REQUESTED` broadcast races this panel document's
@@ -494,7 +497,6 @@ export function SidePanelApp() {
         // Non-extension context (web preview/tests) or storage hiccup — skip.
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   /** Transient panel toast (bind outcomes, active-conversation deletion). */
   const [toast, setToast] = useState<string | null>(null);
