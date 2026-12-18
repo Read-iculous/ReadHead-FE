@@ -16,8 +16,13 @@ describe("localHourKey — BE hour-row formats", () => {
     );
   });
 
-  it("parses the quiz endpoint's naive UTC hour (no suffix)", () => {
-    expect(localHourKey("2026-12-18T09")).toBe(
+  it("parses the quiz endpoint's naive UTC hour — both precisions", () => {
+    // Quiz bucket=hour is date_trunc on a naive UTC timestamp → full seconds.
+    expect(localHourKey("2026-12-18T09:00:00")).toBe(
+      `2026-12-18T${String((9 + 7) % 24).padStart(2, "0")}`,
+    );
+    // Minute precision stays safe too.
+    expect(localHourKey("2026-12-18T09:00")).toBe(
       `2026-12-18T${String((9 + 7) % 24).padStart(2, "0")}`,
     );
   });

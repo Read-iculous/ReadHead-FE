@@ -53,11 +53,19 @@ export function todayIso(): string {
  * LOCAL time. */
 export function localHourKey(iso: string): string {
   // The usage endpoint returns timestamptz isoformat (`...T09:00:00+00:00`);
-  // quiz hour rows return naive UTC (`...T09`). Accept BOTH + `Z` — feeding
-  // `+00:00` through the old `+ ":00:00Z"` path produced Invalid Date and an
-  // all-zero hourly axis (owner bug report 2026-12-18).
-  const normalized =
-    iso.endsWith("Z") || /[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}:00:00Z`;
+  // quiz hour rows return naive UTC with seconds (`...T09:00:00`, date_trunc
+  // on a timezone-converted timestamp). Accept ALL three shapes + `Z` —
+  // feeding either suffix-less form through a blind `+ ":00:00Z"` appended
+  // garbage seconds (`09:00:00:00Z` / `09:00:00+00:00:00Z`) → Invalid Date →
+  // an all-zero axis (owner bug report 2026-12-18).
+  let normalized: string;
+  if (iso.endsWith("Z") || /[+-]\d{2}:\d{2}$/.test(iso)) {
+    normalized = iso;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(iso)) {
+    normalized = `${iso}:00:00Z`; // hour precision → add seconds + offset
+  } else {
+    normalized = `${iso}Z`; // naive datetime (`...T09:00:00`) → UTC marker
+  }
   const instant = new Date(normalized);
   if (Number.isNaN(instant.getTime())) return "";
   const pad = (n: number): string => String(n).padStart(2, "0");
