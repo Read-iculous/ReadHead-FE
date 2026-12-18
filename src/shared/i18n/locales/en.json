@@ -610,7 +610,6 @@
       "highContrastRow": "High contrast",
       "highContrastAria": "High contrast",
       "fontSizeRangeError": "Value must be between -8 and 24",
-      "fontSizeRangeError": "Value must be between -8 and 24",
       "fontSizeRow": "Font size (+/-)",
       "fontSizeHint": "Adjust between -8 and +24 px from the default.",
       "fontSizeAria": "Adjust font size",

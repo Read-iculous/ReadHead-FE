@@ -610,7 +610,6 @@
       "highContrastRow": "Tương phản cao",
       "highContrastAria": "Tương phản cao",
       "fontSizeRangeError": "Chỉ nhận giá trị từ -8 đến 24",
-      "fontSizeRangeError": "Chỉ nhận giá trị từ -8 đến 24",
       "fontSizeRow": "Cỡ chữ (+/-)",
       "fontSizeHint": "Điều chỉnh từ -8 đến +24 px so với mặc định.",
       "fontSizeAria": "Điều chỉnh cỡ chữ",
